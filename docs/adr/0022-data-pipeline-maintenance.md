@@ -53,7 +53,7 @@ The live-model run that Decision 1 is conditional on ([report](../measurements/2
 - **Airflow meets ADR 0005:** 4/4 runs accepted, about $0.03 and 5 model calls each, Core only. The two cases are documented Airflow 3 migrations, so this shows the path from ticket to PR works; it is not yet an acceptance rate on real Airflow tickets.
 - **dbt code cases: 0/6, blocked by the gate's `repro_test` step, not by the fixes.** The gate asks for a new test that fails on the base and passes on the patch, run alone with `dbt build --select <test>`. dbt makes this impossible in the cases measured: an existing unit test already fails for the bug and dbt then skips the model's other tests; a runtime cast error makes every test `ERROR`, not `FAIL`; a project that does not compile fails every selection (prerequisite 5). Where the agent reported a fix, it matched the reference, but no run reached the hidden check.
 - **The data case passed the gate with a weakened contract.** In `dbt-07` the agent added the new status to `accepted_values`, with a "repro" test checking that very list, and triage called it `code_bug` (0.6). Only the eval's hidden check caught it. This confirms prerequisites 2 and 3 before any dbt repo is offered.
-- dbt's `.user.yml` (anonymous telemetry id) entered the patch, because the profile directory is the repo root.
+- dbt's `.user.yml` (anonymous telemetry id) entered the patch, because the profile directory is the repo root. Since #738 every command the gate and `run_tests` run gets `DO_NOT_TRACK=1` and `DBT_SEND_ANONYMOUS_USAGE_STATS=false`, after the run's own environment, on the machine and in the sandbox; dbt then writes no `.user.yml`.
 
 Status therefore stays **Proposed**. A further prerequisite before the dbt code cases are measured again: the gate accepts a node that already fails on the base as the reproduction for a dbt repo, instead of requiring a new test. The Airflow part could be accepted on its own; that is the decider's call.
 
@@ -79,6 +79,7 @@ One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepte
 - Known gate behaviors to keep in mind:
   - `dbt build` skips everything downstream of a failure, so the base shows only the first failing node.
   - A test that was skipped on the base and fails on the patch is reported as "passes on the base"; the verdict is right, the wording is not.
+  - A file a gate or `run_tests` command writes into the tree enters the patch unless the repo ignores it: the gate takes the patch from the working tree, not from the agent's edits alone. Telemetry is off for every command (#738), and dbt's own `target/`, `logs/` and `dbt_packages/` are in the `.gitignore` that `dbt init` writes. A general rule that keeps command output out of the patch is not needed for dbt now; revisit if another tool writes untracked files at the root.
   - The repro step's base runs in a fresh database: a selector without `+` leaves the relations its test reads unbuilt, and the gate does not count that failure (#737).
   - Errors surface where a table reads a broken view, not where the view is defined.
   - Compilation errors carry no node name; the gate then compares exit codes only, and refuses any repro test (prerequisite 5).

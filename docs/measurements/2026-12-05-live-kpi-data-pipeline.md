@@ -83,7 +83,7 @@ Phân tích ở mục 2 dựa trên lý do agent tự báo, và sai ở nguyên 
 
 ## 3. Phát hiện phụ
 
-- **`.user.yml` của dbt lọt vào bản vá.** dbt ghi id telemetry ẩn danh (`.user.yml`) vào thư mục profile. Vì repo dùng `--profiles-dir .`, file này nằm ở gốc repo, ngoài `.gitignore` của fixture, nên đi vào `patch.diff` của `dbt-07`. Một repo dbt thật cấu hình như vậy sẽ nhận file này trong PR. Cách sửa: thêm `.user.yml` vào `.gitignore` của repo, hoặc tắt telemetry (`DBT_SEND_ANONYMOUS_USAGE_STATS=false`) trong môi trường gate.
+- **`.user.yml` của dbt lọt vào bản vá.** dbt ghi id telemetry ẩn danh (`.user.yml`) vào thư mục profile. Vì repo dùng `--profiles-dir .`, file này nằm ở gốc repo, ngoài `.gitignore` của fixture, nên đi vào `patch.diff` của `dbt-07`. Một repo dbt thật cấu hình như vậy sẽ nhận file này trong PR. Đã sửa ở #738: mọi lệnh của gate và `run_tests` chạy với `DO_NOT_TRACK=1` và `DBT_SEND_ANONYMOUS_USAGE_STATS=false`, nên dbt không ghi `.user.yml` nữa. Fixture `dbt-shop` cũng đã ignore file này. Các lượt đo lại ở mục 2b không có file này trong bản vá.
 - **Triage:** 3/6 lượt dbt code có ghi triage, đều xếp `code_bug` (độ tin cậy 0.6–0.85). `dbt-07` cũng là `code_bug` (0.6), dù ticket chỉ nói "test status hỏng vì feed có giá trị mới". Theo ADR 0022 §3, ca này phải chuyển sang chẩn đoán.
 - **Gate dbt nhanh:** 7–10 s mỗi lần, phần lớn là thời gian dbt khởi động, giống số đo của #726.
 
@@ -98,7 +98,7 @@ Phân tích ở mục 2 dựa trên lý do agent tự báo, và sai ở nguyên 
 
 - ~~**Bước test tái hiện cho dbt:**~~ xong ở #737 (mục 2b). Khi base không biên dịch, vẫn cần điều kiện tiên quyết 5.
 - **Điều kiện tiên quyết 2 và 3 của ADR 0022 cần có trước khi dùng thật:** `dbt-07` cho thấy gate cho lọt bản vá nới contract, và triage không chuyển ca dữ liệu sang chẩn đoán.
-- **`.user.yml`:** thêm vào danh sách file gate không đưa vào bản vá, hoặc tắt telemetry dbt trong môi trường gate.
+- ~~**`.user.yml`:**~~ xong ở #738 (telemetry tắt cho mọi lệnh của gate).
 - **Airflow:** đo trên một bộ ticket Airflow lớn hơn và thật hơn trước khi kết luận về tỉ lệ chấp nhận.
 
 ## Chạy lại

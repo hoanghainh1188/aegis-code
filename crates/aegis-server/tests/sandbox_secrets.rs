@@ -91,7 +91,8 @@ async fn a_sandbox_container_gets_no_secret_from_either_source() {
         assert!(!env.contains(value), "{name} in the client's env:\n{env}");
         assert!(!argv.contains(name), "{name} passed by name:\n{argv}");
     }
-    // The container's environment is the profile's and the step's only.
+    // The container's environment is the profile's and the step's only,
+    // with tool telemetry off (#738).
     let lines: Vec<&str> = argv.lines().collect();
     let passed: Vec<&str> = lines
         .windows(2)
@@ -100,7 +101,12 @@ async fn a_sandbox_container_gets_no_secret_from_either_source() {
         .collect();
     assert_eq!(
         passed,
-        ["CARGO_TERM_COLOR=never", "GATE_STEP=test"],
+        [
+            "CARGO_TERM_COLOR=never",
+            "GATE_STEP=test",
+            "DO_NOT_TRACK=1",
+            "DBT_SEND_ANONYMOUS_USAGE_STATS=false"
+        ],
         "{argv}"
     );
     assert!(argv.contains("--network\nnone"), "{argv}");

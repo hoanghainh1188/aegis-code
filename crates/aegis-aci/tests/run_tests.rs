@@ -202,8 +202,9 @@ async fn in_the_sandbox_the_test_runs_like_a_gate_step() {
          --mount type=volume,destination=/usr/local/cargo",
         &format!("--volume {}/:/work --workdir /work", root.display()),
         "/deps:/usr/local/cargo/registry:ro",
-        "--env CARGO_BUILD_JOBS=2 aegis-sandbox-rust cargo test --workspace -- --exact \
-         tests::adds_up_prices",
+        // Tool telemetry off in every gate command (#738).
+        "--env CARGO_BUILD_JOBS=2 --env DO_NOT_TRACK=1 --env DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+         aegis-sandbox-rust cargo test --workspace -- --exact tests::adds_up_prices",
     ] {
         assert!(calls.contains(expected), "{expected}\n{calls}");
     }

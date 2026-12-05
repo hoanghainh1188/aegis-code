@@ -1,3 +1,5 @@
 target/
 logs/
 dbt_packages/
+# dbt's anonymous telemetry id, written to the profiles dir (here the root).
+.user.yml
