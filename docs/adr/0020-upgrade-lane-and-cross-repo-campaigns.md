@@ -6,6 +6,7 @@
 - Issue: #724 (related: #705, #707, #455, #702, #454)
 - Related: [Proposal §1](../design/00-proposal.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0014](0014-per-language-call-cap.md), [ADR 0015](0015-cve-remediation-lane.md)
 - Measurement Report: [2026-12-05-upgrade-lane-research.md](../measurements/2026-12-05-upgrade-lane-research.md)
+- Live Measurement: [2026-12-05-live-kpi-upgrade.md](../measurements/2026-12-05-live-kpi-upgrade.md) (#735)
 
 ## Context
 
@@ -41,11 +42,26 @@ Deterministic experiments across three representative cases ([report](../measure
 4. **Entry gate before implementation:**
    - Do not implement `UpgradeCampaign` or `DependencyPolicy::UpgradeMajor` until live-model measurements on at least two real medium-sized upgrades (e.g., Spring Boot 2.7→3.x with OpenRewrite pre-pass + a 3-repo library rollout) confirm cost $\le \$4$/PR and acceptance $\ge 35\%$ under ADR 0005.
 
+## Live Measurement (#735)
+
+The live-model run that Decision 4 asks for ([report](../measurements/2026-12-05-live-kpi-upgrade.md); 6 cases, 12 runs, $3.75 in all) meets the entry gate. The pre-pass was simulated: each case's base commit already held the bump, and the agent worked the semantic tail through the existing bug-fix lane.
+
+- **Spring Boot 2.7 → 3.0** on Spring PetClinic and spring-petclinic-rest (3 cases): **6/6 accepted** (gate and hidden tests), $0.57 per run on average, $0.93 at most, at most 29 model calls against Java's cap of 40.
+- **`shared-money` 1.4 → 2.0 across 3 consumers** (case 3 of the #724 report): **6/6 accepted**, $0.05 per run, Core only, at most 8 calls. Every run converted the rate from percent to basis points, the change only the tests catch.
+- **0 regressions**: no run broke an existing test, and none touched `pom.xml`, `Cargo.toml`, `Cargo.lock` or `vendor/`.
+
+What it adds to the design:
+- **The pre-pass pays, and is required beyond small repos.** With the Jakarta package rename in the pre-pass (`rest-01`), the agent needed 21–24 calls and about 43 % less money than without it (`rest-02`, 28–29 calls, 72 % of the cap, a 35-file diff that may exceed the 15-minute review threshold).
+- **The bug-fix lane's reproduction step does not fit an upgrade.** After the bump the base does not compile, so no test can fail there on its own and the gate refuses every reproduction test. In 5/6 Java runs the agent offered one first, was refused, and passed without it, at the cost of an extra gate round (3 of those runs escalated to Expert); the test stayed in the patch although it never reproduced anything. The `upgrade` lane needs its own test mode (follow-up (d)).
+- **The repo's tests do not reach every change.** petclinic-rest's tests run with security disabled, so the rewritten `SecurityFilterChain` configuration is not exercised by any test.
+
+The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR; doing so remains the decider's call, together with the ADR 0011 amendment of Decision 2.
+
 ## Consequences
 
 - Preserves all [ADR 0009](0009-prompt-injection-threat-model.md) security boundaries: agents never gain write access to `build.gradle*`, `rust-toolchain.toml`, or arbitrary manifests; only platform-executed, human-approved pre-pass recipes touch them (consistent with `approve_major` in #707).
 - Keeps LLM token cost and diff size bounded by delegating bulk mechanical renames to deterministic tools (OpenRewrite/codemods) and reserving model turns for semantic compilation/test fixes.
-- Requires follow-up implementation issues (after live KPI validation) for: (a) platform-owned pre-pass recipes & `DependencyPolicy::UpgradeMajor`, (b) Maven `<parent>` / Cargo major bump support, and (c) `UpgradeCampaign` multi-repo fan-out in `aegis-server`.
+- Requires follow-up implementation issues (after live KPI validation) for: (a) platform-owned pre-pass recipes & `DependencyPolicy::UpgradeMajor`, (b) Maven `<parent>` / Cargo major bump support, (c) `UpgradeCampaign` multi-repo fan-out in `aegis-server`, and (d) an upgrade test mode in the gate: the base's build or test failure the pre-pass caused stands for the reproduction, and tests the agent adds are regression tests that must pass on the patch (#735).
 
 ## Considered Alternatives
 
