@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: orders
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: customers
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: lifetime_value_leaves_out_returns
+    model: customers
+    given:
+      - input: ref('stg_customers')
+        rows:
+          - {customer_id: 1, first_name: A, last_name: B}
+      - input: ref('orders')
+        rows:
+          - {order_id: 1, customer_id: 1, order_date: 2026-01-01, status: completed, amount: 10}
+          - {order_id: 2, customer_id: 1, order_date: 2026-01-02, status: returned, amount: 20}
+          - {order_id: 3, customer_id: 1, order_date: 2026-01-03, status: return_pending, amount: 40}
+    expect:
+      rows:
+        - {customer_id: 1, number_of_orders: 3, customer_lifetime_value: 10}

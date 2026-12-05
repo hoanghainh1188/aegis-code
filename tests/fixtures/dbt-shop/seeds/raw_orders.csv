@@ -1,0 +1,9 @@
+id,user_id,order_date,status
+1,1,2026-01-03,completed
+2,1,2026-02-11,completed
+3,2,2026-01-15,shipped
+4,3,2026-01-20,returned
+5,3,2026-03-02,completed
+6,4,2026-02-27,return_pending
+7,4,2026-03-09,placed
+8,5,2026-03-12,completed

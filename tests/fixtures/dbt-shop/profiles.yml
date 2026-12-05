@@ -1,0 +1,9 @@
+# CI target only: an in-process DuckDB file under target/, no network,
+# no credentials.
+shop:
+  target: ci
+  outputs:
+    ci:
+      type: duckdb
+      path: target/shop.duckdb
+      threads: 1
