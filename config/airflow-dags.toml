@@ -1,0 +1,65 @@
+# Live run of the data pipeline cases (#735, ADR 0022): the Airflow DAG repo
+# of `tests/fixtures/airflow-dags`, one branch per case, built by
+# `scripts/eval/data_pipeline_repos.py`. Same models and budget as poc.toml
+# (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+# On the machine, as config/dbt-shop.toml: Airflow comes from the PATH
+# `aegis-local` runs with; see eval/data-pipeline/README.md.
+sandbox = false
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/airflow-dags"
+language = "python"
+base = "main"
+key = "airflow-dags"
+hidden_test = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "{tests}"]
+conventions = """
+- DAGs live in `dags/`; `tests/test_dag_integrity.py` loads them through a
+  `DagBag` and checks their shape. The scheduler runs Airflow 3.
+- Put a reproduction test in a new file `tests/test_<topic>.py` and report
+  its pytest id.
+"""
+
+[repo.overrides]
+# No lockfile: Airflow, pytest and ruff come from the PATH.
+fetch = false
+audit = false
+
+[repo.overrides.gate]
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "airflow-dags"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"

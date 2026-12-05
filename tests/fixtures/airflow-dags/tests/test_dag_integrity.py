@@ -4,7 +4,9 @@ from airflow.models.dagbag import DagBag
 
 
 def bag():
-    return DagBag(dag_folder="dags", include_examples=False)
+    # Examples are off through AIRFLOW__CORE__LOAD_EXAMPLES: Airflow 3.4 dropped
+    # DagBag's include_examples argument.
+    return DagBag(dag_folder="dags")
 
 
 def test_no_import_errors():

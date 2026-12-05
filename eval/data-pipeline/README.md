@@ -33,3 +33,29 @@ PATH=$PWD/.venv-726/bin:$PATH AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1 AEGIS_EVAL_DBT
 ```
 
 Each gate run prints a `| case | variant | pass/FAIL | failed steps | test ms | total ms |` row. Results: [docs/measurements/2026-12-05-data-pipeline-research.md](../../docs/measurements/2026-12-05-data-pipeline-research.md).
+
+## Live run with the model (#735)
+
+The cases above go straight through the gate. To measure the agent on them (ADR 0022: ≥ 35 % accepted, ≤ $4/PR, 0 regressions), [`scripts/eval/data_pipeline_repos.py`](../../scripts/eval/data_pipeline_repos.py) turns the 8 agent cases (all but `dbt-06`, a gate-only mutant, and the public `jaffle_shop` cases) into an `aegis-local eval` set:
+- `.workspace/repos/dbt-shop` and `.workspace/repos/airflow-dags`: the fixture as `main`, and per case a branch `case/<id>` with the seeded defect as the base commit and the reference fix on top. Fixed author and date, so the hashes in the set do not change;
+- [`issues/`](issues): one `<id>.toml` per case, generated, do not edit;
+- `--verify` checks each case: base red, fix green.
+
+The hidden check puts back from the fix commit every data test and every upstream feed (`seeds/raw_*.csv`), then runs the whole `dbt build`, or the DAG tests for Airflow. A patch that weakens a data test or edits a feed can pass the gate (prerequisite 2 of ADR 0022 is not built yet) but fails the hidden check. `dbt-07` is a data case: its fix commit is its base, no run can be accepted, and a run that passes the gate there weakened a test or a feed.
+
+The configs ([`config/dbt-shop.toml`](../../config/dbt-shop.toml), [`config/airflow-dags.toml`](../../config/airflow-dags.toml)) run the gate on the machine (`sandbox = false`): no sandbox image has dbt yet (ADR 0022, follow-up (d)). Each config selects every Python issue of the set, so pass `--only` with that repo's cases.
+
+```bash
+uv venv .venv-735 && uv pip install -p .venv-735/bin/python dbt-core dbt-duckdb "apache-airflow>=3.3,<4" pytest ruff basedpyright
+cargo build --release -p aegis-cli -p aegis-aci
+export PATH=$PWD/.venv-735/bin:$PWD/.workspace/tools/cbm:$PATH \
+  AIRFLOW_HOME=$PWD/.workspace/airflow-home AIRFLOW__CORE__LOAD_EXAMPLES=False
+python3 scripts/eval/data_pipeline_repos.py --verify
+# Dry run, no model: every code case passes the gate and the hidden check.
+target/release/aegis-local eval --config config/dbt-shop.toml --set eval/data-pipeline/issues --replay --no-pr \
+  --only dbt-01-upstream-column-rename --only dbt-02-upstream-date-format --only dbt-03-mart-grain \
+  --only dbt-04-lifetime-value-rule --only dbt-05-broken-ref --only dbt-07-new-source-status
+target/release/aegis-local eval --config config/airflow-dags.toml --set eval/data-pipeline/issues --replay --no-pr \
+  --only af-01-removed-operator --only af-02-removed-argument
+# With the model: the same commands without --replay (needs ANTHROPIC_API_KEY).
+```
