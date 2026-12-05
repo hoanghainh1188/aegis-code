@@ -26,7 +26,7 @@ The test also runs three cases on dbt Labs' public [`jaffle_shop_duckdb`](https:
 Needs `dbt` with the DuckDB adapter, a `python` that imports Airflow 3 and pytest, and `ruff`, all on `PATH`. Without them the cases skip, unless `AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1`. CI installs none of them, so the cases skip there. Each case first checks that its base fails.
 
 ```bash
-uv venv .venv-726 && uv pip install -p .venv-726/bin/python dbt-core dbt-duckdb "apache-airflow>=3.0,<3.2" pytest ruff
+uv venv .venv-726 && uv pip install -p .venv-726/bin/python dbt-core dbt-duckdb "apache-airflow>=3.3,<4" pytest ruff
 git clone --depth 1 https://github.com/dbt-labs/jaffle_shop_duckdb /tmp/jaffle
 PATH=$PWD/.venv-726/bin:$PATH AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1 AEGIS_EVAL_DBT_REPO=/tmp/jaffle \
   cargo test -p aegis-gate --test data_pipeline_eval -- --nocapture --test-threads=1

@@ -14,7 +14,7 @@ AMS contracts increasingly cover data platforms whose logic is code in git: dbt 
 Deterministic experiments ([report](../measurements/2026-12-05-data-pipeline-research.md); live model calls were unavailable, HTTP 401) ran the real gate (`run_gate`) on a purpose-built dbt warehouse (`tests/fixtures/dbt-shop`, DuckDB), on dbt Labs' public `jaffle_shop_duckdb`, and on an Airflow 3 DAG repo (`tests/fixtures/airflow-dags`):
 
 - **The Python profile fits with repo overrides; no new `Language` is needed.** `dbt parse` as `lint`, `dbt build` as `test`, and the existing `test_failure` regex reading dbt's `[ERROR]: in <kind> <name> (<path>)` summary let the gate compare failing dbt nodes between base and patch. An Airflow repo is an ordinary Python repo: ruff plus a pytest `DagBag` import check.
-- **8/8 seeded defects turn the base red; 8/8 correct fixes pass the full gate** (about 5.6 s per dbt gate, mostly dbt start-up; about 1.1 s for Airflow).
+- **8/8 seeded defects turn the base red; 8/8 correct fixes pass the full gate** (about 5.6 s per dbt gate, mostly dbt start-up; about 2.5 s for Airflow 3.4).
 - **The gate cannot see a weakened data test.** dbt generic tests live in YAML and their names are derived from their arguments: widening `accepted_values` or deleting the test both pass the gate. Neither path is recognized as a test change.
 - **Silent value regressions in marts pass** unless a Golden Master test exists (`dbt-06`, `jaffle-03`); with one, the gate blocks and names the node.
 - **A project that does not compile defeats the gate.** A compilation error names no dbt node, so a patch that leaves it broken fails exactly like the base and passes (`dbt-05`). A repro test cannot help: no node runs on the base, so the gate refuses any repro.

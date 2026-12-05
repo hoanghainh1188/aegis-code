@@ -2,7 +2,7 @@
 
 - Ngày đo: 2026-12-05
 - Issue: #726 (liên quan: #454, #451, #452; [ADR 0004](../adr/0004-multi-language-profiles.md), [ADR 0005](../adr/0005-kpi-thresholds-after-phase-1.md), [ADR 0009](../adr/0009-prompt-injection-threat-model.md), [ADR 0011](../adr/0011-ams-direction.md), [ADR 0012](../adr/0012-triage-and-diagnostic-lane.md), [ADR 0013](../adr/0013-ephemeral-database-sidecars.md), [ADR 0021](../adr/0021-data-pipeline-maintenance.md))
-- Máy đo: macOS `arm64`, Python 3.12, dbt-core `1.12.8` + dbt-duckdb `1.11.1` + dbt-postgres `1.11.0`, Apache Airflow `3.1.8`, ruff `0.17.6`, Docker với `postgres:16-alpine`
+- Máy đo: macOS `arm64`, Python 3.12, dbt-core `1.12.8` + dbt-duckdb `1.11.1` + dbt-postgres `1.11.0`, Apache Airflow `3.4.0` (fixture ghim `>=3.3,<4`: các bản 3.x trước 3.3.0 có CVE nghiêm trọng, ví dụ GHSA-2943-9672-r45w), ruff `0.17.6`, Docker với `postgres:16-alpine`
 - Bộ thử: [`eval/data-pipeline/`](../../eval/data-pipeline/README.md), chạy qua `run_gate` thật trong [`crates/aegis-gate/tests/data_pipeline_eval.rs`](../../crates/aegis-gate/tests/data_pipeline_eval.rs)
 
 ## Phạm vi và phương pháp
@@ -53,8 +53,8 @@ Chạy `dbt build` (hoặc pytest với repo Airflow) trên base của từng ca
 | `dbt-04` | Lifetime value tính cả đơn `return_pending` | `unit_test lifetime_value_leaves_out_returns` | 1 | 3 492 ms |
 | `dbt-05` | `ref('stg_payment')` không tồn tại | `Compilation Error`, không có dòng nút | 2 | 2 708 ms |
 | `dbt-07` | Nguồn gửi trạng thái mới `on_hold` | `test accepted_values_stg_orders_status__…`; 9 nút SKIP | 1 | 3 320 ms |
-| `af-01` | Airflow 3 bỏ `airflow.operators.dummy` | 2/2 test hỏng; `ModuleNotFoundError` | 1 | 0,73 s (pytest) |
-| `af-02` | Airflow 3 bỏ `DAG(schedule_interval=…)` | 2/2 test hỏng; `TypeError` | 1 | 0,63 s (pytest) |
+| `af-01` | Airflow 3 bỏ `airflow.operators.dummy` | 2/2 test hỏng; `ModuleNotFoundError` | 1 | 0,93 s (pytest) |
+| `af-02` | Airflow 3 bỏ `DAG(schedule_interval=…)` | 2/2 test hỏng; `TypeError` | 1 | 0,79 s (pytest) |
 
 8/8 lỗi gieo làm base đỏ. Ba điều cần biết khi agent đọc lỗi này:
 - **Chỗ báo lỗi không phải chỗ hỏng.** Ở `dbt-02`, `stg_orders` là view nên được tạo mà không đọc dữ liệu; lỗi ép kiểu chỉ nổ khi mart `orders` (table) đọc nó. Agent cần đi ngược DAG từ nút báo lỗi.
@@ -70,11 +70,11 @@ Chạy `dbt build` (hoặc pytest với repo Airflow) trên base của từng ca
 | `dbt-03` | `group by customer_id` | **pass** | — | 2 838 ms | 5 777 ms |
 | `dbt-04` | Loại cả `returned` và `return_pending` | **pass** | — | 2 715 ms | 5 545 ms |
 | `dbt-05` | `ref('stg_payments')` | **pass** | — | 2 760 ms | 5 590 ms |
-| `af-01` | `EmptyOperator` của standard provider | **pass** | — | 874 ms | 1 094 ms |
-| `af-02` | `schedule=` | **pass** | — | 927 ms | 1 131 ms |
+| `af-01` | `EmptyOperator` của standard provider | **pass** | — | 2 485 ms | 2 735 ms |
+| `af-02` | `schedule=` | **pass** | — | 2 174 ms | 2 408 ms |
 | `jaffle-01` (công khai) | `stg_payments` đọc `amount_cents` | **pass** | — | 3 848 ms | 6 542 ms |
 
-8/8 bản sửa đúng qua đủ các bước của gate. Gate một repo dbt nhỏ mất khoảng 5,6 s, chia đều cho `lint` (`dbt parse`) và `test` (`dbt build`). Phần lớn thời gian là khởi động dbt (2,7–3,4 s một tiến trình), còn chạy 25 nút chỉ mất 0,3–0,5 s. Repo Airflow mất khoảng 1,1 s.
+8/8 bản sửa đúng qua đủ các bước của gate. Gate một repo dbt nhỏ mất khoảng 5,6 s, chia đều cho `lint` (`dbt parse`) và `test` (`dbt build`). Phần lớn thời gian là khởi động dbt (2,7–3,4 s một tiến trình), còn chạy 25 nút chỉ mất 0,3–0,5 s. Repo Airflow mất khoảng 2,5 s với Airflow 3.4 (khoảng 1,1 s với 3.1, bản đã bỏ vì CVE).
 
 ## 3. Bản sửa sai: cái gì bị chặn, cái gì lọt
 
