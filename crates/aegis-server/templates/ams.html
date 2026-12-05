@@ -49,4 +49,57 @@
   </table>
   </div>
 </section>
+
+<section aria-labelledby="eol-heading" class="band">
+  <h2 id="eol-heading">{{ crate::t("Runtime and framework EOL") }}</h2>
+  <p class="note">{{ crate::t("Components already past EOL or expiring within the configured warning window, grouped by contract and repository. Major runtime upgrades require explicit approval.") }} ({{ eol_warn_days }}d)</p>
+  <div class="scroll">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">{{ crate::t("Contract") }}</th>
+        <th scope="col">{{ crate::t("Repo") }}</th>
+        <th scope="col">{{ crate::t("Component") }}</th>
+        <th scope="col">{{ crate::t("Current") }}</th>
+        <th scope="col">{{ crate::t("EOL date") }}</th>
+        <th scope="col">{{ crate::t("Target") }}</th>
+        <th scope="col">{{ crate::t("Upgrade") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for e in eol_rows %}
+      <tr>
+        <th scope="row">{{ e.tenant }}</th>
+        <td>{{ e.repo_slug }}</td>
+        <td>{{ e.product }} <span class="note">({{ e.kind }})</span></td>
+        <td><code>{{ e.version }}</code> <span class="note">{{ e.source }}</span></td>
+        <td class="{% if e.expired %}bad{% else %}warn{% endif %}">{{ e.eol_date }} · {{ e.status_label }}</td>
+        <td>{% if !e.recommended_version.is_empty() %}<code>{{ e.recommended_version }}</code>{% else %}—{% endif %}</td>
+        <td>
+          {% if e.can_upgrade %}
+          <form method="post" action="/eol/upgrade">
+            <input type="hidden" name="repo_id" value="{{ e.repo_id }}">
+            <input type="hidden" name="product" value="{{ e.product }}">
+            <input type="hidden" name="cycle" value="{{ e.cycle }}">
+            <input type="hidden" name="package" value="{{ e.package }}">
+            <input type="hidden" name="version" value="{{ e.recommended_version }}">
+            <input type="hidden" name="kind" value="{{ e.kind }}">
+            <input type="hidden" name="is_major" value="{{ e.is_major }}">
+            {% if e.requires_approval %}
+            <label><input type="checkbox" name="approve_major" value="true" required> {{ crate::t("Approve major runtime upgrade") }}</label>
+            {% endif %}
+            <button type="submit">{{ crate::t("Create upgrade job") }}</button>
+          </form>
+          {% else %}
+          —
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="empty">{{ crate::t("No expired or expiring runtime/framework found.") }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
 {% endblock %}

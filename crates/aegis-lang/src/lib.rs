@@ -10,6 +10,7 @@
 mod command;
 mod deprecation;
 mod deps;
+mod eol;
 mod error;
 mod go_lock;
 mod grammar;
@@ -36,6 +37,10 @@ pub use deprecation::{Deprecation, DeprecationOutput, Deprecations, read_depreca
 pub use deps::{
     DependencyViolation, LockedDependency, VersionChange, ViolationKind, new_dependency_violations,
     version_changes,
+};
+pub use eol::{
+    ComponentKind, DetectedComponent, EolCatalog, EolCycle, EolFinding, EolStatus, EolValue,
+    YmdDate, check_eol, detect_components, detect_components_in_git, major_number,
 };
 pub use error::LangError;
 pub use language::Language;

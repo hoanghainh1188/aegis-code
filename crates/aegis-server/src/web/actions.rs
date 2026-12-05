@@ -200,6 +200,53 @@ pub async fn create_cve(
     Ok(to_job(job.id, Done::Created))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CreateEolUpgradeForm {
+    repo_id: i64,
+    product: String,
+    cycle: String,
+    package: String,
+    version: String,
+    kind: aegis_lang::ComponentKind,
+    #[serde(default)]
+    is_major: bool,
+    #[serde(default)]
+    approve_major: bool,
+}
+
+/// Opens a CVE-lane upgrade job for an EOL runtime/framework finding from the
+/// AMS dashboard (#707): maintainers only; major runtime upgrades require
+/// explicit approval (`approve_major = true`).
+pub async fn create_eol_upgrade(
+    State(store): State<Store>,
+    Extension(access): Extension<Access>,
+    Form(form): Form<CreateEolUpgradeForm>,
+) -> WebResult {
+    let repo_id = RepoId(form.repo_id);
+    if !access.can(repo_id, RepoRole::Viewer) {
+        return Err(WebError::not_found(format!("repo {}", form.repo_id)));
+    }
+    if !access.can(repo_id, RepoRole::Maintainer) {
+        return Err(WebError::new(
+            StatusCode::FORBIDDEN,
+            "you need role maintainer in this repo to create jobs",
+        ));
+    }
+    let req = crate::eol::EolUpgradeRequest {
+        product: form.product,
+        cycle: form.cycle,
+        package: form.package,
+        version: form.version,
+        kind: form.kind,
+        is_major: form.is_major,
+        approve_major: form.approve_major,
+    };
+    let new = crate::eol::build_eol_upgrade_job(repo_id, &req)
+        .map_err(|why| WebError::new(StatusCode::BAD_REQUEST, why))?;
+    let job = store.create_job_by(&new, &access.actor).await?;
+    Ok(to_job(job.id, Done::Created))
+}
+
 pub async fn cancel(
     State(store): State<Store>,
     Extension(access): Extension<Access>,

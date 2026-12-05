@@ -306,7 +306,8 @@ async fn run(args: Args) -> Result<(), String> {
             Ok(modes) => Some(
                 aegis_server::web::RepoAdmin::new(modes, secrets.clone())
                     .with_webhook_making(config.web.make_webhooks)
-                    .with_github_app(github_app(&config, &secrets, &store)?),
+                    .with_github_app(github_app(&config, &secrets, &store)?)
+                    .with_eol(config.eol.clone()),
             ),
             Err(e) => {
                 tracing::warn!(error = %e, "repos cannot be added or changed from the pages");

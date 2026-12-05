@@ -235,6 +235,20 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "Cost / issue" => "issue あたりのコスト",
         "Cost per contract" => "契約ごとのコスト",
         "Create CVE job" => "CVE ジョブを作成",
+        "Create upgrade job" => "アップグレードジョブを作成",
+        "Runtime and framework EOL" => "ランタイム・フレームワークの EOL",
+        "Components already past EOL or expiring within the configured warning window, grouped by contract and repository. Major runtime upgrades require explicit approval." => {
+            "すでに EOL を過ぎた、または設定された警告期間内に EOL を迎えるコンポーネントを契約・リポジトリ別に表示します。ランタイムのメジャーアップグレードには明示的な承認が必要です。"
+        }
+        "Component" => "コンポーネント",
+        "Current" => "現在",
+        "EOL date" => "EOL 日",
+        "Target" => "対象バージョン",
+        "Upgrade" => "アップグレード",
+        "Approve major runtime upgrade" => "ランタイムのメジャーアップグレードを承認",
+        "No expired or expiring runtime/framework found." => {
+            "EOL 済みまたは間もなく EOL となるランタイム・フレームワークはありません。"
+        }
         "Create job" => "ジョブを作成",
         "Create token" => "トークンを作成",
         "Created" => "作成",

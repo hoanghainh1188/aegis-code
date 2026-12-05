@@ -17,6 +17,7 @@ use openidconnect::url::Url;
 use serde::{Deserialize, Deserializer};
 
 use crate::chatops::ChatopsSection;
+use crate::eol::EolSection;
 use crate::secrets::SecretsSection;
 use crate::worker::WorkerConfig;
 
@@ -45,6 +46,8 @@ pub struct ServerConfig {
     pub apm: ApmSection,
     #[serde(default)]
     pub deprecations: DeprecationsSection,
+    #[serde(default)]
+    pub eol: EolSection,
     #[serde(default)]
     pub reviews: ReviewsSection,
     #[serde(default)]
