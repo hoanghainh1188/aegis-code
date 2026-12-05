@@ -31,7 +31,7 @@ use std::path::Path;
 use aegis_gate::CancelToken;
 use aegis_lang::{ProfilePart, RepoProfiles};
 
-pub use edit::{CONTEXT, EditOutcome, EditRequest, Rejection, Snippet};
+pub use edit::{CONTEXT, EditOutcome, EditRequest, Rejection, Snippet, has_conflict_markers};
 pub use error::AciError;
 pub use navigate::{Lookup, LookupAt, LookupResult};
 pub use run_tests::{RUN_TESTS_TIMEOUT, TestRun, TestSettings};

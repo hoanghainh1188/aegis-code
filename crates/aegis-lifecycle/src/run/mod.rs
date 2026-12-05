@@ -68,9 +68,9 @@ use env::{ExecutionEnv, JobEnv};
 pub(crate) use gating::*;
 pub(crate) use prepare::*;
 use review::*;
+pub(crate) use tools::tool_specs;
 #[cfg(test)]
 use tools::*;
-pub(crate) use tools::tool_specs;
 
 /// Final answers the agent may get wrong before the job stops.
 const MAX_ANSWER_RETRIES: u32 = 2;

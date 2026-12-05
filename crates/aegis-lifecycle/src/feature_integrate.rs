@@ -234,8 +234,12 @@ where
         aegis_sonar_batch::commit_tree(clone, &report.tree, &report.base, &message, &author)?;
     let patch = Some(job::patch(clone, &report.base, &report.tree)?);
     let mut last = String::new();
-    // Enforce at most one conflict-resolution pass per integration attempt (#701).
+    // Keep the commit to merge across push retries: once a conflict is
+    // resolved and gated, carry the resolved merge commit into any retry so a
+    // push race does not discard the resolution (#701).
+    let mut current_commit = commit;
     let mut resolved_once = false;
+    let mut resolved_files: Option<Vec<String>> = None;
     for attempt in 0..MAX_PUSH_TRIES {
         if cancel.is_cancelled() {
             return Ok(Ending::stop(Outcome::StoppedSteps, "cancelled"));
@@ -244,16 +248,15 @@ where
         let tip = fetch_branch(platform, branch, &format!("{}-{attempt}", issue.id))
             .await
             .ok();
-        let mut resolved_files: Option<Vec<String>> = None;
         let merged = match tip.as_deref() {
-            None => commit.clone(),
-            Some(tip) if tip == report.base => commit.clone(),
+            None => current_commit.clone(),
+            Some(tip) if tip == report.base => current_commit.clone(),
             Some(tip) => {
                 let tree =
                     Worktree::create(clone, tip, &job_dir.join(format!("integration-{attempt}")))?;
                 let merge_message = format!("Merge feature part {} into {branch}", task.sub_job);
                 let mut conflict_summary: Option<String> = None;
-                match try_merge(tree.path(), &commit, &merge_message, &author)? {
+                match try_merge(tree.path(), &current_commit, &merge_message, &author)? {
                     MergeOutcome::Clean => {}
                     MergeOutcome::Conflict(info) => {
                         let max_calls = cfg.repo.feature_lane.conflict_max_model_calls;
@@ -348,15 +351,18 @@ where
                 head(tree.path())?
             }
         };
-        if let Some(files) = resolved_files.take() {
-            ledger.conflict_resolved(&task.sub_job, files).await?;
-        }
         // A shadow part (#699) pushes nothing: no integration branch to
         // meet on, so it ends as a shadow job, its patch on its page.
         if cfg.run.shadow {
+            if let Some(files) = resolved_files.take() {
+                ledger.conflict_resolved(&task.sub_job, files).await?;
+            }
             return Ok(Ending::no_pr(cfg, patch));
         }
         if !cfg.run.open_prs {
+            if let Some(files) = resolved_files.take() {
+                ledger.conflict_resolved(&task.sub_job, files).await?;
+            }
             return Ok(Ending {
                 outcome: Outcome::Integrated,
                 reason: Some("no branch pushed".into()),
@@ -376,6 +382,11 @@ where
         .map_err(|e| LifecycleError::Config(format!("pushing the integration branch: {e}")))?;
         match pushed {
             Ok(_) => {
+                // Only record conflict resolution in the ledger once the
+                // merged commit is actually pushed to the integration branch.
+                if let Some(files) = resolved_files.take() {
+                    ledger.conflict_resolved(&task.sub_job, files).await?;
+                }
                 return Ok(Ending {
                     outcome: Outcome::Integrated,
                     reason: Some(format!(
@@ -388,8 +399,13 @@ where
                     plan: None,
                 });
             }
-            // Another part moved the branch since: merge on its new tip.
-            Err(e) => last = e.to_string(),
+            // Another part moved the branch since: carry our resolved merge
+            // commit into the next attempt so we do not re-hit the same
+            // conflict.
+            Err(e) => {
+                current_commit = merged;
+                last = e.to_string();
+            }
         }
     }
     Ok(Ending {
@@ -602,7 +618,7 @@ fn extract_conflict_hunks(text: &str) -> String {
     let mut keep = vec![false; lines.len()];
     let mut in_conflict = false;
     for (idx, line) in lines.iter().enumerate() {
-        if line.starts_with("<<<<<<<") {
+        if line == &"<<<<<<<" || line.starts_with("<<<<<<< ") {
             in_conflict = true;
             let start = idx.saturating_sub(CONFLICT_CONTEXT_LINES);
             for slot in &mut keep[start..=idx] {
@@ -610,7 +626,7 @@ fn extract_conflict_hunks(text: &str) -> String {
             }
         } else if in_conflict {
             keep[idx] = true;
-            if line.starts_with(">>>>>>>") {
+            if line == &">>>>>>>" || line.starts_with(">>>>>>> ") {
                 in_conflict = false;
                 let end = (idx + CONFLICT_CONTEXT_LINES + 1).min(lines.len());
                 for slot in &mut keep[idx..end] {
@@ -665,9 +681,28 @@ fn unmerged_files(tree: &Path) -> Result<Vec<String>, LifecycleError> {
 
 /// Checks whether a file still contains git conflict marker lines.
 fn has_conflict_markers(text: &str) -> bool {
-    text.lines().any(|line| {
-        line.starts_with("<<<<<<<") || line.starts_with("=======") || line.starts_with(">>>>>>>")
-    })
+    aegis_aci::has_conflict_markers(text)
+}
+
+fn untracked_files(tree: &Path) -> Result<BTreeSet<String>, LifecycleError> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args(["ls-files", "--others", "--exclude-standard"])
+        .output()
+        .map_err(|e| LifecycleError::io(tree, &e))?;
+    if !out.status.success() {
+        return Err(LifecycleError::Config(format!(
+            "checking untracked files: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(ToOwned::to_owned)
+        .collect())
 }
 
 /// Normalizes a relative repository path from a tool input.
@@ -946,10 +981,26 @@ where
 {
     let cfg = &platform.config;
     let regional = matches!(cfg.provider, ProviderConfig::Bedrock { .. });
-    // Connect only the ACI tool server on the merge worktree.
-    let specs = tool_specs(cfg, ctx.profiles, ctx.tree, ctx.job_dir)?;
+    let before_untracked = untracked_files(ctx.tree)?;
+    // Connect only the ACI tool server on the merge worktree. Failures return
+    // `ResolveOutcome::Failed` so the caller aborts the merge cleanly.
+    let specs = match tool_specs(cfg, ctx.profiles, ctx.tree, ctx.job_dir) {
+        Ok(specs) => specs,
+        Err(e) => {
+            return Ok(ResolveOutcome::Failed(format!(
+                "could not prepare conflict resolution tools: {e}"
+            )));
+        }
+    };
     let aci_specs: Vec<_> = specs.into_iter().filter(|s| s.name == "aci").collect();
-    let mcp = McpTools::connect(&aci_specs).await?;
+    let mcp = match McpTools::connect(&aci_specs).await {
+        Ok(mcp) => mcp,
+        Err(e) => {
+            return Ok(ResolveOutcome::Failed(format!(
+                "could not start conflict resolution tools: {e}"
+            )));
+        }
+    };
     let tools = ConflictTools::new(mcp, &ctx.info.files);
 
     let prompt = build_conflict_prompt(&ctx);
@@ -1021,6 +1072,7 @@ where
     if let Err(why) = verify_and_commit_merge(
         ctx.tree,
         &ctx.info.files,
+        &before_untracked,
         ctx.merge_message,
         &ctx.task.sub_job,
         ctx.author,
@@ -1035,30 +1087,19 @@ where
 fn verify_and_commit_merge(
     tree: &Path,
     conflicting_files: &[String],
+    before_untracked: &BTreeSet<String>,
     merge_message: &str,
     sub_job: &str,
     author: &aegis_sonar_batch::Author,
 ) -> Result<Result<(), String>, LifecycleError> {
     let allowed: BTreeSet<&str> = conflicting_files.iter().map(String::as_str).collect();
 
-    // Reject any newly created untracked files.
-    let untracked = Command::new("git")
-        .arg("-C")
-        .arg(tree)
-        .args(["ls-files", "--others", "--exclude-standard"])
-        .output()
-        .map_err(|e| LifecycleError::io(tree, &e))?;
-    if !untracked.status.success() {
-        return Err(LifecycleError::Config(format!(
-            "checking untracked files: {}",
-            String::from_utf8_lossy(&untracked.stderr).trim()
-        )));
-    }
-    let untracked_out = String::from_utf8_lossy(&untracked.stdout);
-    let extra_untracked: Vec<&str> = untracked_out
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
+    // Reject any newly created untracked files beyond what existed before
+    // conflict resolution.
+    let after_untracked = untracked_files(tree)?;
+    let extra_untracked: Vec<&str> = after_untracked
+        .difference(before_untracked)
+        .map(String::as_str)
         .collect();
     if !extra_untracked.is_empty() {
         return Ok(Err(format!(
@@ -1226,6 +1267,9 @@ mod tests {
         assert!(hunks.contains("<<<<<<< HEAD"), "{hunks}");
         assert!(hunks.contains(">>>>>>> part"), "{hunks}");
         assert!(!has_conflict_markers("fn a() { let x = 3; }\n"));
+        // Markdown/RST underlines and non-marker lines must not false-positive.
+        assert!(!has_conflict_markers("Heading\n==========\nbody\n"));
+        assert!(!has_conflict_markers("<<<<<<<notamarker\n>>>>>>>neither\n"));
     }
 
     #[test]

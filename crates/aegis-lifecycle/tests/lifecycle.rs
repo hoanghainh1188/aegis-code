@@ -3473,6 +3473,180 @@ async fn integration_conflict_stops_without_moving_branch_when_agent_cannot_reso
     );
 }
 
+/// Pushes a part onto `branch` that modifies two separate functions in
+/// `src/lib.rs` (`Cart::add` and `Priced::total`) so merging produces two
+/// distinct conflict hunks in the same file (#701).
+fn push_two_hunk_conflicting_part(root: &Path, branch: &str) -> String {
+    let clone = root.join("clone");
+    let tree_dir = root.join("other-two-hunk-part");
+    git(
+        &clone,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            tree_dir.to_str().unwrap(),
+            "main",
+        ],
+    );
+    let lib = tree_dir.join("src/lib.rs");
+    let src = std::fs::read_to_string(&lib).unwrap();
+    let updated = src
+        .replacen(
+            "        if self.items.len() > MAX_ITEMS {",
+            "        // Guard cart capacity before pushing.\n        if self.items.len() > MAX_ITEMS {",
+            1,
+        )
+        .replacen(
+            "        self.items.iter().sum()",
+            "        // Sum all item prices.\n        self.items.iter().sum()",
+            1,
+        );
+    assert_ne!(
+        src, updated,
+        "expected both functions in fixture src/lib.rs"
+    );
+    std::fs::write(&lib, updated).unwrap();
+    git(&tree_dir, &["add", "src/lib.rs"]);
+    git(
+        &tree_dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "Feature part model: Document cart capacity and total",
+        ],
+    );
+    let commit = rev_parse(&tree_dir, "HEAD");
+    git(
+        &tree_dir,
+        &[
+            "push",
+            "-q",
+            root.join("fork.git").to_str().unwrap(),
+            &format!("HEAD:refs/heads/{branch}"),
+        ],
+    );
+    git(
+        &clone,
+        &["worktree", "remove", "--force", tree_dir.to_str().unwrap()],
+    );
+    commit
+}
+
+/// #701: when a single file has two separate conflict hunks, the agent can
+/// resolve them one hunk per `edit` call without the formatter rejecting the
+/// intermediate state while the second hunk still has conflict markers.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_conflict_with_two_hunks_in_one_file_is_resolved_incrementally() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = github().await;
+    let model = Scripted::new(
+        vec![
+            create_repro("t1"),
+            fix("t2"),
+            call(
+                "t3",
+                "edit",
+                json!({
+                    "file": "src/lib.rs",
+                    "from": 34,
+                    "to": 34,
+                    "content": "        self.items.iter().copied().sum()"
+                }),
+            ),
+            fixed_answer(),
+        ],
+        vec![],
+    )
+    .with_conflict(vec![
+        // Resolve hunk 1 while hunk 2 still contains git conflict markers.
+        call(
+            "c1",
+            "edit",
+            json!({
+                "file": "src/lib.rs",
+                "from": 24,
+                "to": 29,
+                "content": "        // Guard cart capacity before pushing.\n        if self.items.len() >= MAX_ITEMS {"
+            }),
+        ),
+        // Resolve hunk 2 (shifted up by 4 lines after hunk 1 shrank from 6 to 2 lines).
+        call(
+            "c2",
+            "edit",
+            json!({
+                "file": "src/lib.rs",
+                "from": 35,
+                "to": 40,
+                "content": "        // Sum all item prices.\n        self.items.iter().copied().sum()"
+            }),
+        ),
+        vec![ContentBlock::text(
+            json!({
+                "status": "resolved",
+                "summary": "Resolved both conflict hunks in Cart::add and Priced::total."
+            })
+            .to_string(),
+        )],
+    ]);
+    let other = std::sync::Arc::new(Mutex::new(None));
+    *model.on_last.lock().unwrap() = Some(Box::new({
+        let (root, other) = (scratch.0.clone(), other.clone());
+        move || {
+            *other.lock().unwrap() = Some(push_two_hunk_conflicting_part(&root, "agent/fixture-7"))
+        }
+    }));
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+    let plan = aegis_lifecycle::FeaturePlan {
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        ..stacked_plan()
+    };
+    let task = aegis_lifecycle::FeatureTask {
+        plan,
+        sub_job: "api".into(),
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        stacked_on: None,
+        integration_branch: Some("agent/fixture-7".into()),
+    };
+    let part = IssueInput {
+        id: "f12-api".into(),
+        ..issue()
+    };
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move {
+            aegis_lifecycle::run_feature_sub_job(p, part, task, CancellationToken::new())
+                .await
+                .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::Integrated, "{report:?}");
+    let events = p
+        .store
+        .events(&IssueId::parse("f12-api").unwrap())
+        .await
+        .unwrap();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            aegis_ledger::LedgerEvent::ConflictResolved { sub_job, files }
+                if sub_job == "api" && files.as_slice() == ["src/lib.rs"]
+        )),
+        "expected ConflictResolved in ledger events: {events:?}"
+    );
+}
+
 /// #706: an error spike from an APM source is diagnosed whatever the
 /// repo's triage lane (off here): no Light triage of a ticket, no Core
 /// call, no worktree, no PR; the suspect commit kept is one shown.
