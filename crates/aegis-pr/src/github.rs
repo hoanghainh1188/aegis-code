@@ -382,6 +382,19 @@ impl GitHub {
         .await
     }
 
+    /// Moves PR `number` onto `base` (#702): the PR above a stacked
+    /// feature part that was merged now targets what that part targeted.
+    pub async fn retarget_pull_request(&self, number: u64, base: &str) -> Result<(), PrError> {
+        let _: serde_json::Value = self
+            .call(
+                reqwest::Method::PATCH,
+                &format!("pulls/{number}"),
+                Some(&json!({ "base": base })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// What `login` may do in this repo (`admin`, `write`, `read`,
     /// `none`): `GET collaborators/{login}/permission`. Not a
     /// collaborator is `none`.

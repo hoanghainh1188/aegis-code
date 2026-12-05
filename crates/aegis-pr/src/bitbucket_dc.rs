@@ -89,6 +89,19 @@ struct Pull {
     links: SelfLinks,
 }
 
+/// What an update of a PR sends back as it is: its version, which it must
+/// name, and its title, description and reviewers, which it would clear.
+#[derive(Debug, Deserialize)]
+struct Versioned {
+    version: u64,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    reviewers: Vec<serde_json::Value>,
+}
+
 #[derive(Debug, Deserialize)]
 struct Author {
     #[serde(default)]
@@ -254,6 +267,30 @@ impl BitbucketDataCenter {
                 message: "the new pull request has no link".into(),
             })?,
         })
+    }
+
+    /// Moves PR `id` onto `base` (#702): the PR above a stacked feature
+    /// part that was merged now targets what that part targeted. Data
+    /// Center takes the PR's version, so an update of someone else's in
+    /// between is refused rather than overwritten.
+    pub async fn retarget_pull_request(&self, id: u64, base: &str) -> Result<(), PrError> {
+        let pull: Versioned = self
+            .call(reqwest::Method::GET, &format!("pull-requests/{id}"), None)
+            .await?;
+        let _: serde_json::Value = self
+            .call(
+                reqwest::Method::PUT,
+                &format!("pull-requests/{id}"),
+                Some(&json!({
+                    "version": pull.version,
+                    "title": pull.title,
+                    "description": pull.description,
+                    "reviewers": pull.reviewers,
+                    "toRef": { "id": format!("refs/heads/{base}"), "repository": self.repository() },
+                })),
+            )
+            .await?;
+        Ok(())
     }
 
     /// Comments on PR `id`. The caller makes `body` inert.

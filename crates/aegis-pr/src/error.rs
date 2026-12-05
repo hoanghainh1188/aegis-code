@@ -8,6 +8,9 @@ pub enum PrError {
     #[error("the gate did not pass; nothing is pushed")]
     GateNotPassed,
 
+    #[error("`{0}` is not a branch name a PR may target")]
+    InvalidBranch(String),
+
     #[error("`{0}` is not a valid issue id for a branch name")]
     InvalidIssueId(String),
 

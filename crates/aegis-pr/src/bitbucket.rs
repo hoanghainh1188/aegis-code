@@ -245,6 +245,34 @@ impl Bitbucket {
         })
     }
 
+    /// Moves PR `id` onto `base` (#702): the PR above a stacked feature
+    /// part that was merged now targets what that part targeted.
+    /// Its title, description and reviewers are sent back as they are: an
+    /// update without them would clear them.
+    pub async fn retarget_pull_request(&self, id: u64, base: &str) -> Result<(), PrError> {
+        let path = format!("pullrequests/{id}");
+        let pull: serde_json::Value = self.call(reqwest::Method::GET, &path, None).await?;
+        let reviewers: Vec<serde_json::Value> = pull["reviewers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["uuid"].as_str().map(|uuid| json!({ "uuid": uuid })))
+            .collect();
+        let _: serde_json::Value = self
+            .call(
+                reqwest::Method::PUT,
+                &path,
+                Some(&json!({
+                    "title": pull["title"],
+                    "description": pull["description"],
+                    "reviewers": reviewers,
+                    "destination": { "branch": { "name": base } },
+                })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Comments on PR `id`. The caller makes `body` inert.
     pub async fn comment_on_pull_request(&self, id: u64, body: &str) -> Result<(), PrError> {
         let _: serde_json::Value = self

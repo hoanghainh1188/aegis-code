@@ -365,6 +365,19 @@ impl GitLab {
         Ok(kept.split_off(drop))
     }
 
+    /// Moves MR `iid` onto `base` (#702): the MR above a stacked feature
+    /// part that was merged now targets what that part targeted.
+    pub async fn retarget_merge_request(&self, iid: u64, base: &str) -> Result<(), PrError> {
+        let _: serde_json::Value = self
+            .call(
+                reqwest::Method::PUT,
+                &format!("merge_requests/{iid}"),
+                Some(&serde_json::json!({ "target_branch": base })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Comments on MR `iid` of this project. The caller makes `body` inert.
     pub async fn comment_on_merge_request(&self, iid: u64, body: &str) -> Result<(), PrError> {
         let _: serde_json::Value = self

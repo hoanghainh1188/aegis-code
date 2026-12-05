@@ -227,3 +227,34 @@ async fn someone_unknown_to_the_repo_may_do_nothing() {
         "never sent"
     );
 }
+
+/// #702: a PR is moved onto another base, its title, description and
+/// reviewers kept.
+#[tokio::test]
+async fn a_pull_request_is_moved_onto_another_base() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("{REPO}/pullrequests/12")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 12, "title": "Fix the cart", "description": "body",
+            "reviewers": [{ "uuid": "{r1}", "display_name": "Lan" }],
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(format!("{REPO}/pullrequests/12")))
+        .and(body_partial_json(json!({
+            "title": "Fix the cart",
+            "description": "body",
+            "reviewers": [{ "uuid": "{r1}" }],
+            "destination": { "branch": { "name": "main" } },
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 12 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Forge::Bitbucket(bitbucket(&server))
+        .retarget_request(12, "main")
+        .await
+        .unwrap();
+}

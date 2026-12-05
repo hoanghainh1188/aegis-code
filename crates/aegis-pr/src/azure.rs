@@ -397,6 +397,19 @@ impl AzureDevOps {
         })
     }
 
+    /// Moves PR `id` onto `base` (#702): the PR above a stacked feature
+    /// part that was merged now targets what that part targeted.
+    pub async fn retarget_pull_request(&self, id: u64, base: &str) -> Result<(), PrError> {
+        let _: serde_json::Value = self
+            .call(
+                reqwest::Method::PATCH,
+                &format!("pullrequests/{id}"),
+                Some(&json!({ "targetRefName": format!("refs/heads/{base}") })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Comments on PR `id` in a thread of its own, closed: it asks nothing
     /// of the reviewers. The caller makes `body` inert.
     pub async fn comment_on_pull_request(&self, id: u64, body: &str) -> Result<(), PrError> {
