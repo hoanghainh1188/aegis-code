@@ -63,10 +63,13 @@ mod review;
 mod tools;
 
 use drive::*;
+pub(crate) use drive::{hidden_in_tool_results, last_reply, model_spec, tool_calls};
 use env::{ExecutionEnv, JobEnv};
 pub(crate) use gating::*;
 pub(crate) use prepare::*;
 use review::*;
+pub(crate) use tools::tool_specs;
+#[cfg(test)]
 use tools::*;
 
 /// Final answers the agent may get wrong before the job stops.

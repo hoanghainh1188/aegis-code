@@ -66,7 +66,14 @@ pub struct FeatureLane {
     /// The feature's own budget over its plan and sub-jobs (#675), set on
     /// the job when it plans; `None`: no ceiling of its own.
     pub epic_budget_usd: Option<f64>,
+    /// Separate model-call cap for the single-pass agent conflict resolution
+    /// when merging a sub-job into the integration branch (#701). `0` disables
+    /// automated conflict resolution.
+    pub conflict_max_model_calls: u32,
 }
+
+/// Default model-call cap for single-pass integration merge conflict resolution (#701).
+pub const DEFAULT_CONFLICT_MAX_MODEL_CALLS: u32 = 6;
 
 impl Default for FeatureLane {
     fn default() -> Self {
@@ -75,6 +82,7 @@ impl Default for FeatureLane {
             min_confidence: 0.8,
             max_revisions: 3,
             epic_budget_usd: None,
+            conflict_max_model_calls: DEFAULT_CONFLICT_MAX_MODEL_CALLS,
         }
     }
 }

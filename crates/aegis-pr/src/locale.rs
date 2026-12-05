@@ -147,6 +147,9 @@ pub struct PrStrings {
     pub stacked_on: fn(&str) -> String,
     /// A feature's one PR: how many parts, the ticket's URL.
     pub feature_whole: fn(usize, &str) -> String,
+    /// Parts whose merge conflicts on the integration branch were resolved
+    /// by the agent (#701), formatted as a comma-separated summary.
+    pub feature_conflicts: fn(&str) -> String,
     // The comment on the issue when its job ends (#589); each follows
     // `**aegis-code** ` or `aegis-code `.
     pub pull_request: &'static str,
@@ -292,6 +295,16 @@ fn feature_whole_vi(parts: usize, issue: &str) -> String {
         "Tính năng đã được duyệt ở {issue}, gồm {parts} phần: mỗi phần đã qua gate của riêng nó \
          và qua gate lần nữa khi merge vào branch này, và cả branch đã qua gate bên dưới."
     )
+}
+
+fn feature_conflicts_en(summary: &str) -> String {
+    format!("Merge conflicts resolved automatically by the agent: {summary}.")
+}
+fn feature_conflicts_ja(summary: &str) -> String {
+    format!("エージェントが自動解消したマージコンフリクト: {summary}。")
+}
+fn feature_conflicts_vi(summary: &str) -> String {
+    format!("Xung đột merge đã được agent tự động giải quyết: {summary}.")
 }
 
 fn stacked_on_en(pr: &str) -> String {
@@ -442,6 +455,7 @@ static EN: PrStrings = PrStrings {
     feature_part: feature_part_en,
     stacked_on: stacked_on_en,
     feature_whole: feature_whole_en,
+    feature_conflicts: feature_conflicts_en,
     pull_request: "pull request",
     merge_request: "merge request",
     opened: opened_en,
@@ -519,6 +533,7 @@ static JA: PrStrings = PrStrings {
     feature_part: feature_part_ja,
     stacked_on: stacked_on_ja,
     feature_whole: feature_whole_ja,
+    feature_conflicts: feature_conflicts_ja,
     pull_request: "pull request",
     merge_request: "merge request",
     opened: opened_ja,
@@ -596,6 +611,7 @@ static VI: PrStrings = PrStrings {
     feature_part: feature_part_vi,
     stacked_on: stacked_on_vi,
     feature_whole: feature_whole_vi,
+    feature_conflicts: feature_conflicts_vi,
     pull_request: "pull request",
     merge_request: "merge request",
     opened: opened_vi,
@@ -650,10 +666,11 @@ mod tests {
         for l in [Locale::En, Locale::Ja] {
             let s = l.strings();
             let all = format!(
-                "{s:?}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+                "{s:?}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
                 (s.feature_part)(1, 2, "https://x", "t"),
                 (s.stacked_on)("https://x"),
                 (s.feature_whole)(2, "https://x"),
+                (s.feature_conflicts)("api (src/lib.rs)"),
                 (s.rfc)(2, "stacked_prs"),
                 (s.rfc_after)("a"),
                 (s.rfc_revision)(2),

@@ -223,8 +223,8 @@ pub struct RepoSettings {
     #[serde(default, skip_serializing_if = "crate::TriageLane::is_off")]
     pub triage_lane: crate::TriageLane,
     /// Which tickets asking for a feature get a plan to approve (#677):
-    /// `[feature_lane]` with `enabled`, `min_confidence`, `max_revisions`
-    /// and `epic_budget_usd`; off by default.
+    /// `[feature_lane]` with `enabled`, `min_confidence`, `max_revisions`,
+    /// `epic_budget_usd` and `conflict_max_model_calls`; off by default.
     #[serde(default, skip_serializing_if = "crate::FeatureLane::is_off")]
     pub feature_lane: crate::FeatureLane,
     /// Services the test steps reach (#490): `[[sidecars]]`, as

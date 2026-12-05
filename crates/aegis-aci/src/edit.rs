@@ -17,6 +17,21 @@ use crate::{AciError, Workspace};
 /// Lines shown around the edited range.
 pub const CONTEXT: usize = 5;
 
+/// Returns `true` when `text` contains a standard git merge conflict marker
+/// line (`<<<<<<<`, `=======`, or `>>>>>>>`).
+///
+/// Matches exact git marker syntax (`^(<{7}|>{7})( |$)` and `^={7}$`) so
+/// Markdown/RST underlines like `==========` are not mistaken for conflicts.
+pub fn has_conflict_markers(text: &str) -> bool {
+    text.lines().any(|line| {
+        line == "======="
+            || line == "<<<<<<<"
+            || line.starts_with("<<<<<<< ")
+            || line == ">>>>>>>"
+            || line.starts_with(">>>>>>> ")
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snippet {
     pub path: String,
@@ -285,19 +300,29 @@ pub fn edit(ws: &Workspace, request: EditRequest<'_>) -> Result<EditOutcome, Aci
     let end = from + added - 1;
     let proposed = || snippet(&shown, &text.lines, from, end);
 
-    if let Some(reason) = syntax_rejection(ws, &path, &before, &candidate, (from, end))? {
-        return Ok(EditOutcome::Rejected {
-            reason,
-            proposed: proposed(),
-        });
-    }
-    let formatted = match write_formatted(ws, &path, &candidate, Some(&before))? {
-        Ok(formatted) => formatted,
-        Err(reason) => {
+    // While resolving a file with multiple git conflict blocks one hunk at a
+    // time (#701), remaining markers in other hunks would cause tree-sitter
+    // and the language formatter to reject intermediate edits. Skip syntax and
+    // formatting checks until the final hunk removes all conflict markers.
+    let still_conflicted = has_conflict_markers(&before) && has_conflict_markers(&candidate);
+    let formatted = if still_conflicted {
+        write(&path, &candidate)?;
+        candidate
+    } else {
+        if let Some(reason) = syntax_rejection(ws, &path, &before, &candidate, (from, end))? {
             return Ok(EditOutcome::Rejected {
                 reason,
                 proposed: proposed(),
             });
+        }
+        match write_formatted(ws, &path, &candidate, Some(&before))? {
+            Ok(formatted) => formatted,
+            Err(reason) => {
+                return Ok(EditOutcome::Rejected {
+                    reason,
+                    proposed: proposed(),
+                });
+            }
         }
     };
     let lines: Vec<String> = formatted.lines().map(str::to_owned).collect();

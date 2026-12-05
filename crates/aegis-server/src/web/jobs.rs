@@ -330,6 +330,10 @@ fn event_row(event: &LedgerEvent) -> Option<EventRow> {
         LedgerEvent::Triaged { .. } | LedgerEvent::TicketMeta(_) => return None,
         // The answer is on the page already; the patch's base is plumbing.
         LedgerEvent::ShadowKept(_) => return None,
+        LedgerEvent::ConflictResolved { sub_job, files } => row(
+            "resolve conflict",
+            format!("{sub_job}: {}", files.join(", ")),
+        ),
         LedgerEvent::Finished {
             outcome,
             wall_time_s,

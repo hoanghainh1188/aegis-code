@@ -4,7 +4,7 @@
 use super::*;
 
 /// The ledger's view of the tools of `turn` (#129).
-pub(super) fn tool_calls(turn: &TurnRecord) -> Vec<ToolCall> {
+pub(crate) fn tool_calls(turn: &TurnRecord) -> Vec<ToolCall> {
     turn.tool_calls
         .iter()
         .map(|c| ToolCall {
@@ -15,7 +15,7 @@ pub(super) fn tool_calls(turn: &TurnRecord) -> Vec<ToolCall> {
         .collect()
 }
 
-pub(super) fn model_spec(cfg: &RunConfig, tier: Tier) -> ModelSpec {
+pub(crate) fn model_spec(cfg: &RunConfig, tier: Tier) -> ModelSpec {
     let model = cfg.models.for_tier(tier);
     ModelSpec {
         id: model.id.clone(),
@@ -27,7 +27,7 @@ pub(super) fn model_spec(cfg: &RunConfig, tier: Tier) -> ModelSpec {
 
 /// Text of the model's last reply, only when the last message is the
 /// model's: never the issue or a gate summary.
-pub(super) fn last_reply(session: &Session) -> String {
+pub(crate) fn last_reply(session: &Session) -> String {
     session
         .messages()
         .last()
@@ -49,7 +49,7 @@ pub(super) fn count(n: usize) -> u32 {
 }
 
 /// Values the ACI server hid in the tool results of `messages`.
-pub(super) fn hidden_in_tool_results(messages: &[Message]) -> u32 {
+pub(crate) fn hidden_in_tool_results(messages: &[Message]) -> u32 {
     let n = messages
         .iter()
         .flat_map(|m| &m.content)

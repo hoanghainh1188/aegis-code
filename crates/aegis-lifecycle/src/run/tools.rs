@@ -61,7 +61,7 @@ pub(super) fn docker_client_env(lookup: impl Fn(&str) -> Option<String>) -> Vec<
         .collect()
 }
 
-pub(super) fn tool_specs(
+pub(crate) fn tool_specs(
     cfg: &RunConfig,
     profiles: &RepoProfiles,
     tree: &Path,

@@ -38,6 +38,9 @@ use common::{
 struct Scripted {
     core: Mutex<VecDeque<Vec<ContentBlock>>>,
     expert: Mutex<VecDeque<Vec<ContentBlock>>>,
+    /// Scripted replies for the single-pass integration merge conflict
+    /// resolution loop (#701).
+    conflict: Mutex<VecDeque<Vec<ContentBlock>>>,
     requests: Mutex<Vec<Request>>,
     /// Core's call past its script waits forever, as a call in flight
     /// when a worker dies (#662), instead of failing the test.
@@ -52,10 +55,16 @@ impl Scripted {
         Self {
             core: Mutex::new(core.into()),
             expert: Mutex::new(expert.into()),
+            conflict: Mutex::new(VecDeque::new()),
             requests: Mutex::new(vec![]),
             hang_when_done: std::sync::atomic::AtomicBool::new(false),
             on_last: Mutex::new(None),
         }
+    }
+
+    fn with_conflict(self, conflict: Vec<Vec<ContentBlock>>) -> Self {
+        *self.conflict.lock().unwrap() = conflict.into();
+        self
     }
 
     fn requests_for(&self, model: &str) -> Vec<Request> {
@@ -153,6 +162,12 @@ impl ModelProvider for Scripted {
                 )]
             }
             "light" => vec![ContentBlock::text("fix: refuse a fourth item in the cart")],
+            "core" if system.contains("resolving git merge conflicts") => self
+                .conflict
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("conflict script exhausted"),
             "core" => {
                 let (next, last) = {
                     let mut core = self.core.lock().unwrap();
@@ -3175,6 +3190,460 @@ async fn parts_meet_on_the_integration_branch_and_the_feature_opens_one_pr() {
             "## Feature\nThe feature approved on https://github.com/me/fixture/issues/7, in 2 parts"
         ),
         "{body}"
+    );
+}
+
+/// Pushes another part onto `branch` that edits `Cart::add` in `src/lib.rs`,
+/// so merging the `api` sub-job's edit to the same line produces a merge
+/// conflict (#701).
+fn push_conflicting_part(root: &Path, branch: &str) -> String {
+    let clone = root.join("clone");
+    let tree_dir = root.join("other-conflict-part");
+    git(
+        &clone,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            tree_dir.to_str().unwrap(),
+            "main",
+        ],
+    );
+    let lib = tree_dir.join("src/lib.rs");
+    let src = std::fs::read_to_string(&lib).unwrap();
+    let updated = src.replacen(
+        "        if self.items.len() > MAX_ITEMS {",
+        "        // Guard cart capacity before pushing.\n        if self.items.len() > MAX_ITEMS {",
+        1,
+    );
+    assert_ne!(src, updated, "expected buggy line in fixture src/lib.rs");
+    std::fs::write(&lib, updated).unwrap();
+    git(&tree_dir, &["add", "src/lib.rs"]);
+    git(
+        &tree_dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "Feature part model: Document cart capacity guard",
+        ],
+    );
+    let commit = rev_parse(&tree_dir, "HEAD");
+    git(
+        &tree_dir,
+        &[
+            "push",
+            "-q",
+            root.join("fork.git").to_str().unwrap(),
+            &format!("HEAD:refs/heads/{branch}"),
+        ],
+    );
+    git(
+        &clone,
+        &["worktree", "remove", "--force", tree_dir.to_str().unwrap()],
+    );
+    commit
+}
+
+/// #701: two parts edit the same function (`Cart::add` in `src/lib.rs`). The
+/// second part hits a merge conflict, resolves it in a single agent pass
+/// restricted to `src/lib.rs`, passes the gate, pushes to the integration
+/// branch, records `ConflictResolved` in its ledger, and the final feature PR
+/// notes the resolved conflict in its Feature section.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_conflict_is_resolved_by_agent_gated_and_noted_in_pr() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = github().await;
+    let main = rev_parse(&scratch.0.join("clone"), "main");
+    let model = Scripted::new(vec![create_repro("t1"), fix("t2"), fixed_answer()], vec![])
+        .with_conflict(vec![
+            call(
+                "c1",
+                "edit",
+                json!({
+                    "file": "src/lib.rs",
+                    "from": 24,
+                    "to": 29,
+                    "content": "        // Guard cart capacity before pushing.\n        if self.items.len() >= MAX_ITEMS {"
+                }),
+            ),
+            vec![ContentBlock::text(
+                json!({
+                    "status": "resolved",
+                    "summary": "Kept model's comment and api's >= capacity check."
+                })
+                .to_string(),
+            )],
+        ]);
+    let other = std::sync::Arc::new(Mutex::new(None));
+    *model.on_last.lock().unwrap() = Some(Box::new({
+        let (root, other) = (scratch.0.clone(), other.clone());
+        move || *other.lock().unwrap() = Some(push_conflicting_part(&root, "agent/fixture-7"))
+    }));
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+    let plan = aegis_lifecycle::FeaturePlan {
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        ..stacked_plan()
+    };
+    let task = aegis_lifecycle::FeatureTask {
+        plan: plan.clone(),
+        sub_job: "api".into(),
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        stacked_on: None,
+        integration_branch: Some("agent/fixture-7".into()),
+    };
+    let part = IssueInput {
+        id: "f10-api".into(),
+        ..issue()
+    };
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move {
+            aegis_lifecycle::run_feature_sub_job(p, part, task, CancellationToken::new())
+                .await
+                .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::Integrated, "{report:?}");
+    let other = other
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the conflicting part pushed");
+
+    // Merge commit landed on top of the conflicting part and passed the gate.
+    let fork = scratch.0.join("fork.git");
+    assert_eq!(rev_parse(&fork, "agent/fixture-7^1"), other);
+    assert_eq!(rev_parse(&fork, "agent/fixture-7^2^"), main);
+    let sub_id = IssueId::parse("f10-api").unwrap();
+    let record = p.store.record(&sub_id).unwrap();
+    assert_eq!(record.outcome, Some(Outcome::Integrated));
+    assert_eq!(record.gate_runs.len(), 2, "{:?}", record.gate_runs);
+    assert!(record.gate_runs.iter().all(|g| g.passed));
+
+    // Ledger recorded that this part resolved a conflict in `src/lib.rs`.
+    let events = p.store.events(&sub_id).await.unwrap();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            aegis_ledger::LedgerEvent::ConflictResolved { sub_job, files }
+                if sub_job == "api" && files.as_slice() == ["src/lib.rs"]
+        )),
+        "expected ConflictResolved in ledger events: {events:?}"
+    );
+
+    // The conflict-resolution prompt carried both parts' goals and the conflict hunk.
+    let conflict_req = p
+        .provider
+        .requests_for("core")
+        .into_iter()
+        .find(|r| r.system.concat().contains("resolving git merge conflicts"))
+        .expect("conflict resolution request sent");
+    let conflict_msg = serde_json::to_string(&conflict_req.messages).unwrap();
+    assert!(conflict_msg.contains("<this-part>"), "{conflict_msg}");
+    assert!(
+        conflict_msg.contains("<already-on-branch>"),
+        "{conflict_msg}"
+    );
+    assert!(conflict_msg.contains("model:"), "{conflict_msg}");
+    assert!(conflict_msg.contains("src/lib.rs"), "{conflict_msg}");
+
+    // Final feature delivery PR notes the resolved conflict in its Feature section.
+    let root = IssueId::parse("fixture-7").unwrap();
+    let mut ledger = aegis_ledger::IssueLedger::open(&p.store, &p.prices, false, root.clone())
+        .await
+        .unwrap();
+    ledger
+        .finished(Outcome::AwaitingApproval, 1.0)
+        .await
+        .unwrap();
+    let delivery = aegis_lifecycle::FeatureDelivery {
+        plan,
+        branch: "agent/fixture-7".into(),
+    };
+    let report = aegis_lifecycle::run_feature_delivery(
+        Arc::clone(&p),
+        issue(),
+        delivery,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::PrOpened, "{report:?}");
+    let pr: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    let body = pr["body"].as_str().unwrap();
+    assert!(
+        body.contains("Merge conflicts resolved automatically by the agent: api (src/lib.rs)."),
+        "{body}"
+    );
+}
+
+/// #701: when the agent cannot resolve a merge conflict on the integration
+/// branch, the sub-job stops with a conflict summary and leaves the
+/// integration branch untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_conflict_stops_without_moving_branch_when_agent_cannot_resolve() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = github().await;
+    let model = Scripted::new(vec![create_repro("t1"), fix("t2"), fixed_answer()], vec![])
+        .with_conflict(vec![vec![ContentBlock::text(
+            json!({
+                "status": "stopped",
+                "stop_reason": "conflicting business rules in Cart::add"
+            })
+            .to_string(),
+        )]]);
+    let other = std::sync::Arc::new(Mutex::new(None));
+    *model.on_last.lock().unwrap() = Some(Box::new({
+        let (root, other) = (scratch.0.clone(), other.clone());
+        move || *other.lock().unwrap() = Some(push_conflicting_part(&root, "agent/fixture-7"))
+    }));
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+    let plan = aegis_lifecycle::FeaturePlan {
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        ..stacked_plan()
+    };
+    let task = aegis_lifecycle::FeatureTask {
+        plan,
+        sub_job: "api".into(),
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        stacked_on: None,
+        integration_branch: Some("agent/fixture-7".into()),
+    };
+    let part = IssueInput {
+        id: "f11-api".into(),
+        ..issue()
+    };
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move {
+            aegis_lifecycle::run_feature_sub_job(p, part, task, CancellationToken::new())
+                .await
+                .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::StoppedSteps, "{report:?}");
+    let reason = report.reason.as_deref().unwrap_or("");
+    assert!(
+        reason.contains("1 conflicting file: src/lib.rs"),
+        "expected conflict summary in stop reason: {reason}"
+    );
+    assert!(
+        reason.contains("conflicting business rules in Cart::add"),
+        "expected agent stop reason in reason: {reason}"
+    );
+
+    // Integration branch was not moved.
+    let other = other
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the conflicting part pushed");
+    let fork = scratch.0.join("fork.git");
+    assert_eq!(rev_parse(&fork, "agent/fixture-7"), other);
+
+    // Ledger did not record a resolved conflict.
+    let events = p
+        .store
+        .events(&IssueId::parse("f11-api").unwrap())
+        .await
+        .unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, aegis_ledger::LedgerEvent::ConflictResolved { .. })),
+        "unexpected ConflictResolved event: {events:?}"
+    );
+}
+
+/// Pushes a part onto `branch` that modifies two separate functions in
+/// `src/lib.rs` (`Cart::add` and `Priced::total`) so merging produces two
+/// distinct conflict hunks in the same file (#701).
+fn push_two_hunk_conflicting_part(root: &Path, branch: &str) -> String {
+    let clone = root.join("clone");
+    let tree_dir = root.join("other-two-hunk-part");
+    git(
+        &clone,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            tree_dir.to_str().unwrap(),
+            "main",
+        ],
+    );
+    let lib = tree_dir.join("src/lib.rs");
+    let src = std::fs::read_to_string(&lib).unwrap();
+    let updated = src
+        .replacen(
+            "        if self.items.len() > MAX_ITEMS {",
+            "        // Guard cart capacity before pushing.\n        if self.items.len() > MAX_ITEMS {",
+            1,
+        )
+        .replacen(
+            "        self.items.iter().sum()",
+            "        // Sum all item prices.\n        self.items.iter().sum()",
+            1,
+        );
+    assert_ne!(
+        src, updated,
+        "expected both functions in fixture src/lib.rs"
+    );
+    std::fs::write(&lib, updated).unwrap();
+    git(&tree_dir, &["add", "src/lib.rs"]);
+    git(
+        &tree_dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "Feature part model: Document cart capacity and total",
+        ],
+    );
+    let commit = rev_parse(&tree_dir, "HEAD");
+    git(
+        &tree_dir,
+        &[
+            "push",
+            "-q",
+            root.join("fork.git").to_str().unwrap(),
+            &format!("HEAD:refs/heads/{branch}"),
+        ],
+    );
+    git(
+        &clone,
+        &["worktree", "remove", "--force", tree_dir.to_str().unwrap()],
+    );
+    commit
+}
+
+/// #701: when a single file has two separate conflict hunks, the agent can
+/// resolve them one hunk per `edit` call without the formatter rejecting the
+/// intermediate state while the second hunk still has conflict markers.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_conflict_with_two_hunks_in_one_file_is_resolved_incrementally() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = github().await;
+    let model = Scripted::new(
+        vec![
+            create_repro("t1"),
+            fix("t2"),
+            call(
+                "t3",
+                "edit",
+                json!({
+                    "file": "src/lib.rs",
+                    "from": 34,
+                    "to": 34,
+                    "content": "        self.items.iter().copied().sum()"
+                }),
+            ),
+            fixed_answer(),
+        ],
+        vec![],
+    )
+    .with_conflict(vec![
+        // Resolve hunk 1 while hunk 2 still contains git conflict markers.
+        call(
+            "c1",
+            "edit",
+            json!({
+                "file": "src/lib.rs",
+                "from": 24,
+                "to": 29,
+                "content": "        // Guard cart capacity before pushing.\n        if self.items.len() >= MAX_ITEMS {"
+            }),
+        ),
+        // Resolve hunk 2 (shifted up by 4 lines after hunk 1 shrank from 6 to 2 lines).
+        call(
+            "c2",
+            "edit",
+            json!({
+                "file": "src/lib.rs",
+                "from": 35,
+                "to": 40,
+                "content": "        // Sum all item prices.\n        self.items.iter().copied().sum()"
+            }),
+        ),
+        vec![ContentBlock::text(
+            json!({
+                "status": "resolved",
+                "summary": "Resolved both conflict hunks in Cart::add and Priced::total."
+            })
+            .to_string(),
+        )],
+    ]);
+    let other = std::sync::Arc::new(Mutex::new(None));
+    *model.on_last.lock().unwrap() = Some(Box::new({
+        let (root, other) = (scratch.0.clone(), other.clone());
+        move || {
+            *other.lock().unwrap() = Some(push_two_hunk_conflicting_part(&root, "agent/fixture-7"))
+        }
+    }));
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+    let plan = aegis_lifecycle::FeaturePlan {
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        ..stacked_plan()
+    };
+    let task = aegis_lifecycle::FeatureTask {
+        plan,
+        sub_job: "api".into(),
+        delivery: aegis_lifecycle::FeatureDeliveryMode::IntegrationPr,
+        stacked_on: None,
+        integration_branch: Some("agent/fixture-7".into()),
+    };
+    let part = IssueInput {
+        id: "f12-api".into(),
+        ..issue()
+    };
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move {
+            aegis_lifecycle::run_feature_sub_job(p, part, task, CancellationToken::new())
+                .await
+                .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::Integrated, "{report:?}");
+    let events = p
+        .store
+        .events(&IssueId::parse("f12-api").unwrap())
+        .await
+        .unwrap();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            aegis_ledger::LedgerEvent::ConflictResolved { sub_job, files }
+                if sub_job == "api" && files.as_slice() == ["src/lib.rs"]
+        )),
+        "expected ConflictResolved in ledger events: {events:?}"
     );
 }
 
