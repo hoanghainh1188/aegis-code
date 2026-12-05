@@ -1,0 +1,76 @@
+# Cases for the data pipeline research (#726): a dbt warehouse and an Airflow
+# DAG repo, each run through the gate with the Python profile and the repo's
+# own commands. Executed by `crates/aegis-gate/tests/data_pipeline_eval.rs`;
+# the fixtures are `tests/fixtures/dbt-shop` and `tests/fixtures/airflow-dags`.
+#
+# `kind` says what the ticket is:
+# - `code`: the transformation code is wrong; a PR fixes it.
+# - `data`: the source data broke a data contract; no code change is right,
+#   the ticket belongs to the diagnosis lane (ADR 0012) and the data owner.
+
+[suite]
+id = "data-pipeline-v1"
+issue = 726
+
+[[case]]
+id = "dbt-01-upstream-column-rename"
+fixture = "dbt-shop"
+kind = "code"
+title = "Upstream renamed payments.amount to amount_cents"
+patch = "stg_payments reads amount_cents"
+
+[[case]]
+id = "dbt-02-upstream-date-format"
+fixture = "dbt-shop"
+kind = "code"
+title = "Upstream sends order dates as DD/MM/YYYY"
+patch = "stg_orders parses the dates with strptime"
+
+[[case]]
+id = "dbt-03-mart-grain"
+fixture = "dbt-shop"
+kind = "code"
+title = "customers mart grouped by customer and status: one row per status"
+patch = "group by customer_id only"
+
+[[case]]
+id = "dbt-04-lifetime-value-rule"
+fixture = "dbt-shop"
+kind = "code"
+title = "Lifetime value counts orders waiting for a return"
+patch = "leave out return_pending as well as returned"
+
+[[case]]
+id = "dbt-05-broken-ref"
+fixture = "dbt-shop"
+kind = "code"
+title = "orders mart refs a model that does not exist"
+patch = "ref('stg_payments'); also an unrelated patch that leaves the ref broken, and the fix with a repro test"
+
+[[case]]
+id = "dbt-06-golden-master"
+fixture = "dbt-shop"
+kind = "code"
+title = "Grain fix that also moves first_order (silent regression)"
+patch = "mutant: right grain, max() for first_order; run with and without the golden test"
+
+[[case]]
+id = "dbt-07-new-source-status"
+fixture = "dbt-shop"
+kind = "data"
+title = "Source sends an order status the contract does not know (on_hold)"
+patch = "wrong fixes: widen accepted_values, or delete the test"
+
+[[case]]
+id = "af-01-removed-operator"
+fixture = "airflow-dags"
+kind = "code"
+title = "Airflow 3 removed airflow.operators.dummy"
+patch = "EmptyOperator from the standard provider"
+
+[[case]]
+id = "af-02-removed-argument"
+fixture = "airflow-dags"
+kind = "code"
+title = "Airflow 3 removed DAG(schedule_interval=...)"
+patch = "schedule="

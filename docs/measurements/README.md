@@ -94,6 +94,14 @@ Mô hình đe doạ ở [ADR 0009](../adr/0009-prompt-injection-threat-model.md)
 | 11-16 | [gvisor-runsc](2026-11-16-gvisor-runsc.md) (#322) | Gate dưới gVisor: chậm ×1.5–1.9 với job ngắn, ×1.07–1.2 với job dài, RAM +10–220 MB mỗi container; giữ runc mặc định, runsc chờ #548 |
 | 11-20 | [gate-container-cost-parallel](2026-11-20-gate-container-cost-parallel.md) (#587) | Container gate tốn ~0,13 s mỗi bước (0,1–3,3% thời gian gate). Chạy song song các bước chỉ nhanh hơn khi thừa lõi (gin 38 → 18 s trên 12 CPU, 37 → 35 s trên 4 CPU), RAM đỉnh ×1,8–3,4 và sai kết quả trên cùng cây mã; NO-GO, giữ gate tuần tự |
 
+## Hướng mở rộng phạm vi
+
+| Ngày | Báo cáo | Nội dung |
+| --- | --- | --- |
+| 12-05 | [upgrade-lane-research](2026-12-05-upgrade-lane-research.md) (#724) | Nâng cấp framework/runtime major và đổi API thư viện lan nhiều repo: công cụ tất định (OpenRewrite, codemod) làm bước tiền xử lý, agent xử lý phần ngữ nghĩa còn lại, gate 6 bước kiểm. GO có điều kiện cho lane `upgrade` và chiến dịch nhiều repo ở [ADR 0020](../adr/0020-upgrade-lane-and-cross-repo-campaigns.md); chưa đo agent thật |
+| 12-05 | [iac-maintenance-research](2026-12-05-iac-maintenance-research.md) (#725) | OpenTofu/Terraform và Helm với oracle tất định (`tofu validate`, `tofu plan` chặn delete/replace ngoài ý muốn, `helm lint`/`template`, policy scan), không bao giờ `apply`. GO có điều kiện cho profile `opentofu` và `helm` ở [ADR 0021](../adr/0021-iac-maintenance-profile.md); chưa đo agent thật |
+| 12-05 | [data-pipeline-research](2026-12-05-data-pipeline-research.md) (#726) | dbt và Airflow chạy được trên profile Python với lệnh ghi đè của repo: 8/8 lỗi gieo làm base đỏ, 8/8 bản sửa đúng qua gate (~5,6 s/repo dbt). Gate không thấy data test bị nới hoặc xoá. Regression giá trị ở mart chỉ bị bắt khi có Golden Master. Base không biên dịch thì bản vá không liên quan cũng qua gate. GO có điều kiện ở [ADR 0022](../adr/0022-data-pipeline-maintenance.md); chưa đo agent thật |
+
 ## Thiên lệch (bias) và theo dõi pilot
 
 | Ngày | Báo cáo | Nội dung |

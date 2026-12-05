@@ -1,0 +1,19 @@
+# Fixture for the data pipeline research (#726): a small shop warehouse,
+# built offline on DuckDB from seeds, the way its CI runs `dbt build`.
+name: shop
+version: "1.0.0"
+config-version: 2
+profile: shop
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages", "logs"]
+
+models:
+  shop:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

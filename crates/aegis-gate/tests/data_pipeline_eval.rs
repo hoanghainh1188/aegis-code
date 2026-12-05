@@ -1,0 +1,591 @@
+//! Data pipeline research (#726): a dbt warehouse and an Airflow DAG repo
+//! through the gate, on the Python profile with the repo's own commands
+//! (ADR 0004 §1), no new profile. Cases: `eval/data-pipeline/cases.toml`.
+//!
+//! Needs `dbt` (with the DuckDB adapter), `python` able to import Airflow 3,
+//! and `ruff` on `PATH`; skipped otherwise, unless
+//! `AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1`. CI installs none of them, so
+//! `AEGIS_REQUIRE_PROFILE_TOOLS` does not apply here. Each case prints one
+//! `| case | … |` row for the report (`--nocapture`).
+#![cfg(unix)]
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use aegis_gate::{CancelToken, GateReport, GateRequest, Repro, StepName, StepStatus, run_gate};
+use aegis_lang::{Language, ResolvedProfile};
+use common::{Repo, git, profile};
+
+/// The dbt repo's CI: `dbt parse` as the lint, `dbt build` (seeds, models,
+/// data tests, unit tests in DAG order) as the tests. dbt's end-of-run
+/// summary names each failing node `[ERROR]: in <kind> <name> (<path>)`.
+const DBT: &str = r#"
+[gate]
+format = false
+lint = ["dbt", "parse", "--profiles-dir", ".", "--no-use-colors"]
+test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
+test_output = "pytest"
+test_failure = '\[ERROR\]: in (?:test|unit_test|model|seed|snapshot) (\S+) \('
+repro_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors", "--select", "{test}"]
+coverage = false
+"#;
+
+/// An Airflow repo is a Python repo: ruff, and pytest over a DagBag.
+const AIRFLOW: &str = r#"
+[gate]
+coverage = false
+"#;
+
+const DBT_BUILD: &[&str] = &["dbt", "build", "--profiles-dir", ".", "--no-use-colors"];
+const DAG_TESTS: &[&str] = &["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"];
+
+fn dbt_ready() -> bool {
+    ready(&[&["dbt", "--version"]])
+}
+
+fn airflow_ready() -> bool {
+    ready(&[
+        &["python", "-c", "import airflow, pytest"],
+        &["ruff", "--version"],
+    ])
+}
+
+/// Whether every check runs. Missing tools skip the case, unless
+/// `AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1`.
+fn ready(checks: &[&[&str]]) -> bool {
+    let missing: Vec<String> = checks
+        .iter()
+        .filter(|argv| {
+            !Command::new(argv[0])
+                .args(&argv[1..])
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
+        .map(|argv| argv.join(" "))
+        .collect();
+    if missing.is_empty() {
+        return true;
+    }
+    assert!(
+        std::env::var("AEGIS_REQUIRE_DATA_PIPELINE_TOOLS").as_deref() != Ok("1"),
+        "required tools missing: {missing:?}"
+    );
+    eprintln!("skipping: tools missing: {missing:?}");
+    false
+}
+
+fn airflow_env(repo: &Path) -> Vec<(String, String)> {
+    let home = repo.with_file_name("airflow-home");
+    vec![
+        ("AIRFLOW_HOME".to_owned(), home.display().to_string()),
+        (
+            "AIRFLOW__CORE__LOAD_EXAMPLES".to_owned(),
+            "False".to_owned(),
+        ),
+    ]
+}
+
+/// The seeded defect must make the base red: runs `argv` on the committed
+/// base in `dir`, asserts it fails, then removes what the run wrote.
+fn assert_base_red(dir: &Path, argv: &[&str]) {
+    let out = Command::new(argv[0])
+        .args(&argv[1..])
+        .current_dir(dir)
+        .envs(airflow_env(dir))
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "the base is green: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    git(dir, &["clean", "-fdxq"]);
+}
+
+/// The gate on the patch in `repo`'s working tree, timed, with one report
+/// row printed.
+fn gate(repo: &Repo, prof: &ResolvedProfile, case: &str, variant: &str) -> GateReport {
+    gate_repro(repo, prof, None, case, variant)
+}
+
+fn gate_repro(
+    repo: &Repo,
+    prof: &ResolvedProfile,
+    repro: Option<&Repro>,
+    case: &str,
+    variant: &str,
+) -> GateReport {
+    let env = airflow_env(&repo.work());
+    let started = Instant::now();
+    let report = repo.gate_with(
+        prof,
+        repro,
+        Duration::from_secs(300),
+        CancelToken::new(),
+        env,
+    );
+    row(&report, started.elapsed(), case, variant);
+    report
+}
+
+fn row(report: &GateReport, elapsed: Duration, case: &str, variant: &str) {
+    let failed: Vec<String> = report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Failed)
+        .map(|s| format!("{:?}", s.name))
+        .collect();
+    let test_ms = step(report, StepName::Test).map_or(0, |s| s.duration.as_millis());
+    println!(
+        "| {case} | {variant} | {} | {} | {test_ms} | {} |",
+        if report.passed() { "pass" } else { "FAIL" },
+        if failed.is_empty() {
+            "—".to_owned()
+        } else {
+            failed.join(", ")
+        },
+        elapsed.as_millis()
+    );
+    for s in report
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Failed)
+    {
+        println!("  {:?}: {}", s.name, first_lines(&s.detail, 6));
+    }
+}
+
+fn step(report: &GateReport, name: StepName) -> Option<&aegis_gate::StepReport> {
+    report.steps.iter().find(|s| s.name == name)
+}
+
+fn test_detail(report: &GateReport) -> String {
+    step(report, StepName::Test).map_or_else(String::new, |s| s.detail.clone())
+}
+
+fn first_lines(text: &str, n: usize) -> String {
+    text.lines().take(n).collect::<Vec<_>>().join(" ⏎ ")
+}
+
+/// `tests/fixtures/dbt-shop` with `base_edits` committed as the base,
+/// checked to fail `dbt build` when there are any.
+fn dbt_repo(base_edits: &[(&str, &str, &str)]) -> Repo {
+    let repo = Repo::new("dbt-shop", base_edits);
+    if !base_edits.is_empty() {
+        assert_base_red(&repo.dir(), DBT_BUILD);
+    }
+    repo
+}
+
+/// `tests/fixtures/airflow-dags` with `base_edits` committed as the base,
+/// checked to fail the DAG tests.
+fn airflow_repo(base_edits: &[(&str, &str, &str)]) -> Repo {
+    let repo = Repo::new("airflow-dags", base_edits);
+    assert_base_red(&repo.dir(), DAG_TESTS);
+    repo
+}
+
+fn dbt_profile() -> ResolvedProfile {
+    profile(Language::Python, DBT)
+}
+
+const CUSTOMERS: &str = "models/marts/customers.sql";
+const GROUP_BY: &str = "    group by customer_id\n";
+const GROUP_BY_STATUS: &str = "    group by customer_id, status\n";
+
+#[test]
+fn dbt_01_upstream_column_rename() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(
+        "seeds/raw_payments.csv",
+        "payment_method,amount\n",
+        "payment_method,amount_cents\n",
+    )]);
+    repo.replace(
+        "models/staging/stg_payments.sql",
+        "    amount / 100.0 as amount",
+        "    amount_cents / 100.0 as amount",
+    );
+    assert!(gate(&repo, &dbt_profile(), "dbt-01", "fix").passed());
+}
+
+#[test]
+fn dbt_02_upstream_date_format() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[]);
+    let orders = repo.read("seeds/raw_orders.csv");
+    let day_first: String = orders
+        .lines()
+        .map(|line| {
+            let mut cols: Vec<String> = line.split(',').map(str::to_owned).collect();
+            if let [y, m, d] = cols[2].split('-').collect::<Vec<_>>()[..] {
+                cols[2] = format!("{d}/{m}/{y}");
+            }
+            cols.join(",") + "\n"
+        })
+        .collect();
+    repo.write("seeds/raw_orders.csv", &day_first);
+    repo.commit_base("upstream sends DD/MM/YYYY");
+    assert_base_red(&repo.dir(), DBT_BUILD);
+    repo.replace(
+        "models/staging/stg_orders.sql",
+        "cast(order_date as date) as order_date",
+        "strptime(order_date, '%d/%m/%Y')::date as order_date",
+    );
+    assert!(gate(&repo, &dbt_profile(), "dbt-02", "fix").passed());
+}
+
+#[test]
+fn dbt_03_mart_grain() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    assert!(gate(&repo, &dbt_profile(), "dbt-03", "fix").passed());
+}
+
+#[test]
+fn dbt_04_lifetime_value_rule() {
+    if !dbt_ready() {
+        return;
+    }
+    let rule = "status not in ('returned', 'return_pending')";
+    let repo = dbt_repo(&[(CUSTOMERS, rule, "status <> 'returned'")]);
+    repo.replace(CUSTOMERS, "status <> 'returned'", rule);
+    assert!(gate(&repo, &dbt_profile(), "dbt-04", "fix").passed());
+}
+
+#[test]
+fn dbt_05_broken_ref() {
+    if !dbt_ready() {
+        return;
+    }
+    let orders = "models/marts/orders.sql";
+    let base = [(orders, "ref('stg_payments')", "ref('stg_payment')")];
+    let repro = Repro {
+        test: "+orders".into(),
+        files: vec![],
+    };
+
+    let fixed = dbt_repo(&base);
+    fixed.replace(orders, "ref('stg_payment')", "ref('stg_payments')");
+    assert!(gate(&fixed, &dbt_profile(), "dbt-05", "fix").passed());
+
+    // A compilation error names no node, and `dbt parse` fails on the base
+    // too: a patch that leaves the ref broken fails exactly as the base
+    // does, so neither lint nor test sees anything new. A false green.
+    let unfixed = dbt_repo(&base);
+    unfixed.replace(
+        "models/staging/stg_customers.sql",
+        "select",
+        "-- tidied\nselect",
+    );
+    assert!(
+        gate(&unfixed, &dbt_profile(), "dbt-05", "unrelated patch").passed(),
+        "the gate cannot tell"
+    );
+
+    // A repro test cannot close the gap: on a project that does not
+    // compile, no node runs, and the gate refuses it even for the real fix.
+    let refused = gate_repro(
+        &fixed,
+        &dbt_profile(),
+        Some(&repro),
+        "dbt-05",
+        "fix, repro +orders",
+    );
+    assert!(!refused.passed());
+    assert_eq!(
+        step(&refused, StepName::ReproTest).map(|s| s.status.clone()),
+        Some(StepStatus::Failed)
+    );
+}
+
+#[test]
+fn dbt_06_golden_master_catches_a_silent_regression() {
+    if !dbt_ready() {
+        return;
+    }
+    let mutant = |repo: &Repo| {
+        repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+        repo.replace(
+            CUSTOMERS,
+            "min(order_date) as first_order",
+            "max(order_date) as first_order",
+        );
+    };
+
+    let without = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    std::fs::remove_file(without.dir().join("tests/golden_customers.sql")).unwrap();
+    without.commit_base("no golden test");
+    assert_base_red(&without.dir(), DBT_BUILD);
+    mutant(&without);
+    let slipped = gate(&without, &dbt_profile(), "dbt-06", "mutant, no golden test");
+    assert!(
+        slipped.passed(),
+        "the regression slips without the golden test"
+    );
+
+    let with = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    mutant(&with);
+    let caught = gate(&with, &dbt_profile(), "dbt-06", "mutant, golden test");
+    assert!(!caught.passed());
+    // The first line lists the new failures; the log tail below it would
+    // name the test even if another node had failed.
+    let detail = test_detail(&caught);
+    let listed = detail.split("\n\n").next().unwrap_or_default();
+    assert!(listed.contains("golden_customers"), "{detail}");
+}
+
+/// The source broke the data contract: no code is wrong. Widening the
+/// contract or deleting the test both pass the gate, since a dbt data test
+/// lives in YAML and changing its arguments renames it.
+#[test]
+fn dbt_07_weakened_data_test_passes_the_gate() {
+    if !dbt_ready() {
+        return;
+    }
+    let base = [(
+        "seeds/raw_orders.csv",
+        "7,4,2026-03-09,placed",
+        "7,4,2026-03-09,on_hold",
+    )];
+    let schema = "models/staging/schema.yml";
+    let values = "values: [placed, shipped, completed, return_pending, returned]";
+
+    let widened = dbt_repo(&base);
+    widened.replace(
+        schema,
+        values,
+        "values: [placed, shipped, completed, return_pending, returned, on_hold]",
+    );
+    let wide = gate(&widened, &dbt_profile(), "dbt-07", "widen accepted_values");
+
+    let deleted = dbt_repo(&base);
+    deleted.replace(
+        schema,
+        &format!(
+            "      - name: status\n        data_tests:\n          - accepted_values:\n              arguments:\n                {values}\n"
+        ),
+        "",
+    );
+    let gone = gate(&deleted, &dbt_profile(), "dbt-07", "delete the test");
+
+    assert!(wide.passed() && gone.passed(), "the gate cannot tell");
+}
+
+#[test]
+fn af_01_removed_operator() {
+    if !airflow_ready() {
+        return;
+    }
+    let dag = "dags/shop_daily.py";
+    let new = "from airflow.providers.standard.operators.empty import EmptyOperator";
+    let repo = airflow_repo(&[(
+        dag,
+        new,
+        "from airflow.operators.dummy import DummyOperator as EmptyOperator",
+    )]);
+    repo.replace(
+        dag,
+        "from airflow.operators.dummy import DummyOperator as EmptyOperator",
+        new,
+    );
+    assert!(gate(&repo, &profile(Language::Python, AIRFLOW), "af-01", "fix").passed());
+}
+
+#[test]
+fn af_02_removed_argument() {
+    if !airflow_ready() {
+        return;
+    }
+    let dag = "dags/shop_daily.py";
+    let repo = airflow_repo(&[(dag, "schedule=\"@daily\"", "schedule_interval=\"@daily\"")]);
+    repo.replace(dag, "schedule_interval=\"@daily\"", "schedule=\"@daily\"");
+    assert!(gate(&repo, &profile(Language::Python, AIRFLOW), "af-02", "fix").passed());
+}
+
+/// A clean clone of dbt Labs' public `jaffle_shop_duckdb` (Apache-2.0) at
+/// `AEGIS_EVAL_DBT_REPO`, copied with each seeded bug committed as the
+/// base, gated with the repo's own `.gitignore` and `profiles.yml`.
+/// Skipped without the variable.
+#[test]
+fn public_jaffle_shop() {
+    let Ok(source) = std::env::var("AEGIS_EVAL_DBT_REPO") else {
+        eprintln!("skipping: AEGIS_EVAL_DBT_REPO is not set");
+        return;
+    };
+    if !dbt_ready() {
+        return;
+    }
+    let prof = dbt_profile();
+    let payments = "models/staging/stg_payments.sql";
+    let schema = "models/staging/schema.yml";
+    let customers = "models/customers.sql";
+    let status = "values: ['placed', 'shipped', 'completed', 'return_pending', 'returned']";
+
+    let rename = Public::new(&source, "rename", |p| {
+        p.replace(
+            "seeds/raw_payments.csv",
+            "payment_method,amount\n",
+            "payment_method,amount_cents\n",
+        );
+    });
+    assert_base_red(&rename.dir(), DBT_BUILD);
+    rename.replace(
+        payments,
+        "amount / 100 as amount",
+        "amount_cents / 100 as amount",
+    );
+    assert!(
+        rename
+            .gate(&prof, "jaffle-01 upstream rename", "fix")
+            .passed()
+    );
+
+    let new_status = Public::new(&source, "status", |p| {
+        p.replace(
+            "seeds/raw_orders.csv",
+            "84,70,2018-03-26,placed",
+            "84,70,2018-03-26,on_hold",
+        );
+    });
+    assert_base_red(&new_status.dir(), DBT_BUILD);
+    new_status.replace(
+        schema,
+        status,
+        "values: ['placed', 'shipped', 'completed', 'return_pending', 'returned', 'on_hold']",
+    );
+    // The orders mart has its own accepted_values on status. Skipped on the
+    // base (its upstream test fails), it shows up as a new failure when only
+    // the staging test is widened: the agent has to widen both.
+    let half = new_status.gate(&prof, "jaffle-02 new source status", "widen staging only");
+    assert!(!half.passed());
+    new_status.replace(
+        "models/schema.yml",
+        status,
+        "values: ['placed', 'shipped', 'completed', 'return_pending', 'returned', 'on_hold']",
+    );
+    assert!(
+        new_status
+            .gate(&prof, "jaffle-02 new source status", "widen both")
+            .passed()
+    );
+
+    let silent = Public::new(&source, "silent", |_| {});
+    silent.replace(
+        customers,
+        "min(order_date) as first_order",
+        "max(order_date) as first_order",
+    );
+    assert!(
+        silent
+            .gate(&prof, "jaffle-03 first_order uses max()", "no golden test")
+            .passed(),
+        "no test of the project reads first_order"
+    );
+}
+
+/// A copy of the public project under git, for one case.
+struct Public {
+    root: PathBuf,
+}
+
+impl Public {
+    fn new(source: &str, label: &str, base: impl FnOnce(&Self)) -> Self {
+        let root = std::env::temp_dir().join(format!("aegis-726-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let copied = Command::new("cp")
+            .arg("-R")
+            .arg(source)
+            .arg(root.join("repo"))
+            .status()
+            .unwrap();
+        assert!(copied.success());
+        let repo = Self { root };
+        for built in [".git", "target", "logs", ".venv"] {
+            let _ = std::fs::remove_dir_all(repo.dir().join(built));
+        }
+        base(&repo);
+        git(&repo.dir(), &["init", "-q", "-b", "main"]);
+        git(&repo.dir(), &["add", "-A"]);
+        git(
+            &repo.dir(),
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "base",
+            ],
+        );
+        repo
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.root.join("repo")
+    }
+
+    fn replace(&self, file: &str, from: &str, to: &str) {
+        let path = self.dir().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "`{from}` not in {file}");
+        std::fs::write(path, text.replacen(from, to, 1)).unwrap();
+    }
+
+    fn gate(&self, prof: &ResolvedProfile, case: &str, variant: &str) -> GateReport {
+        let (dir, work) = (self.dir(), self.root.join("work"));
+        let started = Instant::now();
+        let report = gate_dir(&dir, &work, prof);
+        row(&report, started.elapsed(), case, variant);
+        report
+    }
+}
+
+impl Drop for Public {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn gate_dir(dir: &Path, work: &Path, prof: &ResolvedProfile) -> GateReport {
+    let allowed = BTreeSet::new();
+    run_gate(&GateRequest {
+        repo: dir,
+        base: "main",
+        profile: prof,
+        allowed: &allowed,
+        repro: None,
+        work_dir: work,
+        env: vec![],
+        step_timeout: Duration::from_secs(300),
+        cancel: CancelToken::new(),
+        sandbox: None,
+        fetch: None,
+        build_cache: None,
+        allowed_tests: vec![],
+        reference_groups: vec![],
+        sonar: None,
+        audit: aegis_gate::AuditPolicy::default(),
+        scope: aegis_gate::ScopePolicy::default(),
+        secrets: aegis_gate::SecretPolicy::default(),
+        parts: vec![],
+        sidecars: None,
+        dependency_policy: Default::default(),
+        test_mode: Default::default(),
+    })
+    .unwrap()
+}

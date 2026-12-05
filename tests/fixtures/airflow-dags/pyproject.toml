@@ -1,0 +1,8 @@
+[project]
+name = "shop-dags"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["apache-airflow>=3.3,<4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
