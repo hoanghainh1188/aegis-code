@@ -55,6 +55,8 @@ pub struct RepoAdmin {
     pub(super) github_app: Option<Arc<crate::github_app::AppHandle>>,
     /// Slots of the pre-flight checks run from the pages (#599).
     pub(super) preflights: Arc<tokio::sync::Semaphore>,
+    /// Runtime/framework EOL catalog and warning window (#707).
+    eol: crate::eol::EolService,
 }
 
 impl RepoAdmin {
@@ -79,7 +81,21 @@ impl RepoAdmin {
             make_webhooks: false,
             github_app: None,
             preflights: super::preflight::slots(),
+            eol: crate::eol::EolService::default(),
         }
+    }
+
+    /// With `[eol]` configuration from `server.toml` (#707).
+    pub fn with_eol(self, config: crate::eol::EolSection) -> Self {
+        Self {
+            eol: crate::eol::EolService::new(config),
+            ..self
+        }
+    }
+
+    /// Runtime/framework EOL reporting service (#707).
+    pub fn eol(&self) -> &crate::eol::EolService {
+        &self.eol
     }
 
     /// With the instance's GitHub App (ADR 0017).

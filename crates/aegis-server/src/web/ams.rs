@@ -3,12 +3,13 @@
 //! person sees the tenants of the repos they have a role in; the platform's
 //! admins see every one.
 
-use aegis_store::{AmsReport, AmsRow, BudgetState, Store, TenantBudget};
+use aegis_lang::EolStatus;
+use aegis_store::{AmsReport, AmsRow, BudgetState, RepoId, RepoRole, Store, TenantBudget};
 use askama::Template;
 use axum::Extension;
 use axum::extract::State;
 
-use super::{Me, Nonce, WebResult, render};
+use super::{Me, Nonce, RepoAdmin, WebResult, render};
 use crate::auth::Access;
 
 pub(crate) struct Row {
@@ -99,6 +100,25 @@ pub(crate) fn rows(report: &AmsReport) -> Vec<Row> {
     out
 }
 
+pub(crate) struct EolRow {
+    pub tenant: String,
+    pub repo_id: i64,
+    pub repo_slug: String,
+    pub product: String,
+    pub kind: &'static str,
+    pub version: String,
+    pub cycle: String,
+    pub source: String,
+    pub eol_date: String,
+    pub status_label: String,
+    pub expired: bool,
+    pub package: String,
+    pub recommended_version: String,
+    pub is_major: bool,
+    pub requires_approval: bool,
+    pub can_upgrade: bool,
+}
+
 #[derive(Template)]
 #[template(path = "ams.html")]
 struct AmsPage<'a> {
@@ -106,6 +126,8 @@ struct AmsPage<'a> {
     me: &'a Me,
     rows: Vec<Row>,
     contracts: Vec<Contract>,
+    eol_rows: Vec<EolRow>,
+    eol_warn_days: u32,
 }
 
 pub async fn page(
@@ -113,9 +135,58 @@ pub async fn page(
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
+    Extension(repos): Extension<Option<RepoAdmin>>,
 ) -> WebResult {
     let visible = access.visible();
     let report = store.ams_report(visible.as_deref()).await?;
+    let (eol_rows, eol_warn_days) = if let Some(admin) = repos.as_ref() {
+        let eol = admin
+            .eol()
+            .report(&store, admin.modes(), visible.as_deref())
+            .await?;
+        let mut flat = Vec::new();
+        for contract in eol.contracts {
+            for repo in contract.repos {
+                let can_maintain = access.can(RepoId(repo.repo_id), RepoRole::Maintainer);
+                for f in repo.findings {
+                    let (status_label, expired) = match f.status {
+                        EolStatus::Expired { days_overdue: 0 } => ("EOL".into(), true),
+                        EolStatus::Expired { days_overdue } => {
+                            (format!("EOL ({days_overdue}d ago)"), true)
+                        }
+                        EolStatus::ExpiringSoon { days_left } => {
+                            (format!("in {days_left}d"), false)
+                        }
+                        EolStatus::Supported => ("OK".into(), false),
+                    };
+                    let requires_approval = f.requires_approval();
+                    let recommended_version = f.recommended_version.unwrap_or_default();
+                    let can_upgrade = can_maintain && !recommended_version.is_empty();
+                    flat.push(EolRow {
+                        tenant: contract.tenant.clone(),
+                        repo_id: repo.repo_id,
+                        repo_slug: repo.repo_slug.clone(),
+                        product: f.component.product,
+                        kind: f.component.kind.as_str(),
+                        version: f.component.version,
+                        cycle: f.component.cycle,
+                        source: f.component.source,
+                        eol_date: f.eol_date,
+                        status_label,
+                        expired,
+                        package: f.component.package,
+                        recommended_version,
+                        is_major: f.is_major_upgrade,
+                        requires_approval,
+                        can_upgrade,
+                    });
+                }
+            }
+        }
+        (flat, eol.warn_days)
+    } else {
+        (Vec::new(), crate::eol::DEFAULT_WARN_DAYS)
+    };
     render(&AmsPage {
         nonce: nonce.as_str(),
         me: &me,
@@ -125,6 +196,8 @@ pub async fn page(
             .iter()
             .map(|c| Contract::of(c, &store))
             .collect(),
+        eol_rows,
+        eol_warn_days,
     })
 }
 

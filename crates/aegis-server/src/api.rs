@@ -62,9 +62,17 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         .and_then(crate::web::RepoAdmin::github_app);
     // A repo's runbooks and business rules synced on request (#660).
     let memory_sync = repo_admin.as_ref().map(crate::web::RepoAdmin::memory_sync);
+    // Runtime/framework EOL reporting (#707).
+    let eol_ctx: Option<(
+        std::sync::Arc<aegis_lifecycle::Modes>,
+        crate::eol::EolService,
+    )> = repo_admin
+        .as_ref()
+        .map(|r| (r.shared_modes(), r.eol().clone()));
     let api = Router::new()
         .route("/api/v1/jobs", post(create_job).get(list_jobs))
         .route("/api/v1/repos/{id}/cve-jobs", post(create_cve_job))
+        .route("/api/v1/repos/{id}/eol-upgrade", post(create_eol_upgrade))
         .route("/api/v1/jobs/{id}", get(job))
         .route("/api/v1/jobs/{id}/runs", get(list_runs))
         .route("/api/v1/jobs/{id}/cancel", post(cancel_job))
@@ -86,6 +94,7 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         )
         .route("/api/v1/admin/resume", post(crate::pause_all::resume))
         .route("/api/v1/reports/pilot", get(pilot_report))
+        .route("/api/v1/reports/eol", get(eol_report))
         .route("/api/v1/me", get(me))
         .route("/api/v1/repos", get(repos))
         .route(
@@ -102,6 +111,7 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         )
         .route("/api/v1/repos/{id}/memories/sync", post(sync_repo_memories))
         .layer(Extension(memory_sync))
+        .layer(Extension(eol_ctx))
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
             crate::auth::api::guard,
@@ -550,6 +560,45 @@ async fn create_cve_job(
         return Err(ApiError::forbidden(repo_id, RepoRole::Maintainer));
     }
     let new = cve_job(repo_id, &body).map_err(ApiError::invalid)?;
+    let job = store.create_job_by(&new, &access.actor).await?;
+    Ok(ok(StatusCode::CREATED, JobView::from(job)))
+}
+
+async fn eol_report(
+    State(store): State<Store>,
+    Extension(access): Extension<Access>,
+    Extension(eol_ctx): Extension<
+        Option<(
+            std::sync::Arc<aegis_lifecycle::Modes>,
+            crate::eol::EolService,
+        )>,
+    >,
+) -> ApiResult {
+    let Some((modes, service)) = eol_ctx else {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "modes_unavailable",
+            "EOL reporting needs the server's mode configuration",
+        ));
+    };
+    let visible = access.visible();
+    let report = service.report(&store, &modes, visible.as_deref()).await?;
+    Ok(ok(StatusCode::OK, report))
+}
+
+async fn create_eol_upgrade(
+    State(store): State<Store>,
+    Extension(access): Extension<Access>,
+    id: Result<Path<i64>, PathRejection>,
+    body: Result<Json<crate::eol::EolUpgradeRequest>, JsonRejection>,
+) -> ApiResult {
+    let Path(id) = id?;
+    let Json(body) = body?;
+    let repo_id = RepoId(id);
+    if !access.can(repo_id, RepoRole::Maintainer) {
+        return Err(ApiError::forbidden(repo_id, RepoRole::Maintainer));
+    }
+    let new = crate::eol::build_eol_upgrade_job(repo_id, &body).map_err(ApiError::invalid)?;
     let job = store.create_job_by(&new, &access.actor).await?;
     Ok(ok(StatusCode::CREATED, JobView::from(job)))
 }

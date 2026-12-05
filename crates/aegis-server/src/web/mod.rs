@@ -112,6 +112,7 @@ pub fn router(auth: Auth, repos: Option<RepoAdmin>) -> Router<Store> {
         .route("/reports/pilot.csv", get(pilot::csv))
         .route("/jobs", get(jobs::list).post(actions::create))
         .route("/jobs/cve", post(actions::create_cve))
+        .route("/eol/upgrade", post(actions::create_eol_upgrade))
         .route("/jobs/issue-choices", get(issue_hint::choices))
         .route("/jobs/issue-preview", get(issue_hint::preview))
         .route("/jobs/{id}", get(jobs::detail))

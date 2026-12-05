@@ -233,6 +233,20 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "Cost / issue" => "Chi phí / issue",
         "Cost per contract" => "Chi phí theo hợp đồng",
         "Create CVE job" => "Tạo job CVE",
+        "Create upgrade job" => "Tạo job nâng cấp",
+        "Runtime and framework EOL" => "Cảnh báo EOL runtime và framework",
+        "Components already past EOL or expiring within the configured warning window, grouped by contract and repository. Major runtime upgrades require explicit approval." => {
+            "Các thành phần đã hết hạn hỗ trợ (EOL) hoặc sắp EOL trong khung cảnh báo, gom theo hợp đồng và repo. Nâng major version của runtime cần người duyệt xác nhận."
+        }
+        "Component" => "Thành phần",
+        "Current" => "Hiện tại",
+        "EOL date" => "Ngày EOL",
+        "Target" => "Phiên bản đích",
+        "Upgrade" => "Nâng cấp",
+        "Approve major runtime upgrade" => "Duyệt nâng major runtime",
+        "No expired or expiring runtime/framework found." => {
+            "Không có runtime/framework nào đã hoặc sắp EOL."
+        }
         "Create job" => "Tạo job",
         "Create token" => "Tạo token",
         "Created" => "Tạo lúc",
