@@ -82,8 +82,8 @@ fn bare_fixture_repo(root: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf
 }
 
 fn modes(state_dir: &Path) -> Modes {
-    let mut cfg: ModeConfig = toml::from_str(POC).unwrap();
-    cfg.run.state_dir = state_dir.to_owned();
+    let mut cfg = ModeConfig::from_toml(POC).unwrap();
+    cfg.run.state_dir = state_dir.join("state");
     Modes::new(Some(cfg), None).unwrap()
 }
 
@@ -229,7 +229,14 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
             language: "typescript".into(),
             mode: ModeName::POC,
             max_concurrent_jobs: 1,
-            config: json!({}),
+            config: json!({
+                "sonar": null,
+                "fork": {
+                    "owner": "acme",
+                    "name": "web",
+                    "token_env": "AEGIS_TEST_FORK_TOKEN",
+                },
+            }),
         })
         .await
         .unwrap();
