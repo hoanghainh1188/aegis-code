@@ -1,0 +1,56 @@
+# ADR 0020 – Upgrade Lane and Cross-Repo Maintenance Campaigns (GO / NO-GO)
+
+- Date: 2026-12-05
+- Status: Proposed
+- Decider: @Nguyen Han Hoang Hai
+- Issue: #724 (related: #705, #707, #455, #702, #454)
+- Related: [Proposal §1](../design/00-proposal.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0014](0014-per-language-call-cap.md), [ADR 0015](0015-cve-remediation-lane.md)
+- Measurement Report: [2026-12-05-upgrade-lane-research.md](../measurements/2026-12-05-upgrade-lane-research.md)
+
+## Context
+
+Enterprise AMS contracts frequently include mandatory framework/runtime upgrades (Java 8→21, Spring Boot 2→3, .NET Framework→.NET 8, Python/Node LTS, annual Android `targetSdk` deadlines) and organization-wide rollouts when an internal shared library introduces a breaking interface change across multiple repositories.
+
+`aegis-code` already provides several building blocks: EOL alerting (#707), the controlled CVE remediation lane (#455, [ADR 0015](0015-cve-remediation-lane.md)), scheduled deprecation batches (#705), stacked PRs (#702), and ephemeral database sidecars with Golden Master characterization testing (#454). Issue #724 evaluated whether these pieces can be composed into a dedicated `upgrade` lane, where the current lanes fail, how `aegis` relates to deterministic upgrade tools, and how this interacts with the scope boundary in Proposal §1 ("no cross-service architectural refactoring") and [ADR 0011](0011-ams-direction.md).
+
+Deterministic experiments across three representative cases ([report](../measurements/2026-12-05-upgrade-lane-research.md)) showed:
+- **0/4 cases can run directly through existing lanes**:
+  - `profiles/java.toml` uses `mvn versions:use-dep-version`, which silently ignores `<parent>` POM bumps such as `spring-boot-starter-parent`.
+  - `profiles/rust.toml` uses `cargo update --package <p> --precise <v>`, which cannot cross major semver boundaries in `Cargo.toml`, and `rust-toolchain.toml` is `protected`.
+  - `profiles/java.toml` and `profiles/kotlin.toml` mark `build.gradle*` and `gradle.properties` as `protected`, blocking Android `targetSdk` bumps in every existing lane.
+  - Bug-fix mode blocks manifest/lockfile changes (`DependencyPolicy::ForbidNew`), and `aegis-server` has no cross-repo ordering or campaign state.
+- **4/4 cases pass the full offline gate once the manifest/mechanical bump is applied first** (Java Jakarta EE 10 migration: `1,819 ms`; 3 Rust consumer repos adapting to a breaking internal library v2 API: `794–1,241 ms` each, `1–2` files changed per repo).
+
+## Decision
+
+1. **CONDITIONAL GO for a dedicated `upgrade` lane** — subject to live LLM cost/acceptance validation against [ADR 0005](0005-kpi-thresholds-after-phase-1.md) ($\ge 35\%$ acceptance, $\le \$4$/PR, 0 regressions) once live API credentials / pilot data (#158) are available.
+   - **NO-GO on replacing deterministic tools.** `aegis` will **not** replace OpenRewrite, .NET Upgrade Assistant, or AST codemods for bulk mechanical rewrites.
+   - **GO on a hybrid 2-stage pipeline (Deterministic Pre-Pass → Agent Semantic Tail → Six-Step Gate):**
+     1. *Platform-owned pre-pass:* Before the agent starts, the platform runs a human-approved deterministic recipe (manifest/parent/toolchain bump and/or OpenRewrite/codemod) inside the sandbox. The agent itself remains barred from editing `protected` files ([ADR 0009](0009-prompt-injection-threat-model.md)).
+     2. *Agent semantic tail:* The agent receives the resulting compiler/test failures and adapts remaining semantic breaking changes (error handling, type wrappers, security config, test updates) within the profile's call cap ([ADR 0014](0014-per-language-call-cap.md)), verified by the six-step gate.
+     3. *Delivery:* One PR per repository (or `stacked_prs` #702 when a large single-repo upgrade is split by module).
+
+2. **Scope boundary with Proposal §1 and ADR 0011 (Amendment required upon acceptance):**
+   - **In scope for `upgrade` lane:** Bounded runtime/framework upgrades and consumer adaptation to a known internal library interface change, where every repository still goes through git → six-step gate → human-reviewed PR, and `aegis` never merges or deploys.
+   - **Explicitly OUT of scope (Proposal §1 preserved):** Cross-service architectural refactoring (splitting/merging services, redesigning network protocols or data ownership, coordinated runtime cutovers).
+   - **Relationship to ADR 0011:** Promoting this ADR from `Proposed` to `Accepted` will amend [ADR 0011](0011-ams-direction.md) Decision 1/2 to recognize `upgrade` as a separate, human-approved campaign mode alongside `cve-remediation` (never weakening `DependencyPolicy::ForbidNew` or `protected` rules in bug-fix or review-round jobs).
+
+3. **Multi-repo coordination (`UpgradeCampaign`):**
+   - Cross-repo rollouts (e.g., internal library v1 → v2 across $\ge 3$ consumers) are modeled in `aegis-server` as an ordered campaign: the library repo PR is merged/published by humans first, after which the server fans out independent consumer jobs (each with its own worktree, gate, and PR) under a shared contract budget ceiling.
+
+4. **Entry gate before implementation:**
+   - Do not implement `UpgradeCampaign` or `DependencyPolicy::UpgradeMajor` until live-model measurements on at least two real medium-sized upgrades (e.g., Spring Boot 2.7→3.x with OpenRewrite pre-pass + a 3-repo library rollout) confirm cost $\le \$4$/PR and acceptance $\ge 35\%$ under ADR 0005.
+
+## Consequences
+
+- Preserves all [ADR 0009](0009-prompt-injection-threat-model.md) security boundaries: agents never gain write access to `build.gradle*`, `rust-toolchain.toml`, or arbitrary manifests; only platform-executed, human-approved pre-pass recipes touch them (consistent with `approve_major` in #707).
+- Keeps LLM token cost and diff size bounded by delegating bulk mechanical renames to deterministic tools (OpenRewrite/codemods) and reserving model turns for semantic compilation/test fixes.
+- Requires follow-up implementation issues (after live KPI validation) for: (a) platform-owned pre-pass recipes & `DependencyPolicy::UpgradeMajor`, (b) Maven `<parent>` / Cargo major bump support, and (c) `UpgradeCampaign` multi-repo fan-out in `aegis-server`.
+
+## Considered Alternatives
+
+| Alternative | Rationale for Rejection |
+| --- | --- |
+| Reuse the CVE lane (#455) directly for major upgrades | CVE lane is intentionally constrained to single-package lockfile bumps (`versions:use-dep-version`, `cargo update --precise`) and blocks `protected` files and major semver shifts; widening it would weaken ADR 0015's safety guarantees. |
+| Let the LLM perform the entire major upgrade without deterministic tools | Mechanical renames across dozens of files exhaust the 40-call cap (ADR 0014), inflate token cost, and produce oversized diffs that exceed the 15 min/PR review threshold (ADR 0005). |
+| Declare all major upgrades out of scope under Proposal §1 | Runtime/framework EOL upgrades and shared-library rollouts are core recurring AMS deliverables and fit the git→gate→PR model as long as cross-service architectural refactoring stays excluded. |
