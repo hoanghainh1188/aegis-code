@@ -6,6 +6,7 @@
 - Issue: #726 (related: #454, #451, #452)
 - Related: [ADR 0004](0004-multi-language-profiles.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0012](0012-triage-and-diagnostic-lane.md), [ADR 0013](0013-ephemeral-database-sidecars.md)
 - Measurement Report: [2026-12-05-data-pipeline-research.md](../measurements/2026-12-05-data-pipeline-research.md)
+- Live Measurement: [2026-12-05-live-kpi-data-pipeline.md](../measurements/2026-12-05-live-kpi-data-pipeline.md) (#735)
 
 ## Context
 
@@ -44,6 +45,17 @@ Deterministic experiments ([report](../measurements/2026-12-05-data-pipeline-res
    - Airflow DAG checks use `DagBag(...).dags`/`import_errors` in pytest. Not `airflow dags test`, which needs a metadata DB and runs tasks.
 
 7. **Boundary with ADR 0011.** aegis changes transformation code in git (SQL, Jinja, YAML, DAG Python) and runs it only on sample data inside the sandbox. aegis never connects to a production warehouse, never runs `dbt run`, backfills or DAGs against real data, never edits records, and never changes source data or data contracts on behalf of their owners. "Data fixes" in ADR 0011 stay outside aegis. Promoting this ADR to `Accepted` amends ADR 0011 to name dbt/Airflow transformation code as in scope under these rules.
+
+## Live Measurement (#735)
+
+The live-model run that Decision 1 is conditional on ([report](../measurements/2026-12-05-live-kpi-data-pipeline.md); 8 cases, 11 runs, $2.77 in all) does not yet support promoting this ADR as a whole:
+
+- **Airflow meets ADR 0005:** 4/4 runs accepted, about $0.03 and 5 model calls each, Core only. The two cases are documented Airflow 3 migrations, so this shows the path from ticket to PR works; it is not yet an acceptance rate on real Airflow tickets.
+- **dbt code cases: 0/6, blocked by the gate's `repro_test` step, not by the fixes.** The gate asks for a new test that fails on the base and passes on the patch, run alone with `dbt build --select <test>`. dbt makes this impossible in the cases measured: an existing unit test already fails for the bug and dbt then skips the model's other tests; a runtime cast error makes every test `ERROR`, not `FAIL`; a project that does not compile fails every selection (prerequisite 5). Where the agent reported a fix, it matched the reference, but no run reached the hidden check.
+- **The data case passed the gate with a weakened contract.** In `dbt-07` the agent added the new status to `accepted_values`, with a "repro" test checking that very list, and triage called it `code_bug` (0.6). Only the eval's hidden check caught it. This confirms prerequisites 2 and 3 before any dbt repo is offered.
+- dbt's `.user.yml` (anonymous telemetry id) entered the patch, because the profile directory is the repo root.
+
+Status therefore stays **Proposed**. A further prerequisite before the dbt code cases are measured again: the gate accepts a node that already fails on the base as the reproduction for a dbt repo, instead of requiring a new test. The Airflow part could be accepted on its own; that is the decider's call.
 
 ## Consequences
 
