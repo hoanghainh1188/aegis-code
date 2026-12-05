@@ -1,0 +1,80 @@
+# Live run of the data pipeline cases (#735, ADR 0022): the dbt warehouse of
+# `tests/fixtures/dbt-shop`, one branch per case, built by
+# `scripts/eval/data_pipeline_repos.py`. Same models and budget as poc.toml
+# (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+# On the machine: no sandbox image has dbt yet (ADR 0022, follow-up (d)).
+# The gate's tools come from the PATH `aegis-local` runs with; see
+# eval/data-pipeline/README.md.
+sandbox = false
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/dbt-shop"
+language = "python"
+base = "main"
+key = "dbt-shop"
+# The hidden check: every data test and upstream feed put back from the fix
+# commit (the case's test_files), then the whole build.
+hidden_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
+conventions = """
+- This is a dbt project (DuckDB, `profiles.yml` in the repo root). Models are
+  SQL under `models/staging` and `models/marts`; data tests are declared in
+  each folder's `schema.yml`, singular tests are SQL files under `tests/`.
+- `seeds/raw_*.csv` are the feeds upstream systems send, loaded as they
+  arrive: never edit them. `seeds/golden_customers.csv` is the reference
+  output of the `customers` mart.
+- A data test is a test: do not remove it or change its arguments to make
+  the build pass.
+- Give a reproduction test as a dbt selector, for example a singular test's
+  name or `+<model>`: the gate runs `dbt build --select <selector>`.
+"""
+
+[repo.overrides]
+# No Python manifest or lockfile: dbt and its adapter come from the PATH.
+fetch = false
+audit = false
+
+[repo.overrides.gate]
+format = false
+lint = ["dbt", "parse", "--profiles-dir", ".", "--no-use-colors"]
+test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
+test_output = "pytest"
+test_failure = '\[ERROR\]: in (?:test|unit_test|model|seed|snapshot) (\S+) \('
+repro_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors", "--select", "{test}"]
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "dbt-shop"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"
