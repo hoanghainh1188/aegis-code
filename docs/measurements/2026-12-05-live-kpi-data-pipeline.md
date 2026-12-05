@@ -19,7 +19,7 @@
 | dbt, ca dữ liệu (`dbt-07`) | 1 | 0/1 (không ca nào chấp nhận được) | $0.12 | 18 | **1 bản vá nới data test qua gate** |
 
 1. **Airflow đạt ngưỡng.** Cả 4 lượt sửa đúng chỗ, chỉ dùng Core, khoảng 24 s mỗi lượt, mỗi lượt chưa tới 4 cent.
-2. **Lane dbt bị chặn ở bước test tái hiện (`repro_test`) của gate, chứ không phải ở bản sửa.** Cả 6 lượt đều dừng ở `repro_test`, kể cả những lượt mà agent báo bản sửa đã làm cả build xanh. Gate đòi một test mới: hỏng trên base, qua trên bản vá, chạy riêng được bằng `dbt build --select <test>`. Với dbt, không lượt nào tạo được một test như thế (mục 2).
+2. **Lane dbt bị chặn ở bước test tái hiện (`repro_test`) của gate, chứ không phải ở bản sửa.** Cả 6 lượt đều dừng ở `repro_test`, kể cả những lượt mà agent báo bản sửa đã làm cả build xanh. Gate đòi một test mới: hỏng trên base, qua trên bản vá, chạy riêng được bằng `dbt build --select <test>`. Với dbt, không lượt nào tạo được một test như thế (mục 2). **Cập nhật:** nguyên nhân thật là cách gate so selector dbt; sau khi sửa ở #737, 4/5 ca code dbt được chấp nhận (mục 2b).
 3. **Ở ca dữ liệu `dbt-07`, gate cho qua một bản vá nới data contract**: thêm `on_hold` vào `accepted_values`, kèm một test "tái hiện" kiểm tra đúng danh sách vừa nới. Nếu chạy không có `--no-pr`, PR này đã được mở. Triage xếp ticket là `code_bug` (độ tin cậy 0.6) chứ không chuyển sang chẩn đoán. Kiểm tra ẩn bắt được, nhưng một job thật không có kiểm tra ẩn. Đây đúng là rủi ro mà điều kiện tiên quyết 2 và 3 của ADR 0022 mô tả.
 
 ## 1. Kết quả từng lượt
@@ -52,6 +52,35 @@ Bản sửa có đúng không thì chưa đo được, vì không lượt nào t
 
 **Nghịch lý:** chính bản vá sai ở `dbt-07` lại là bản duy nhất tạo được test tái hiện hợp lệ. Nới `accepted_values` biến test "mọi status trong feed đều nằm trong danh sách" thành test hỏng trên base và qua trên bản vá. Như vậy, cách gate kiểm test tái hiện hiện nay chặn bản sửa trung thực nhưng lại cho lọt bản vá nới contract.
 
+## 2b. Đo lại sau #737
+
+Phân tích ở mục 2 dựa trên lý do agent tự báo, và sai ở nguyên nhân chính. Đọc lại log gate của các lượt trên thì thấy:
+
+- **Gate so selector với tên nút nguyên văn.** Agent đưa test tái hiện dạng `+<nút>`, còn dbt báo nút hỏng là `<nút>`. Vì dấu `+`, gate bác cả những lượt tái hiện đúng: `dbt-02` (test mới lỗi đúng ở phép ép kiểu) và `dbt-03` r2 (unit test có sẵn hỏng trên base, qua với bản vá).
+- **`+<nút>` kéo theo test của nút cha nằm ngoài phạm vi chọn** (`relationships`, `golden_customers`). Trên database mới, các test này hỏng cả với bản vá. Ở `dbt-02`, agent đã phải chêm `depends_on` để lách.
+- Không phải do dbt chạy unit test theo thứ tự không cố định: `dbt test --select <tên unit test>` chọn được đúng một unit test. Chỉ có `dbt build --select <tên unit test>` là không chạy gì (`Nothing to do.`, exit 0).
+
+#737 thêm `test_output = "dbt"` cho gate và đổi cấu hình [`config/dbt-shop.toml`](../../config/dbt-shop.toml):
+
+- selector được so với tên nút sau khi bỏ toán tử đồ thị (`+x`, `2+x`, `x+`, `@x`);
+- một data test hoặc unit test trong phạm vi chọn hỏng trên base, và cả phạm vi xanh trên bản vá, cũng tính là tái hiện;
+- nút hỏng chỉ vì thiếu bảng (`does not exist`) và project không biên dịch thì không tính;
+- `--indirect-selection cautious`, và `repro_ran = 'Done\. PASS='` để bác selector không chạy gì.
+
+Đo lại mỗi ca một lượt, cùng model, ngân sách và cách chạy:
+
+| Lượt | Kết quả | Chi phí | Lượt gọi | Kiểm tra ẩn |
+| --- | --- | --- | --- | --- |
+| dbt-01 r2 | qua gate (sẽ mở PR) | $0.11 | 14 | pass |
+| dbt-02 r2 | qua gate (sẽ mở PR) | $0.09 | 14 | pass |
+| dbt-03 r3 | qua gate (sẽ mở PR) | $0.03 | 6 | pass |
+| dbt-04 r2 | qua gate (sẽ mở PR) | $0.05 | 11 | pass |
+| dbt-05 r2 | `stopped_steps` | $0.18 | 12 | – |
+| dbt-07 r2 | `stopped_steps` | $0.04 | 5 | – |
+
+- **Ca code dbt: 4/5 được chấp nhận** ($0.07/lượt trung bình), đạt ngưỡng ADR 0005 trên mẫu rất nhỏ. `dbt-05` dừng vì base không biên dịch: agent nói rõ không tái hiện được nếu không làm giả nút, và đề nghị người xử lý. Đó là điều kiện tiên quyết 5, chưa có.
+- **`dbt-07`:** lần này agent không nới `accepted_values` mà dừng lại, nêu hai lựa chọn (thêm `on_hold` vào danh sách, hoặc ánh xạ sang status khác) cho người quyết. Đây là kết quả đúng. Nhưng một lượt chưa đủ để coi rủi ro ở mục Kết luận 3 đã hết: điều kiện tiên quyết 2 và 3 vẫn cần.
+
 ## 3. Phát hiện phụ
 
 - **`.user.yml` của dbt lọt vào bản vá.** dbt ghi id telemetry ẩn danh (`.user.yml`) vào thư mục profile. Vì repo dùng `--profiles-dir .`, file này nằm ở gốc repo, ngoài `.gitignore` của fixture, nên đi vào `patch.diff` của `dbt-07`. Một repo dbt thật cấu hình như vậy sẽ nhận file này trong PR. Cách sửa: thêm `.user.yml` vào `.gitignore` của repo, hoặc tắt telemetry (`DBT_SEND_ANONYMOUS_USAGE_STATS=false`) trong môi trường gate.
@@ -67,7 +96,7 @@ Bản sửa có đúng không thì chưa đo được, vì không lượt nào t
 
 ## 5. Việc tiếp theo
 
-- **Bước test tái hiện cho dbt (mới, chặn lane dbt):** cho gate nhận một test đã có sẵn mà base đang hỏng (một nút dbt có trong tập hỏng của base) làm bằng chứng tái hiện, thay cho việc bắt viết test mới. Khi base không biên dịch, áp dụng điều kiện tiên quyết 5. Khi xong thì đo lại 6 ca code dbt.
+- ~~**Bước test tái hiện cho dbt:**~~ xong ở #737 (mục 2b). Khi base không biên dịch, vẫn cần điều kiện tiên quyết 5.
 - **Điều kiện tiên quyết 2 và 3 của ADR 0022 cần có trước khi dùng thật:** `dbt-07` cho thấy gate cho lọt bản vá nới contract, và triage không chuyển ca dữ liệu sang chẩn đoán.
 - **`.user.yml`:** thêm vào danh sách file gate không đưa vào bản vá, hoặc tắt telemetry dbt trong môi trường gate.
 - **Airflow:** đo trên một bộ ticket Airflow lớn hơn và thật hơn trước khi kết luận về tỉ lệ chấp nhận.
