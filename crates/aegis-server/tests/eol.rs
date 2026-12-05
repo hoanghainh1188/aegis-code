@@ -280,7 +280,7 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
         "{body}"
     );
 
-    // 2. Unapproved major runtime upgrade is refused with 400.
+    // 2. Unapproved major runtime upgrade is refused with 422.
     let (status, _) = api(
         &app,
         &maintainer,
@@ -297,7 +297,7 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // 3. Framework upgrade (one-click API call) creates a CVE job with exact package & version.
     let (status, created) = api(
