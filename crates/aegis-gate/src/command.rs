@@ -21,6 +21,17 @@ use crate::sandbox::{CLIENT_ENV, Sandbox, container_name};
 /// provider credentials, stays out; the caller adds what the repo needs.
 pub const INHERITED_ENV: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"];
 
+/// Set for every command the gate and `run_tests` run, after the run's own
+/// environment so a repo cannot undo it (#738). A tool's telemetry has no
+/// business in a gate step, and some write an id into the tree the patch
+/// is taken from: dbt's `.user.yml` lands in the repo root with
+/// `--profiles-dir .`. `DO_NOT_TRACK` is the convention many tools
+/// honor, dbt among them.
+pub const TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("DO_NOT_TRACK", "1"),
+    ("DBT_SEND_ANONYMOUS_USAGE_STATS", "false"),
+];
+
 /// After the command exits, how long to wait for its output pipes to close
 /// (a daemon it started may hold them open).
 const PIPE_GRACE: Duration = Duration::from_secs(2);
@@ -161,6 +172,20 @@ fn exit_of(status: ExitStatus) -> Exit {
 }
 
 impl Runner {
+    /// The environment each command gets: the run's own, then
+    /// [`TELEMETRY_OFF`].
+    fn command_env(&self) -> Vec<(String, String)> {
+        self.env
+            .iter()
+            .cloned()
+            .chain(
+                TELEMETRY_OFF
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+            )
+            .collect()
+    }
+
     /// Runs `argv` in `dir` with `extra` added to the environment, writing
     /// its output to `log`.
     pub fn run(
@@ -196,7 +221,7 @@ impl Runner {
             // it needs to reach the daemon. Its own /tmp replaces `extra`.
             Some((sandbox, name)) => {
                 let mut inner = Sandbox::clone(sandbox);
-                inner.env.extend(self.env.iter().cloned());
+                inner.env.extend(self.command_env());
                 let names: Vec<&str> = secrets.iter().map(|(k, _)| *k).collect();
                 let wrapped = inner.wrap(name, argv, dir, &names);
                 let mut c = Command::new(&wrapped[0]);
@@ -221,6 +246,7 @@ impl Runner {
                     )
                     .envs(self.env.iter().cloned())
                     .envs(extra.iter().copied())
+                    .envs(TELEMETRY_OFF.iter().copied())
                     .envs(secrets.iter().copied());
                 c
             }
@@ -304,5 +330,63 @@ impl Runner {
             duration: started.elapsed(),
             log: log.to_path_buf(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runner(env: &[(&str, &str)]) -> Runner {
+        Runner {
+            env: env
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            timeout: Duration::from_secs(30),
+            cancel: CancelToken::new(),
+            sandbox: None,
+        }
+    }
+
+    /// A tool's telemetry writes an id into the tree the patch is taken
+    /// from: dbt's `.user.yml` with `--profiles-dir .` (#738).
+    #[test]
+    fn commands_run_with_telemetry_off() {
+        let dir = std::env::temp_dir().join(format!("aegis-telemetry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("env.log");
+        let argv: Vec<String> = [
+            "sh",
+            "-c",
+            "echo dbt=$DBT_SEND_ANONYMOUS_USAGE_STATS dnt=$DO_NOT_TRACK",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        // A repo's own env cannot turn it back on.
+        let ran = runner(&[("DBT_SEND_ANONYMOUS_USAGE_STATS", "true")])
+            .run(&argv, &dir, &log, &[])
+            .unwrap();
+        let out = std::fs::read_to_string(&log).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ran.exit.success(), "{out}");
+        assert!(out.contains("dbt=false dnt=1"), "{out}");
+    }
+
+    #[test]
+    fn a_container_gets_telemetry_off_too() {
+        let env = runner(&[("A", "1"), ("DO_NOT_TRACK", "0")]).command_env();
+        assert_eq!(env.first(), Some(&("A".to_owned(), "1".to_owned())));
+        let last = |k: &str| {
+            env.iter()
+                .rev()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(last("DO_NOT_TRACK").as_deref(), Some("1"));
+        assert_eq!(
+            last("DBT_SEND_ANONYMOUS_USAGE_STATS").as_deref(),
+            Some("false")
+        );
     }
 }

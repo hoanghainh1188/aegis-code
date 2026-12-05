@@ -391,6 +391,41 @@ fn dbt_07_weakened_data_test_passes_the_gate() {
     assert!(wide.passed() && gone.passed(), "the gate cannot tell");
 }
 
+/// dbt writes an anonymous telemetry id, `.user.yml`, into its profiles
+/// directory: with `--profiles-dir .` that is the repo root, and a repo
+/// that does not ignore it got it in the patch (#738). The gate's commands
+/// run with telemetry off, so no step writes it.
+#[test]
+fn dbt_telemetry_id_stays_out_of_the_tree() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("+lifetime_value_leaves_out_returns", &[])),
+        "dbt-03",
+        "telemetry",
+    );
+    assert!(report.passed(), "{}", repro_detail(&report));
+    assert!(
+        !repo.dir().join(".user.yml").exists(),
+        "a gate step wrote dbt's telemetry id into the tree"
+    );
+    let out = Command::new("git")
+        .args(["ls-tree", "-r", "--name-only", &report.tree])
+        .current_dir(repo.dir())
+        .output()
+        .unwrap();
+    let files = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && !files.contains(".user.yml"),
+        "{files}"
+    );
+}
+
 /// The repro step on dbt (#737): the selector the agent gives is a
 /// `--select` value, graph operators and all, and the node that catches
 /// the issue may be one the repo already has.
