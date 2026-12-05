@@ -93,8 +93,13 @@ pub(crate) struct PublishContext<'a> {
     /// on, and says what part of the feature it is.
     pub feature: Option<&'a crate::FeatureTask>,
     /// A feature's one PR (#678): its integration branch, `agent/<id>`,
-    /// is on the fork already at this commit; nothing is pushed.
-    pub whole: Option<(&'a crate::FeatureDelivery, &'a str)>,
+    /// is on the fork already at this commit; nothing is pushed. Also carries
+    /// any sub-jobs whose merge conflicts were resolved by the agent (#701).
+    pub whole: Option<(
+        &'a crate::FeatureDelivery,
+        &'a str,
+        &'a [crate::feature_integrate::ResolvedConflict],
+    )>,
 }
 
 pub(crate) async fn publish<P, S>(
@@ -153,7 +158,7 @@ where
         email: cfg.identity.email.clone(),
     };
     let pushed = match whole {
-        Some((_, tip)) => aegis_pr::Pushed {
+        Some((_, tip, _)) => aegis_pr::Pushed {
             branch: aegis_pr::AgentBranch::for_issue(&issue.id)?,
             commit: tip.to_owned(),
         },
@@ -212,7 +217,9 @@ where
     });
     let body = match (feature, whole) {
         (Some(task), _) => task.pr_section(&issue.url, cfg.repo.locale) + &body,
-        (None, Some((delivery, _))) => delivery.pr_section(&issue.url, cfg.repo.locale) + &body,
+        (None, Some((delivery, _, conflicts))) => {
+            delivery.pr_section(&issue.url, cfg.repo.locale, conflicts) + &body
+        }
         (None, None) => body,
     };
     let body = masked(ledger, "PR", &body).await?;

@@ -196,6 +196,20 @@ impl<'a, S: LedgerStore> IssueLedger<'a, S> {
         .await
     }
 
+    /// Records that a feature sub-job's merge conflict on the integration
+    /// branch was resolved by the agent (#701).
+    pub async fn conflict_resolved(
+        &mut self,
+        sub_job: impl Into<String>,
+        files: Vec<String>,
+    ) -> Result<(), LedgerError> {
+        self.push(LedgerEvent::ConflictResolved {
+            sub_job: sub_job.into(),
+            files,
+        })
+        .await
+    }
+
     /// What a shadow job (#699) keeps to open its PR later.
     pub async fn shadow_kept(&mut self, kept: crate::ShadowKept) -> Result<(), LedgerError> {
         self.push(LedgerEvent::ShadowKept(kept)).await

@@ -63,11 +63,14 @@ mod review;
 mod tools;
 
 use drive::*;
+pub(crate) use drive::{hidden_in_tool_results, last_reply, model_spec, tool_calls};
 use env::{ExecutionEnv, JobEnv};
 pub(crate) use gating::*;
 pub(crate) use prepare::*;
 use review::*;
+#[cfg(test)]
 use tools::*;
+pub(crate) use tools::tool_specs;
 
 /// Final answers the agent may get wrong before the job stops.
 const MAX_ANSWER_RETRIES: u32 = 2;

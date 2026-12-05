@@ -670,6 +670,12 @@ pub enum LedgerEvent {
     /// What a shadow job (#699) keeps to open its PR later without the
     /// agent: its final answer, redacted, and the commit its patch is on.
     ShadowKept(ShadowKept),
+    /// A feature sub-job's merge conflict on the integration branch was
+    /// resolved by the agent (#701).
+    ConflictResolved {
+        sub_job: String,
+        files: Vec<String>,
+    },
 }
 
 /// [`LedgerEvent::ShadowKept`]: what the PR of a shadow job is opened
@@ -701,7 +707,8 @@ impl LedgerEvent {
             | Self::Answered(_)
             | Self::InputFlagged(_)
             | Self::TicketMeta(_)
-            | Self::ShadowKept(_) => &[],
+            | Self::ShadowKept(_)
+            | Self::ConflictResolved { .. } => &[],
             Self::HiddenTests { duration_s, .. } => &[("duration_s", *duration_s)],
             Self::ModelCall { cost_usd, .. } => &[("cost_usd", *cost_usd)],
             Self::GateRun(run) => &[("duration_s", run.duration_s)],
@@ -859,7 +866,9 @@ impl IssueRecord {
         match event {
             LedgerEvent::Classified { kind } => self.kind = Some(*kind),
             LedgerEvent::Triaged { triage } => self.triage = Some(triage.clone()),
-            LedgerEvent::Diagnosed { .. } | LedgerEvent::DeprecationsTaken { .. } => {}
+            LedgerEvent::Diagnosed { .. }
+            | LedgerEvent::DeprecationsTaken { .. }
+            | LedgerEvent::ConflictResolved { .. } => {}
             LedgerEvent::ModelCall {
                 tier,
                 model,
