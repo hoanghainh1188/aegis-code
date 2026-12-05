@@ -215,6 +215,9 @@ pub enum TestOutput {
     /// Gradle, through the Kotlin image's init script (#586): one
     /// `aegis-gradle FAILED <Class>#<test>` line per failing test.
     Gradle,
+    /// dbt's run summary: `[ERROR]: in <kind> <name> (<path>)` per failing
+    /// node; the repro step's `{test}` is a `--select` value (#737).
+    Dbt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

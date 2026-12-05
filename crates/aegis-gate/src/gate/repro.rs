@@ -118,9 +118,13 @@ impl<'a> Run<'a> {
             }
             (e, _) if e.success() => false,
             // The test itself must fail there, not the build around it.
-            (_, Some(format)) => failing_tests_with(format, harness, &read_log(&base.log))
-                .iter()
-                .any(|id| names_test(format, id, &repro.test)),
+            (_, Some(format)) => {
+                let log = read_log(&base.log);
+                failing_on_base(format, harness, &log)
+                    .iter()
+                    .any(|id| names_test(format, id, &repro.test))
+                    || selection_failed(format, &log)
+            }
             (e, None) => matches!(e, Exit::Code(_)),
         };
         if failed_on_base {

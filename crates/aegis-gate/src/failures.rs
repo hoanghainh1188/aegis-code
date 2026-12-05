@@ -2,6 +2,7 @@
 //! [`TestOutput`], so the gate can tell new failures from ones the base
 //! branch already has.
 
+mod dbt;
 mod dotnet;
 mod go_test;
 mod gradle;
@@ -72,7 +73,31 @@ pub fn failing_tests_with(
         TestOutput::Dotnet => dotnet::failing(output),
         TestOutput::Phpunit => phpunit::failing(output),
         TestOutput::Gradle => gradle::failing(output),
+        TestOutput::Dbt => dbt::failing(output),
     }
+}
+
+/// The failing tests of the repro step's run on the base revision. The
+/// base is built in a fresh directory: for dbt, a node whose relation an
+/// unselected upstream would build failed for that, not for the issue
+/// (#737).
+pub(crate) fn failing_on_base(
+    format: TestOutput,
+    custom: Option<&CustomHarness>,
+    output: &str,
+) -> BTreeSet<String> {
+    match format {
+        TestOutput::Dbt => dbt::failing_on_base(output),
+        _ => failing_tests_with(format, custom, output),
+    }
+}
+
+/// Whether the repro step's selection, run on the base revision, has a
+/// test of its own that failed there, though it is not the one named: dbt
+/// selects a model with its tests (`+customers`), and the test that
+/// catches the issue may be one the repo already has (#737).
+pub(crate) fn selection_failed(format: TestOutput, output: &str) -> bool {
+    format == TestOutput::Dbt && dbt::a_test_failed(output)
 }
 
 /// Whether `id`, a failing test read in `format`, is the test the repro
@@ -87,6 +112,7 @@ pub(crate) fn names_test(format: TestOutput, id: &str, test: &str) -> bool {
         TestOutput::Dotnet => dotnet::names(id, test),
         TestOutput::Phpunit => phpunit::names(id, test),
         TestOutput::Gradle => gradle::names(id, test),
+        TestOutput::Dbt => dbt::names(id, test),
     }
 }
 
@@ -110,6 +136,7 @@ pub(crate) fn selector(format: TestOutput, ids: &BTreeSet<String>) -> Option<Str
         TestOutput::Dotnet => dotnet::selector(ids),
         TestOutput::Phpunit => phpunit::selector(ids),
         TestOutput::Gradle => gradle::selector(ids),
+        TestOutput::Dbt => dbt::selector(ids),
     }
 }
 
@@ -126,6 +153,7 @@ pub(crate) fn ran_nothing(format: TestOutput, output: &str) -> bool {
         TestOutput::GoTest => go_test::ran_nothing(output),
         TestOutput::Dotnet => dotnet::ran_nothing(output),
         TestOutput::Phpunit => phpunit::ran_nothing(output),
+        TestOutput::Dbt => dbt::ran_nothing(output),
         // Gradle fails a `--tests` filter that matches nothing.
         TestOutput::Pytest | TestOutput::Surefire | TestOutput::JestVitest | TestOutput::Gradle => {
             false
@@ -184,7 +212,8 @@ pub fn ran_tests(format: TestOutput, output: &str) -> Option<BTreeSet<String>> {
         | TestOutput::JestVitest
         | TestOutput::Dotnet
         | TestOutput::Phpunit
-        | TestOutput::Gradle => None,
+        | TestOutput::Gradle
+        | TestOutput::Dbt => None,
     }
 }
 

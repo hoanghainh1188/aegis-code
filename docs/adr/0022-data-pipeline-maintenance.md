@@ -25,7 +25,7 @@ Deterministic experiments ([report](../measurements/2026-12-05-data-pipeline-res
 ## Decision
 
 1. **CONDITIONAL GO for dbt and Airflow repositories as repo configuration on the Python profile.**
-   - dbt repos declare the overrides in the report (`lint = dbt parse`, `test = dbt build`, `test_output = "pytest"` + `test_failure` for dbt's summary, `repro_test = dbt build --select {test}`, `coverage = false`). Airflow repos need only `coverage = false`.
+   - dbt repos declare the overrides in the report (`lint = dbt parse`, `test = dbt build`, `coverage = false`), with the gate's dbt reading of the run summary (`test_output = "dbt"`, #737) and `repro_test = dbt build --indirect-selection cautious --select {test}`, `repro_ran = 'Done\. PASS='`; see `config/dbt-shop.toml`. Airflow repos need only `coverage = false`.
    - **No `dbt` profile or `Language` variant now.** It would add only marker detection (`dbt_project.yml`), default commands and a conventions prompt. Revisit when the pilot (#158) or customers bring dbt repos at volume.
    - Conditional on a live-model measurement under [ADR 0005](0005-kpi-thresholds-after-phase-1.md) (≥ 35 % accepted, ≤ $4/PR, 0 regressions) on the report's code cases, and on prerequisites 2–5 below.
 
@@ -57,6 +57,15 @@ The live-model run that Decision 1 is conditional on ([report](../measurements/2
 
 Status therefore stays **Proposed**. A further prerequisite before the dbt code cases are measured again: the gate accepts a node that already fails on the base as the reproduction for a dbt repo, instead of requiring a new test. The Airflow part could be accepted on its own; that is the decider's call.
 
+**Re-measured after #737.** The cause of the 0/6 above was the gate, not dbt: the agent gives the reproduction as a selector (`+<node>`), the gate compared it verbatim with the failing node's name (`<node>`), and `+<node>` also selected tests of parents outside the selection, which fail on a fresh database even with the fix. The gate now reads dbt's summary as its own `test_output = "dbt"`:
+
+- the selector names the failing node through its graph operators (`+x`, `2+x`, `x+`, `@x`), so a node the repo already has that fails on the base is a reproduction;
+- a data or unit test of the selection that fails on the base counts too, when the whole selection passes with the patch;
+- a node that fails on the base only because its relation was not built (`does not exist`), and a project that does not compile, do not count;
+- the repro runs with `--indirect-selection cautious`, and `repro_ran` refuses a selector that runs nothing (`Nothing to do.`).
+
+One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepted** (gate and hidden check), $0.03–$0.11 and 6–14 calls each; `dbt-05` stopped on prerequisite 5 (the base does not compile), as expected; `dbt-07` stopped and asked a person to choose between widening `accepted_values` and mapping the new status, instead of widening the contract. Prerequisites 2–5 still stand; the sample is still small.
+
 ## Consequences
 
 - No new crate code is needed for the experiment configuration: a dbt repo is supported today through `RepoConfig` overrides. The ADR only gates *offering* it.
@@ -70,6 +79,7 @@ Status therefore stays **Proposed**. A further prerequisite before the dbt code 
 - Known gate behaviors to keep in mind:
   - `dbt build` skips everything downstream of a failure, so the base shows only the first failing node.
   - A test that was skipped on the base and fails on the patch is reported as "passes on the base"; the verdict is right, the wording is not.
+  - The repro step's base runs in a fresh database: a selector without `+` leaves the relations its test reads unbuilt, and the gate does not count that failure (#737).
   - Errors surface where a table reads a broken view, not where the view is defined.
   - Compilation errors carry no node name; the gate then compares exit codes only, and refuses any repro test (prerequisite 5).
 

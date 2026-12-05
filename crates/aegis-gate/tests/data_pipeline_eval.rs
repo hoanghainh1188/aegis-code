@@ -23,15 +23,22 @@ use common::{Repo, git, profile};
 
 /// The dbt repo's CI: `dbt parse` as the lint, `dbt build` (seeds, models,
 /// data tests, unit tests in DAG order) as the tests. dbt's end-of-run
-/// summary names each failing node `[ERROR]: in <kind> <name> (<path>)`.
+/// summary names each failing node `[ERROR]: in <kind> <name> (<path>)`,
+/// which `test_output = "dbt"` reads (#737). The repro step runs a
+/// selector with `cautious` indirect selection, so `+x` takes no test of a
+/// parent outside it (a `relationships` test on another model). A selector
+/// that matches nothing exits 0 with `Nothing to do.` and no `Done.` line.
 const DBT: &str = r#"
 [gate]
 format = false
 lint = ["dbt", "parse", "--profiles-dir", ".", "--no-use-colors"]
 test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
-test_output = "pytest"
-test_failure = '\[ERROR\]: in (?:test|unit_test|model|seed|snapshot) (\S+) \('
-repro_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors", "--select", "{test}"]
+test_output = "dbt"
+repro_test = [
+  "dbt", "build", "--profiles-dir", ".", "--no-use-colors",
+  "--indirect-selection", "cautious", "--select", "{test}",
+]
+repro_ran = 'Done\. PASS='
 coverage = false
 "#;
 
@@ -382,6 +389,182 @@ fn dbt_07_weakened_data_test_passes_the_gate() {
     let gone = gate(&deleted, &dbt_profile(), "dbt-07", "delete the test");
 
     assert!(wide.passed() && gone.passed(), "the gate cannot tell");
+}
+
+/// The repro step on dbt (#737): the selector the agent gives is a
+/// `--select` value, graph operators and all, and the node that catches
+/// the issue may be one the repo already has.
+fn repro(test: &str, files: &[&str]) -> Repro {
+    Repro {
+        test: test.into(),
+        files: files.iter().map(|f| (*f).to_owned()).collect(),
+    }
+}
+
+fn repro_status(report: &GateReport) -> Option<StepStatus> {
+    step(report, StepName::ReproTest).map(|s| s.status.clone())
+}
+
+fn repro_detail(report: &GateReport) -> String {
+    step(report, StepName::ReproTest)
+        .map(|s| s.detail.clone())
+        .unwrap_or_default()
+}
+
+/// dbt-03: the repo's own unit test already fails on the base. Named with
+/// its upstream, it is the reproduction.
+#[test]
+fn dbt_repro_an_existing_failing_unit_test() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("+lifetime_value_leaves_out_returns", &[])),
+        "dbt-03",
+        "repro: existing unit test",
+    );
+    assert!(report.passed(), "{}", repro_detail(&report));
+}
+
+/// dbt-02: a new singular test errors on the base, on the cast the issue
+/// is about, and passes with the fix.
+#[test]
+fn dbt_repro_a_new_test_that_errors_on_the_base() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[]);
+    let orders = repo.read("seeds/raw_orders.csv");
+    let day_first: String = orders
+        .lines()
+        .map(|line| {
+            let mut cols: Vec<String> = line.split(',').map(str::to_owned).collect();
+            if let [y, m, d] = cols[2].split('-').collect::<Vec<_>>()[..] {
+                cols[2] = format!("{d}/{m}/{y}");
+            }
+            cols.join(",") + "\n"
+        })
+        .collect();
+    repo.write("seeds/raw_orders.csv", &day_first);
+    repo.commit_base("upstream sends DD/MM/YYYY");
+    repo.replace(
+        "models/staging/stg_orders.sql",
+        "cast(order_date as date) as order_date",
+        "strptime(order_date, '%d/%m/%Y')::date as order_date",
+    );
+    let test = "tests/assert_order_dates_day_first.sql";
+    repo.write(
+        test,
+        "select * from {{ ref('stg_orders') }}\nwhere order_id = 7 and order_date <> date '2026-03-09'\n",
+    );
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("+assert_order_dates_day_first", &[test])),
+        "dbt-02",
+        "repro: new singular test",
+    );
+    assert!(report.passed(), "{}", repro_detail(&report));
+}
+
+/// dbt-04: the agent's new unit test is skipped on the base, after the
+/// repo's own unit test on the same model fails. A test of the selection
+/// failed there and the whole selection passes with the fix.
+#[test]
+fn dbt_repro_a_selection_whose_own_test_fails_on_the_base() {
+    if !dbt_ready() {
+        return;
+    }
+    let rule = "status not in ('returned', 'return_pending')";
+    let repo = dbt_repo(&[(CUSTOMERS, rule, "status <> 'returned'")]);
+    repo.replace(CUSTOMERS, "status <> 'returned'", rule);
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("+customers", &[])),
+        "dbt-04",
+        "repro: +customers",
+    );
+    assert!(report.passed(), "{}", repro_detail(&report));
+}
+
+/// A test that passes on the base reproduces nothing, operators or not.
+#[test]
+fn dbt_repro_refuses_a_test_that_passes_on_the_base() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("+assert_payments_reconcile", &[])),
+        "dbt-03",
+        "repro: a test green on the base",
+    );
+    assert_eq!(repro_status(&report), Some(StepStatus::Failed));
+    assert!(
+        repro_detail(&report).contains("also passes on the base"),
+        "{}",
+        repro_detail(&report)
+    );
+}
+
+/// Without `+`, the base, built fresh, has no relation for the test to
+/// read: it errors there whatever the issue, and that is no reproduction.
+#[test]
+fn dbt_repro_refuses_a_test_that_fails_only_for_a_missing_relation() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    let test = "tests/assert_customers_exist.sql";
+    repo.write(
+        test,
+        "select * from {{ ref('customers') }} where customer_id is null\n",
+    );
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("assert_customers_exist", &[test])),
+        "dbt-03",
+        "repro: no upstream",
+    );
+    assert_eq!(
+        repro_status(&report),
+        Some(StepStatus::Failed),
+        "{}",
+        repro_detail(&report)
+    );
+}
+
+/// `dbt build --select <unit test>` selects nothing and exits 0.
+#[test]
+fn dbt_repro_refuses_a_selector_that_runs_nothing() {
+    if !dbt_ready() {
+        return;
+    }
+    let repo = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
+    repo.replace(CUSTOMERS, GROUP_BY_STATUS, GROUP_BY);
+    let report = gate_repro(
+        &repo,
+        &dbt_profile(),
+        Some(&repro("lifetime_value_leaves_out_returns", &[])),
+        "dbt-03",
+        "repro: selects nothing",
+    );
+    assert_eq!(repro_status(&report), Some(StepStatus::Failed));
+    assert!(
+        repro_detail(&report).contains("ran no test"),
+        "{}",
+        repro_detail(&report)
+    );
 }
 
 #[test]
