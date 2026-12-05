@@ -1,0 +1,54 @@
+# ADR 0021 – Infrastructure as Code (OpenTofu/Terraform & Helm) Maintenance Profile (GO / NO-GO)
+
+- Date: 2026-12-05
+- Status: Proposed
+- Decider: @Nguyen Han Hoang Hai
+- Issue: #725
+- Related: [ADR 0004](0004-multi-language-profiles.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0007](0007-on-premise-deployment.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md)
+- Measurement Report: [2026-12-05-iac-maintenance-research.md](../measurements/2026-12-05-iac-maintenance-research.md)
+
+## Context
+
+AMS teams spend substantial recurring effort maintaining Infrastructure as Code (OpenTofu/Terraform modules, Helm charts, Kubernetes manifests): fixing Checkov/OPA policy violations, upgrading provider/chart versions, and reconciling configuration drift in git. Unlike ad-hoc production operations, IaC changes have fast, deterministic oracles (`tofu fmt`, `tofu validate`, `tofu test` with mocked providers, `tofu plan -detailed-exitcode` + `tofu show -json`, `helm lint`, `helm template` + `kubeconform`, and Checkov/Conftest).
+
+[ADR 0011](0011-ams-direction.md) Decision 1 states that `aegis` does not perform "data and configuration fixes" and never touches running systems. This ADR establishes the exact boundary between live production configuration changes (out of scope) and git-managed IaC maintenance (in scope), and decides whether to add IaC profiles to `aegis-lang`.
+
+Empirical oracle checks ([report](../measurements/2026-12-05-iac-maintenance-research.md)) confirmed:
+- `tofu fmt`, `tofu validate`, and `tofu plan -detailed-exitcode` + `tofu show -json` run offline in `< 200 ms` with zero cloud credentials and deterministically catch destructive resource replacements (`["delete", "create"]`).
+- `helm lint` alone misses Kubernetes security policy violations; combining `helm template` + policy checks (Checkov/Conftest) catches them in `< 100 ms`, provided a test `values` file is configured for charts with `required` fields.
+- Existing `aegis-lang::Profile` covers ~85% of what IaC needs without introducing a separate profile architecture.
+
+## Decision
+
+1. **CONDITIONAL GO for `opentofu` and `helm` profiles in `aegis-lang`**, gated on a live LLM benchmark (5–10 Checkov violations + 1 major provider upgrade) meeting [ADR 0005](0005-kpi-thresholds-after-phase-1.md) ($\ge 35\%$ acceptance, $\le \$4$/PR, 0 destructive regressions).
+
+2. **Scope boundary with ADR 0011 (Amendment required upon acceptance):**
+   - **Out of scope (preserved from ADR 0011):** Direct changes to live cloud environments, production state files, cluster objects, secrets, or runtime configuration. `aegis` **never** runs `tofu apply`, `helm upgrade`, or `kubectl apply`.
+   - **In scope (clarifying ADR 0011):** Source-controlled IaC files (`*.tf`, Helm charts, K8s manifests) maintained strictly through the git → offline gate → human-reviewed PR workflow.
+
+3. **Mandatory Oracles:**
+   - **OpenTofu / Terraform:** `tofu fmt -check -recursive`, `tofu validate`, `tofu test` (mocked providers where present), `tofu plan -detailed-exitcode -refresh=false` against local/mocked state with `tofu show -json` **rejecting any unintended `delete` / replacement action**, plus policy scan (`Checkov` or `Conftest`).
+   - **Helm / Kubernetes:** `helm lint`, `helm template -f <test-values>` piped to `kubeconform -strict`, plus policy scan (`Checkov` or `Conftest`).
+
+4. **Fit with `aegis-lang` (ADR 0004):**
+   - Extend the existing `Profile` model rather than inventing a parallel profile type: add `Language::OpenTofu` and `Language::Helm`, and add `TestOutput::CheckovJson` and `TestOutput::TofuPlanJson` so `aegis-gate` can diff policy violations and resource actions between `base` and `patch`.
+
+5. **Non-negotiable Security Invariants (ADR 0007, ADR 0009):**
+   - **Zero apply credentials:** Gate containers run under `--network none` with no cloud credentials (`AWS_EC2_METADATA_DISABLED=true` and dummy offline plan variables only).
+   - **On-premise provider mirror:** `tofu init` during `fetch` must support `TF_CLI_CONFIG_FILE` (`filesystem_mirror` / `network_mirror`) and verify `.terraform.lock.hcl` hashes.
+   - **Sensitive & protected files:** `*.tfvars`, `*.tfvars.json`, `*.tfstate*`, and `backend.hcl` are `protected` and redacted; real production state files are never mounted into agent worktrees.
+   - **Third-party module untrusted data:** Descriptions, comments, and outputs from external Terraform modules or Helm charts are treated as untrusted input (`redact` + `defang`).
+
+## Consequences
+
+- Reuses the existing `aegis-lang` / `aegis-gate` pipeline (including monorepo `repo.dirs` support so a repo with both Rust/Java code and `deploy/tofu` can gate each part with its own profile).
+- Guarantees zero risk of accidental infrastructure mutation by `aegis`: the platform physically lacks cloud apply credentials and network access during gate execution.
+- Requires follow-up implementation issues (after live LLM benchmark) for `Language::OpenTofu` / `Language::Helm`, `TestOutput::CheckovJson` / `TofuPlanJson`, and container images (`docker/opentofu`, `docker/helm`).
+
+## Considered Alternatives
+
+| Alternative | Rationale for Rejection |
+| --- | --- |
+| Keep all IaC outside `aegis` under ADR 0011's "configuration fixes" clause | Confuses live production config edits with version-controlled IaC; IaC policy fixes and provider upgrades are high-volume AMS work with strong deterministic oracles. |
+| Allow read-only cloud credentials in the gate for live `tofu plan` against production state | Violates zero-network sandbox isolation (`--network none`), risks exposing secrets embedded in remote state, and increases blast radius if a provider plugin is compromised. |
+| Build a separate non-`aegis-lang` IaC runner | Duplicates `RepoProfiles`, monorepo `repo.dirs`, `aegis-gate`, and ledger reporting when only two `Language` variants and two `TestOutput` parsers are needed. |
