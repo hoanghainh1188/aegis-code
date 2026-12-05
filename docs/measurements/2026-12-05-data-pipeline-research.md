@@ -1,7 +1,7 @@
 # Nghiên cứu bảo trì data pipeline dạng code: dbt và Airflow (#726)
 
 - Ngày đo: 2026-12-05
-- Issue: #726 (liên quan: #454, #451, #452; [ADR 0004](../adr/0004-multi-language-profiles.md), [ADR 0005](../adr/0005-kpi-thresholds-after-phase-1.md), [ADR 0009](../adr/0009-prompt-injection-threat-model.md), [ADR 0011](../adr/0011-ams-direction.md), [ADR 0012](../adr/0012-triage-and-diagnostic-lane.md), [ADR 0013](../adr/0013-ephemeral-database-sidecars.md), [ADR 0021](../adr/0021-data-pipeline-maintenance.md))
+- Issue: #726 (liên quan: #454, #451, #452; [ADR 0004](../adr/0004-multi-language-profiles.md), [ADR 0005](../adr/0005-kpi-thresholds-after-phase-1.md), [ADR 0009](../adr/0009-prompt-injection-threat-model.md), [ADR 0011](../adr/0011-ams-direction.md), [ADR 0012](../adr/0012-triage-and-diagnostic-lane.md), [ADR 0013](../adr/0013-ephemeral-database-sidecars.md), [ADR 0022](../adr/0022-data-pipeline-maintenance.md))
 - Máy đo: macOS `arm64`, Python 3.12, dbt-core `1.12.8` + dbt-duckdb `1.11.1` + dbt-postgres `1.11.0`, Apache Airflow `3.4.0` (fixture ghim `>=3.3,<4`: các bản 3.x trước 3.3.0 có CVE nghiêm trọng, ví dụ GHSA-2943-9672-r45w), ruff `0.17.6`, Docker với `postgres:16-alpine`
 - Bộ thử: [`eval/data-pipeline/`](../../eval/data-pipeline/README.md), chạy qua `run_gate` thật trong [`crates/aegis-gate/tests/data_pipeline_eval.rs`](../../crates/aegis-gate/tests/data_pipeline_eval.rs)
 
@@ -131,9 +131,9 @@ Dự án chỉ chạy được trên warehouse đám mây (Snowflake, BigQuery, 
 
 ## 6. Chưa đo và việc tiếp theo
 
-- **Tương tự ở Python?** Gate đọc `dbt build` qua parser pytest; một pytest chạy dở cũng thêm `pytest::<did not finish>` cho cả base và bản vá. Chưa đo xem lỗi collection ở repo Python thường có cùng lỗ hổng như `dbt-05` không; nên kiểm tra khi làm việc (a) của ADR 0021.
+- **Tương tự ở Python?** Gate đọc `dbt build` qua parser pytest; một pytest chạy dở cũng thêm `pytest::<did not finish>` cho cả base và bản vá. Chưa đo xem lỗi collection ở repo Python thường có cùng lỗ hổng như `dbt-05` không; nên kiểm tra khi làm việc (a) của ADR 0022.
 - **Agent thật:** tỉ lệ PR xanh, lượt gọi model và chi phí trên 8 ca code (`dbt-01`…`05`, `af-01`, `af-02`, `jaffle-01`) cần API key hợp lệ. Ngưỡng theo ADR 0005: ≥ 35% được chấp nhận, ≤ $4/PR, 0 regression. Đặc biệt cần xem agent có tự chọn cách "nới test" ở `dbt-07` không.
 - **Sandbox:** chưa chạy gate dbt trong container, vì image chưa có dbt. Bài đo chạy trên host.
 - **Postgres sidecar qua gate:** mới đo `dbt build` trực tiếp với container, chưa đi qua `run_gate` với `[[repo.sidecars]]`.
 
-Quyết định GO có điều kiện và các việc phải làm trước khi dùng thật nằm ở [ADR 0021](../adr/0021-data-pipeline-maintenance.md).
+Quyết định GO có điều kiện và các việc phải làm trước khi dùng thật nằm ở [ADR 0022](../adr/0022-data-pipeline-maintenance.md).

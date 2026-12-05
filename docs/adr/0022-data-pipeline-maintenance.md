@@ -1,4 +1,4 @@
-# ADR 0021 – Data Pipeline Maintenance (dbt, Airflow) (GO / NO-GO)
+# ADR 0022 – Data Pipeline Maintenance (dbt, Airflow) (GO / NO-GO)
 
 - Date: 2026-12-05
 - Status: Proposed
@@ -40,6 +40,7 @@ Deterministic experiments ([report](../measurements/2026-12-05-data-pipeline-res
    - The gate runs `dbt build` only on an offline CI target: in-process DuckDB, or a PostgreSQL/MySQL sidecar under [ADR 0013](0013-ephemeral-database-sidecars.md), on seeds or sample data in the repository.
    - Projects that can only run against a cloud warehouse (Snowflake, BigQuery, Redshift) without an offline target are **out of scope**: verifying them would need production credentials and network egress ([ADR 0009](0009-prompt-injection-threat-model.md)). Repos whose CI dialect differs from production should use cross-database macros; otherwise a fix can pass CI and fail in production.
    - dbt and its adapter come from the repo's lockfile through the profile's `fetch` (`uv sync --frozen`), or from an image the deployment provides. `dbt deps` runs in the fetch step, with its hosts added to `fetch_hosts`, never in the `--network none` test step.
+   - **Protected files ([ADR 0009](0009-prompt-injection-threat-model.md)):** `profiles.yml` and `.dbt/` may hold warehouse credentials, and Airflow's `airflow.cfg`, `airflow_settings.yaml` and connection/variable exports may hold connection secrets. They are `protected` and redacted, as `*.tfvars` are in [ADR 0021](0021-iac-maintenance-profile.md). The gate supplies its own offline `profiles.yml` for the CI target; the agent never edits it.
    - Airflow DAG checks use `DagBag(...).dags`/`import_errors` in pytest. Not `airflow dags test`, which needs a metadata DB and runs tasks.
 
 7. **Boundary with ADR 0011.** aegis changes transformation code in git (SQL, Jinja, YAML, DAG Python) and runs it only on sample data inside the sandbox. aegis never connects to a production warehouse, never runs `dbt run`, backfills or DAGs against real data, never edits records, and never changes source data or data contracts on behalf of their owners. "Data fixes" in ADR 0011 stay outside aegis. Promoting this ADR to `Accepted` amends ADR 0011 to name dbt/Airflow transformation code as in scope under these rules.
