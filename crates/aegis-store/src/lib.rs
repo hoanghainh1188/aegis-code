@@ -32,6 +32,7 @@ mod polls;
 mod preflights;
 mod queue;
 mod repos;
+mod restacks;
 mod reviews;
 mod shadow;
 mod sonar;
@@ -81,6 +82,7 @@ pub use preflights::{
     MAX_PREFLIGHT_ITEMS, PREFLIGHT_STALE_AFTER, PreflightItem, PreflightState, RepoPreflight,
 };
 pub use queue::{AttemptEnd, Claim, Lease, MAX_DIAGNOSIS_CHARS, MAX_PATCH_BYTES, Patch};
+pub use restacks::Restack;
 pub use reviews::{DEFAULT_MAX_REVIEW_ROUNDS, pr_issue_ref};
 pub use sonar::MAX_BATCH_WARNINGS;
 pub use stats::{PRIORITY_LEVELS, PriorityStats, QueueStats};

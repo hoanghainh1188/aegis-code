@@ -841,8 +841,12 @@ async fn deliver(
         };
         return review_round(hooks, at, &wanted.issue_ref, pr_url, sender).await;
     }
-    if let Kind::PrMerged { pr_url } = &wanted.kind {
-        return pr_merged(hooks, source, via, delivery, pr_url).await;
+    if let Kind::PrMerged { pr_url, head_sha } = &wanted.kind {
+        let merged = Merged {
+            pr_url,
+            head_sha: head_sha.as_deref(),
+        };
+        return pr_merged(hooks, source, via, delivery, merged).await;
     }
     if let Kind::PrClosed { pr_url } = &wanted.kind {
         return pr_closed(hooks, source, via, delivery, pr_url).await;
@@ -860,7 +864,7 @@ async fn deliver(
         };
     }
     if let Kind::Push { branch } = &wanted.kind {
-        return pushed(hooks, delivery, &repo, branch);
+        return pushed(hooks, source, delivery, &repo, branch).await;
     }
     if let Kind::IssueClosed { closer } = &wanted.kind {
         let closed = ClosedIssue {
@@ -1166,8 +1170,24 @@ pub(crate) fn owner_and_name(url: &str) -> Option<(&str, &str)> {
 
 /// A push to `repo`'s default branch syncs its runbooks and business
 /// rules (#660), in the background; a push to any other branch, a PR's
-/// among them, syncs nothing.
-fn pushed(hooks: &Hooks, delivery: &str, repo: &Repo, branch: &str) -> Handled {
+/// among them, syncs nothing. A push to a stacked part's agent branch
+/// moves the parts above it (#702).
+async fn pushed(
+    hooks: &Hooks,
+    source: WebhookSource,
+    delivery: &str,
+    repo: &Repo,
+    branch: &str,
+) -> Handled {
+    // A part of a feature delivered as stacked PRs: the parts above it
+    // follow; any other branch is not the default one.
+    if let Some(key) = branch.strip_prefix("agent/") {
+        match hooks.store.sub_job_by_key(repo.id, key).await {
+            Ok(Some(part)) => return restack_above(hooks, source, delivery, &part, None).await,
+            Ok(None) => {}
+            Err(e) => return internal(delivery, &e),
+        }
+    }
     if branch != repo.default_branch {
         return ignored_in(
             delivery,
@@ -1206,11 +1226,13 @@ async fn pr_merged(
     source: WebhookSource,
     via: Option<Via>,
     delivery: &str,
-    pr_url: &str,
+    merged: Merged<'_>,
 ) -> Handled {
+    let pr_url = merged.pr_url;
     if let Some(skip) = pr_off_path(hooks, via, delivery, pr_url).await {
         return skip;
     }
+    restack_after_merge(hooks, source, delivery, merged).await;
     let actor = aegis_store::Actor::webhook(source.as_str());
     let modes = hooks.config.modes.as_deref();
     let extracted = crate::memory::extract_and_store_merged_pr(
@@ -1264,6 +1286,81 @@ async fn pr_merged(
         }
         Err(StoreError::Invalid { field, message }) => malformed(format!("{field}: {message}")),
         Err(e) => internal(delivery, &e),
+    }
+}
+
+/// A merged agent PR: its link, and the commit its branch was at.
+#[derive(Debug, Clone, Copy)]
+struct Merged<'a> {
+    pr_url: &'a str,
+    head_sha: Option<&'a str>,
+}
+
+/// The parts stacked on a merged part move off it (#702), onto what its PR
+/// targeted; only logged, as the merge's memories are the answer. Without
+/// the merged head (Bitbucket Cloud gives only its short hash) nothing
+/// moves: the parts would be replayed with the merged commits.
+async fn restack_after_merge(
+    hooks: &Hooks,
+    source: WebhookSource,
+    delivery: &str,
+    merged: Merged<'_>,
+) {
+    let part = match hooks.store.job_by_pr_url(merged.pr_url).await {
+        Ok(Some(part)) => part,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!(delivery, error = %e, "finding the merged part");
+            return;
+        }
+    };
+    let Some(head) = merged.head_sha else {
+        tracing::warn!(
+            delivery,
+            job = part.id.0,
+            "a merge without its head: no restack"
+        );
+        return;
+    };
+    let handled = restack_above(hooks, source, delivery, &part, Some(head)).await;
+    tracing::info!(delivery, job = part.id.0, reason = ?handled.reason, "restack after a merge");
+}
+
+/// Queues a restack of the parts stacked above `part` (#702), after its
+/// branch changed or, with `merged_head`, its PR was merged.
+async fn restack_above(
+    hooks: &Hooks,
+    source: WebhookSource,
+    delivery: &str,
+    part: &aegis_store::Job,
+    merged_head: Option<&str>,
+) -> Handled {
+    let actor = aegis_store::Actor::webhook(source.as_str());
+    let queued = crate::feature_restack::queue_above(&hooks.store, part, merged_head, &actor).await;
+    let repo = Some(part.repo_id);
+    match queued {
+        Ok(Some(Delivered::Queued(job))) => {
+            tracing::info!(delivery, job = job.id.0, part = part.id.0, "restack queued");
+            Handled::new(
+                answer(
+                    StatusCode::ACCEPTED,
+                    json!({ "status": "restack_queued", "job_id": job.id.0 }),
+                ),
+                WebhookOutcome::Queued,
+                Some(format!("restack {} above job {}", job.id.0, part.id.0)),
+                repo,
+            )
+            .with_job(job.id)
+        }
+        Ok(Some(Delivered::Refused(job))) => {
+            ignored_in(delivery, job.reason.as_deref().unwrap_or("refused"), repo)
+        }
+        Ok(Some(Delivered::Duplicate | Delivered::AlreadyLive(_))) => {
+            ignored_in(delivery, "a restack of the stack is already queued", repo)
+        }
+        Ok(None) => ignored_in(delivery, "no stacked PR goes on this part", repo),
+        Err(crate::feature_gate::TaskError::Store(e)) => internal(delivery, &e),
+        Err(crate::feature_gate::TaskError::Refused(why)) => ignored_in(delivery, &why, repo),
     }
 }
 

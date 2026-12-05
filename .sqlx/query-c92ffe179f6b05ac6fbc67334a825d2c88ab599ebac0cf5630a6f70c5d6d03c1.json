@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                     SELECT 1 FROM job_dependencies d JOIN jobs j ON j.id = d.job_id\n                     WHERE d.depends_on = $1 AND j.status = 'done' AND j.outcome = 'pr_opened'\n                   ) AS \"above!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "above!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c92ffe179f6b05ac6fbc67334a825d2c88ab599ebac0cf5630a6f70c5d6d03c1"
+}
