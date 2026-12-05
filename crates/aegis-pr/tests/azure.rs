@@ -756,3 +756,23 @@ async fn a_deny_on_the_repository_wins_over_a_team_in_contributors() {
     assert!(!azure(&server, "pat").can_write(WRITER).await.unwrap());
     assert_eq!(groups_read(&server).await, 0);
 }
+
+/// #702: a PR is moved onto another base.
+#[tokio::test]
+async fn a_pull_request_is_moved_onto_another_base() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{REPO}/pullrequests/12")))
+        .and(query_param("api-version", "7.1"))
+        .and(body_partial_json(
+            json!({ "targetRefName": "refs/heads/main" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "pullRequestId": 12 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Forge::AzureDevOps(azure(&server, "pat"))
+        .retarget_request(12, "main")
+        .await
+        .unwrap();
+}

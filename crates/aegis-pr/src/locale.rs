@@ -145,6 +145,9 @@ pub struct PrStrings {
     pub feature_part: fn(usize, usize, &str, &str) -> String,
     /// The URL of the PR it goes on top of.
     pub stacked_on: fn(&str) -> String,
+    /// A stacked part left as it was (#702): the branch below that
+    /// changed, and why it could not be moved onto it.
+    pub restack_stopped: fn(&str, &str) -> String,
     /// A feature's one PR: how many parts, the ticket's URL.
     pub feature_whole: fn(usize, &str) -> String,
     /// Parts whose merge conflicts on the integration branch were resolved
@@ -317,6 +320,25 @@ fn stacked_on_vi(pr: &str) -> String {
     format!("PR này nằm trên {pr}: hãy review và merge PR đó trước.")
 }
 
+fn restack_stopped_en(below: &str, why: &str) -> String {
+    format!(
+        "`{below}`, which this PR goes on, changed, and this PR could not be kept on it: \
+         {why}. Rebase it on `{below}` by hand, or ask for a review round."
+    )
+}
+fn restack_stopped_ja(below: &str, why: &str) -> String {
+    format!(
+        "この PR の土台である `{below}` が変わりましたが、この PR をその上に保てませんでした: \
+         {why}。手で `{below}` に rebase するか、レビューラウンドを依頼してください。"
+    )
+}
+fn restack_stopped_vi(below: &str, why: &str) -> String {
+    format!(
+        "`{below}`, nhánh mà PR này nằm trên, đã thay đổi nhưng không thể giữ PR này trên đó: \
+         {why}. Hãy rebase tay lên `{below}`, hoặc yêu cầu một review round."
+    )
+}
+
 fn revise_refused_en(why: &str) -> String {
     format!("**aegis-code** will not revise this plan: {why}.")
 }
@@ -454,6 +476,7 @@ static EN: PrStrings = PrStrings {
     feature_heading: "Feature",
     feature_part: feature_part_en,
     stacked_on: stacked_on_en,
+    restack_stopped: restack_stopped_en,
     feature_whole: feature_whole_en,
     feature_conflicts: feature_conflicts_en,
     pull_request: "pull request",
@@ -532,6 +555,7 @@ static JA: PrStrings = PrStrings {
     feature_heading: "機能",
     feature_part: feature_part_ja,
     stacked_on: stacked_on_ja,
+    restack_stopped: restack_stopped_ja,
     feature_whole: feature_whole_ja,
     feature_conflicts: feature_conflicts_ja,
     pull_request: "pull request",
@@ -610,6 +634,7 @@ static VI: PrStrings = PrStrings {
     feature_heading: "Tính năng",
     feature_part: feature_part_vi,
     stacked_on: stacked_on_vi,
+    restack_stopped: restack_stopped_vi,
     feature_whole: feature_whole_vi,
     feature_conflicts: feature_conflicts_vi,
     pull_request: "pull request",
@@ -666,9 +691,10 @@ mod tests {
         for l in [Locale::En, Locale::Ja] {
             let s = l.strings();
             let all = format!(
-                "{s:?}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+                "{s:?}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
                 (s.feature_part)(1, 2, "https://x", "t"),
                 (s.stacked_on)("https://x"),
+                (s.restack_stopped)("agent/a", "x"),
                 (s.feature_whole)(2, "https://x"),
                 (s.feature_conflicts)("api (src/lib.rs)"),
                 (s.rfc)(2, "stacked_prs"),

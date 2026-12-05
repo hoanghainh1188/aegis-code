@@ -254,6 +254,22 @@ where
     run(platform, issue, Stage::Delivery(Box::new(delivery)), cancel).await
 }
 
+/// Moves the stacked PRs of a feature onto the part below them (#702), as
+/// `restack` says, under `issue.id`, its own ledger: each rebased, gated
+/// and pushed with a lease, or left as it was with why on its PR.
+pub async fn run_feature_restack<P, S>(
+    platform: Arc<Platform<P, S>>,
+    issue: IssueInput,
+    restack: crate::FeatureRestack,
+    cancel: CancellationToken,
+) -> Result<IssueReport, LifecycleError>
+where
+    P: ModelProvider + Send + Sync + 'static,
+    S: LedgerStore + Send + Sync + 'static,
+{
+    run(platform, issue, Stage::Restack(Box::new(restack)), cancel).await
+}
+
 /// Opens the PR of the shadow job whose patch and answer `shadow` holds
 /// (#699), under `issue`'s own ledger: no agent, the patch gated again on
 /// the commit it was gated against.
@@ -277,6 +293,7 @@ enum Stage {
     Revision(Box<crate::FeatureRevision>),
     SubJob(Box<crate::FeatureTask>),
     Delivery(Box<crate::FeatureDelivery>),
+    Restack(Box<crate::FeatureRestack>),
     Shadow(Box<crate::ShadowPatch>),
 }
 
@@ -347,6 +364,9 @@ where
         Stage::Delivery(delivery) => {
             crate::feature_integrate::deliver(&platform, &mut ledger, &issue, &delivery, &cancel)
                 .await
+        }
+        Stage::Restack(restack) => {
+            crate::feature_restack::restack(&platform, &mut ledger, &issue, &restack, &cancel).await
         }
         Stage::Shadow(shadow) => {
             crate::shadow_publish::open(&platform, &mut ledger, &issue, &shadow, &cancel).await

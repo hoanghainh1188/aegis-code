@@ -445,3 +445,39 @@ async fn comments_on_a_gitlab_issue() {
     }
     assert!(GitLab::new("http://gitlab.example/api/v4", "group/app", "t").is_err());
 }
+
+/// #702: the PR above a merged stacked part is moved onto what that part
+/// targeted, on GitHub and GitLab; a base that is not a plain branch name
+/// is refused before any call.
+#[tokio::test]
+async fn a_pr_is_moved_onto_another_base() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/repos/me/typst/pulls/12"))
+        .and(header("authorization", "Bearer t"))
+        .and(body_partial_json(json!({ "base": "main" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "number": 12 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v4/projects/group%2Fapp/merge_requests/4"))
+        .and(header("private-token", "t"))
+        .and(body_partial_json(
+            json!({ "target_branch": "agent/f7-model" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "iid": 4 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let github = aegis_pr::Forge::GitHub(GitHub::new(&server.uri(), "me", "typst", "t").unwrap());
+    github.retarget_request(12, "main").await.unwrap();
+    let err = github
+        .retarget_request(12, "refs/heads/main")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PrError::InvalidBranch(_)), "{err}");
+    let api = format!("{}/api/v4/", server.uri());
+    let gitlab = aegis_pr::Forge::GitLab(GitLab::new(&api, "group/app", "t").unwrap());
+    gitlab.retarget_request(4, "agent/f7-model").await.unwrap();
+}

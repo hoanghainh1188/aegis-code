@@ -227,3 +227,34 @@ async fn the_repository_is_named_by_its_clone_url() {
     assert!(!access.archived);
     assert!(!dc(&server).can_write("../x").await.unwrap(), "never sent");
 }
+
+/// #702: a PR is moved onto another base, naming the version it read so an
+/// update in between is refused, not overwritten.
+#[tokio::test]
+async fn a_pull_request_is_moved_onto_another_base_at_its_version() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("{REPO}/pull-requests/12")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 12, "version": 3, "title": "Fix the cart", "description": "body",
+            "reviewers": [{ "user": { "name": "lan" } }],
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(format!("{REPO}/pull-requests/12")))
+        .and(body_partial_json(json!({
+            "version": 3,
+            "title": "Fix the cart",
+            "reviewers": [{ "user": { "name": "lan" } }],
+            "toRef": { "id": "refs/heads/main" },
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 12, "version": 4 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Forge::BitbucketDataCenter(dc(&server))
+        .retarget_request(12, "main")
+        .await
+        .unwrap();
+}

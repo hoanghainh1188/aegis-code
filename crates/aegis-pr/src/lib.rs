@@ -52,7 +52,7 @@ pub use branch::{AgentBranch, EvalBranch};
 pub use commit_message::{CommitInput, CommitMessage, checked, write_commit_message};
 pub use coverage::{cobertura_lines, cobertura_percent, lcov_lines, lcov_percent};
 pub use error::PrError;
-pub use forge::Forge;
+pub use forge::{Forge, request_number};
 pub use git::{
     AZURE_DEVOPS_USER, BEARER_USER, BITBUCKET_USER, GITHUB_USER, GITLAB_USER, Identity, Remote,
     is_entra_token, token_env, token_env_as,
@@ -131,6 +131,23 @@ pub fn push_commit(
     let branch = AgentBranch::for_issue(issue_id)?;
     let staging = git::Staging::new(repo)?;
     git::push(&staging, remote, &branch, commit)?;
+    Ok(branch)
+}
+
+/// Moves `agent/<issue_id>` on the fork to `commit`, a rebase of it, only
+/// while it still points at `expected`, the tip the rebase started from
+/// (#702). Someone who pushed to the branch since keeps their commits, and
+/// the push is refused. The commit must be in `repo`'s objects.
+pub fn push_rebased(
+    repo: &Path,
+    issue_id: &str,
+    commit: &str,
+    expected: &str,
+    remote: &Remote,
+) -> Result<AgentBranch, PrError> {
+    let branch = AgentBranch::for_issue(issue_id)?;
+    let staging = git::Staging::new(repo)?;
+    git::force_with_lease(&staging, remote, &branch, commit, expected)?;
     Ok(branch)
 }
 

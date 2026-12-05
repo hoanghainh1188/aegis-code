@@ -461,6 +461,29 @@ pub fn push_ref(
     staging.run(&args, None, remote.credentials()).map(drop)
 }
 
+/// Moves `branch` to `commit` only while it still points at `expected`
+/// (#702): a rebase of the agent's own branch, which a person or another
+/// job who pushed since is not overwritten by.
+pub fn force_with_lease(
+    staging: &Staging,
+    remote: &Remote,
+    branch: &AgentBranch,
+    commit: &str,
+    expected: &str,
+) -> Result<(), PrError> {
+    let full = branch.full_ref();
+    let lease = format!("--force-with-lease={full}:{expected}");
+    let refspec = format!("{commit}:{full}");
+    let args = [
+        "push",
+        "--porcelain",
+        lease.as_str(),
+        remote.url.as_str(),
+        refspec.as_str(),
+    ];
+    staging.run(&args, None, remote.credentials()).map(drop)
+}
+
 /// Removes `branch` only while it still points at `commit`, so a branch a
 /// person has since pushed to is left alone.
 pub fn delete(

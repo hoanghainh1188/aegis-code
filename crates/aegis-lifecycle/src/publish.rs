@@ -323,7 +323,7 @@ pub fn fork_forge_of(fork: &ForkConfig, source: &TokenSource) -> Result<Forge, L
     })
 }
 
-fn fork_forge<P, S>(platform: &Platform<P, S>) -> Result<Forge, LifecycleError> {
+pub(crate) fn fork_forge<P, S>(platform: &Platform<P, S>) -> Result<Forge, LifecycleError> {
     fork_forge_of(&platform.config.repo.fork, &platform.github)
 }
 
