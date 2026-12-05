@@ -19,6 +19,7 @@ pub mod chatops;
 pub mod config;
 pub mod deprecations;
 pub mod feature_gate;
+pub mod feature_restack;
 pub mod github_app;
 pub mod lifecycle;
 pub mod locale;

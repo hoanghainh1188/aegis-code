@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feature_restacks (job_id, parent_job_id, below_job_id, merged_head)\n                     VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81aa49a0319930de93354bed9dafdf5c3242f147a62298138003143ceb1fe5ae"
+}

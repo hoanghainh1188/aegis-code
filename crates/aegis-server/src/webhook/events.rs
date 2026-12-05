@@ -29,8 +29,13 @@ pub enum Kind {
     /// right to write is checked before a job is made.
     ReviewRound { pr_url: String, sender: String },
     /// An agent PR (`agent/*`) was merged (#456): extract `merged_pr` and
-    /// `review_lesson` memories for its repository.
-    PrMerged { pr_url: String },
+    /// `review_lesson` memories for its repository. `head_sha`: the commit
+    /// its branch was at, in full, when the forge says (#702): the PRs
+    /// stacked on it are moved off it.
+    PrMerged {
+        pr_url: String,
+        head_sha: Option<String>,
+    },
     /// An agent PR (`agent/*`) was closed without being merged (#657): what
     /// its reviewers said becomes a `rejected_pattern` memory.
     PrClosed { pr_url: String },
@@ -248,6 +253,8 @@ struct Sender {
 struct PrHead {
     #[serde(rename = "ref")]
     name: String,
+    #[serde(default)]
+    sha: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -398,7 +405,7 @@ pub fn github(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
     match event {
         "push" => {
             let e: GithubPush = parse(body)?;
-            let branch = pushed_branch(&e.pushed.pushed)?;
+            let branch = e.pushed.branch()?;
             let path = checked_path(&e.repository.full_name, 2)?;
             Ok(Wanted {
                 issue_ref: checked_ref(format!("{path}@{branch}"))?,
@@ -532,7 +539,10 @@ pub fn github(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
                 issue_ref: checked_ref(format!("{path}#{}", e.pull_request.number))?,
                 repo_url: e.repository.html_url,
                 kind: if e.pull_request.merged {
-                    Kind::PrMerged { pr_url }
+                    Kind::PrMerged {
+                        pr_url,
+                        head_sha: full_sha(e.pull_request.head.sha),
+                    }
                 } else {
                     Kind::PrClosed { pr_url }
                 },
@@ -542,11 +552,34 @@ pub fn github(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
     }
 }
 
+/// `sha` if it names a commit in full (SHA-1 or SHA-256), lowercased.
+fn full_sha(sha: Option<String>) -> Option<String> {
+    sha.map(|s| s.to_ascii_lowercase())
+        .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// A push, on GitHub and GitLab alike: the ref it moved.
 #[derive(Debug, Deserialize)]
 struct PushRef {
     #[serde(rename = "ref")]
     pushed: String,
+    /// The commit the ref is at now; all zeros when the push deleted it.
+    #[serde(default)]
+    after: Option<String>,
+}
+
+impl PushRef {
+    /// The branch it moved, not deleted.
+    fn branch(&self) -> Result<String, Skip> {
+        if self
+            .after
+            .as_deref()
+            .is_some_and(|after| !after.is_empty() && after.bytes().all(|b| b == b'0'))
+        {
+            return Err(ignored("a push that deleted a branch"));
+        }
+        pushed_branch(&self.pushed)
+    }
 }
 
 /// The branch a push moved; `None` for a tag.
@@ -676,6 +709,13 @@ struct GitlabMergeRequest {
     #[serde(default)]
     action: Option<String>,
     source_branch: String,
+    #[serde(default)]
+    last_commit: Option<GitlabCommit>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitlabCommit {
+    id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -713,7 +753,7 @@ pub fn gitlab(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
     match event {
         "Push Hook" => {
             let e: GitlabPush = parse(body)?;
-            let branch = pushed_branch(&e.pushed.pushed)?;
+            let branch = e.pushed.branch()?;
             let path = checked_path(&e.project.path_with_namespace, MAX_GITLAB_PARTS)?;
             Ok(Wanted {
                 issue_ref: checked_ref(format!("{path}@{branch}"))?,
@@ -829,7 +869,10 @@ pub fn gitlab(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
                 issue_ref: checked_ref(format!("{path}!{}", mr.iid))?,
                 repo_url: e.project.web_url,
                 kind: if merged {
-                    Kind::PrMerged { pr_url: mr.url }
+                    Kind::PrMerged {
+                        pr_url: mr.url,
+                        head_sha: full_sha(mr.last_commit.map(|c| c.id)),
+                    }
                 } else {
                     Kind::PrClosed { pr_url: mr.url }
                 },
@@ -941,7 +984,11 @@ pub fn bitbucket(event: &str, body: &[u8]) -> Result<Wanted, Skip> {
     } else if event == "pullrequest:rejected" {
         Kind::PrClosed { pr_url }
     } else {
-        Kind::PrMerged { pr_url }
+        // Bitbucket Cloud gives the head's short hash only.
+        Kind::PrMerged {
+            pr_url,
+            head_sha: None,
+        }
     };
     Ok(Wanted {
         issue_ref,
@@ -966,6 +1013,8 @@ struct DcRepo {
 struct DcRef {
     display_id: String,
     repository: DcRepo,
+    #[serde(default)]
+    latest_commit: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1066,7 +1115,10 @@ pub fn bitbucket_dc(event: &str, body: &[u8]) -> Result<Wanted, Skip> {
     } else if event == "pr:declined" {
         Kind::PrClosed { pr_url }
     } else {
-        Kind::PrMerged { pr_url }
+        Kind::PrMerged {
+            pr_url,
+            head_sha: full_sha(pull.from_ref.latest_commit.clone()),
+        }
     };
     Ok(Wanted {
         issue_ref,
@@ -1097,6 +1149,14 @@ struct AzPull {
     repository: AzRepo,
     #[serde(default)]
     fork_source: Option<serde_json::Value>,
+    #[serde(default)]
+    last_merge_source_commit: Option<AzCommit>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AzCommit {
+    commit_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1180,7 +1240,10 @@ pub fn azure_devops(event: &str, body: &[u8]) -> Result<Wanted, Skip> {
             }
             Kind::ReviewRound { pr_url, sender }
         }
-        None if pull.status == "completed" => Kind::PrMerged { pr_url },
+        None if pull.status == "completed" => Kind::PrMerged {
+            pr_url,
+            head_sha: full_sha(pull.last_merge_source_commit.map(|c| c.commit_id)),
+        },
         None if pull.status == "abandoned" => Kind::PrClosed { pr_url },
         None => return Err(ignored("the pull request is not completed or abandoned")),
     };
@@ -1504,7 +1567,8 @@ mod tests {
         assert_eq!(
             wanted.kind,
             Kind::PrMerged {
-                pr_url: "https://bitbucket.org/acme/app/pull-requests/7".into()
+                pr_url: "https://bitbucket.org/acme/app/pull-requests/7".into(),
+                head_sha: None,
             }
         );
         assert!(matches!(
@@ -1963,7 +2027,7 @@ mod tests {
                 "html_url": "https://github.com/bot/demo/pull/42",
                 "state": "closed",
                 "merged": true,
-                "head": { "ref": "agent/demo-12" }
+                "head": { "ref": "agent/demo-12", "sha": "AB".repeat(20) }
             },
             "repository": repo()
         })
@@ -1973,7 +2037,8 @@ mod tests {
         assert_eq!(
             wanted.kind,
             Kind::PrMerged {
-                pr_url: "https://github.com/bot/demo/pull/42".into()
+                pr_url: "https://github.com/bot/demo/pull/42".into(),
+                head_sha: Some("ab".repeat(20)),
             }
         );
 
@@ -2007,7 +2072,8 @@ mod tests {
                 "url": "https://gitlab.com/group/app/-/merge_requests/9",
                 "state": "merged",
                 "action": "merge",
-                "source_branch": "agent/app-9"
+                "source_branch": "agent/app-9",
+                "last_commit": { "id": "c0ffee".repeat(4) }
             }
         })
         .to_string()
@@ -2016,7 +2082,38 @@ mod tests {
         assert_eq!(
             wanted.kind,
             Kind::PrMerged {
-                pr_url: "https://gitlab.com/group/app/-/merge_requests/9".into()
+                pr_url: "https://gitlab.com/group/app/-/merge_requests/9".into(),
+                head_sha: None,
+            }
+        );
+    }
+
+    #[test]
+    fn only_a_full_commit_id_is_a_merged_head() {
+        assert_eq!(full_sha(Some("AB".repeat(20))), Some("ab".repeat(20)));
+        assert_eq!(full_sha(Some("0f".repeat(32))), Some("0f".repeat(32)));
+        assert_eq!(full_sha(Some("abc1234".into())), None);
+        assert_eq!(full_sha(Some("zz".repeat(20))), None);
+        assert_eq!(full_sha(None), None);
+    }
+
+    #[test]
+    fn a_push_that_deletes_a_branch_moves_nothing() {
+        let body = |after: &str| {
+            json!({
+                "ref": "refs/heads/agent/demo-12",
+                "after": after,
+                "repository": repo()
+            })
+            .to_string()
+            .into_bytes()
+        };
+        assert!(github("push", &body(&"0".repeat(40)), "aegis").is_err());
+        let moved = github("push", &body(&"1".repeat(40)), "aegis").unwrap();
+        assert_eq!(
+            moved.kind,
+            Kind::Push {
+                branch: "agent/demo-12".into()
             }
         );
     }

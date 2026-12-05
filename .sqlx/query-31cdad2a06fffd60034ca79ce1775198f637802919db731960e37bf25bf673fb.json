@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                     SELECT 1 FROM feature_restacks r JOIN jobs j ON j.id = r.job_id\n                     WHERE r.parent_job_id = $1 AND r.below_job_id = $2\n                       AND r.merged_head IS NOT DISTINCT FROM $3\n                       AND (j.status = 'queued' OR r.merged_head IS NOT NULL)\n                   ) AS \"queued!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queued!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "31cdad2a06fffd60034ca79ce1775198f637802919db731960e37bf25bf673fb"
+}

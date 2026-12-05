@@ -249,6 +249,13 @@ impl Store {
                                   OR p.outcome IS NULL
                                   OR p.outcome NOT IN ('pr_opened', 'integrated')))
                        AND (j.parent_job_id IS NULL OR j.parent_job_id <> ALL($7))
+                       -- A feature's restacks run one at a time (#702).
+                       AND NOT EXISTS (
+                           SELECT 1 FROM feature_restacks fr
+                           JOIN feature_restacks o ON o.parent_job_id = fr.parent_job_id
+                                                  AND o.job_id <> fr.job_id
+                           JOIN jobs oj ON oj.id = o.job_id
+                           WHERE fr.job_id = j.id AND oj.status = 'running')
                        AND (SELECT count(*) FROM jobs
                             WHERE status = 'running' AND locked_by = $1) < $3
                      -- By SLA (#524): P1, P2, P3, then jobs with no level;

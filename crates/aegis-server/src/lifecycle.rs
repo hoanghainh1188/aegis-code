@@ -28,13 +28,15 @@ use aegis_ledger::{
 };
 use aegis_lifecycle::{
     CveTarget, ForkPlatform, IssueInput, LifecycleError, ModeConfig, Modes, Platform, RepoRun,
-    ReviewRound, run_feature_delivery, run_feature_revision, run_feature_sub_job, run_issue,
-    run_review, run_shadow_publish,
+    ReviewRound, run_feature_delivery, run_feature_restack, run_feature_revision,
+    run_feature_sub_job, run_issue, run_review, run_shadow_publish,
 };
 use aegis_pr::{PrError, REPLY_MARKER, TokenSource, TokenUse};
 use aegis_provider::{Observed, Provider};
 use aegis_secrets::{Secret, Secrets};
-use aegis_store::{Claim, Job, JobId, JobSource, ModeName, PgLedger, RepoId, RunId, Store};
+use aegis_store::{
+    Claim, Delivered, Job, JobId, JobSource, ModeName, PgLedger, RepoId, RunId, Store,
+};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
@@ -474,6 +476,16 @@ impl LifecycleRunner {
             let name = &sonar.token_env;
             sonar.token = Some(self.secret(&repo.slug, "Sonar's token", name).await?);
         }
+        // The stacked PRs a restack moves (#702).
+        let restack = match job.source {
+            JobSource::Restack => Some(
+                crate::feature_restack::restack_task(&self.store, job, &config.repo.base)
+                    .await
+                    .map_err(task_error)?
+                    .ok_or_else(|| Attempt::Rejected("a restack of no stack".into()))?,
+            ),
+            _ => None,
+        };
         let round = match job.source {
             JobSource::Review => {
                 let token = use_token(&github, TokenUse::ReviewEdits).await?;
@@ -522,6 +534,7 @@ impl LifecycleRunner {
             (None, JobSource::Deprecation) => {
                 crate::deprecations::deprecation_issue(job, &repo, &self.store).await?
             }
+            (None, JobSource::Restack) => crate::feature_restack::restack_issue(job, &repo),
             (None, _) => {
                 let token = use_token(&github, TokenUse::Read).await?;
                 issue(job, &config.repo.fork.api, &token).await?
@@ -530,7 +543,7 @@ impl LifecycleRunner {
         if round.is_none()
             && !matches!(
                 job.source,
-                JobSource::Cve | JobSource::Sonar | JobSource::Apm
+                JobSource::Cve | JobSource::Sonar | JobSource::Apm | JobSource::Restack
             )
         {
             enrich_with_apm(&repo, &self.secrets, &mut issue, job.created_at).await;
@@ -586,7 +599,15 @@ impl LifecycleRunner {
             Some(_) => None,
             None => self.feature_task(job).await?,
         };
+        let round_root = round.as_ref().map(|(root, _)| root.clone());
         let (future, pull): (Run, _) = match round {
+            None if restack.is_some() => {
+                let restack = restack.expect("just matched");
+                (
+                    Box::pin(run_feature_restack(platform, issue, restack, cancel)),
+                    None,
+                )
+            }
             None if shadow.is_some() => {
                 let shadow = shadow.expect("just matched");
                 (
@@ -651,6 +672,19 @@ impl LifecycleRunner {
         }
         if let Some(plan) = &report.plan {
             self.keep_plan(job, plan, epic_budget).await;
+        }
+        // A round pushed to a stacked part: the parts above it follow (#702).
+        if let Some(root) = round_root
+            && report.outcome == Outcome::PrOpened
+        {
+            let actor = aegis_store::Actor::system();
+            match crate::feature_restack::queue_above(&self.store, &root, None, &actor).await {
+                Ok(Some(Delivered::Queued(restack))) => {
+                    tracing::info!(job = root.id.0, restack = restack.id.0, "restack queued");
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!(job = root.id.0, error = ?e, "queueing a restack"),
+            }
         }
         Ok(Attempt::Ended {
             outcome: report.outcome,

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE chain (id, depth) AS (\n                   SELECT d.job_id, 1 FROM job_dependencies d\n                   WHERE d.depends_on = $1\n                     AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.retry_of = d.job_id)\n                   UNION\n                   SELECT d.job_id, c.depth + 1 FROM job_dependencies d\n                   JOIN chain c ON d.depends_on = c.id\n                   WHERE c.depth < $2\n                     AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.retry_of = d.job_id)\n               )\n               SELECT min(depth) AS \"depth!\", id AS \"id!\" FROM chain\n               GROUP BY id ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "depth!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "85a7e13d915604e2cb36cc050620ac12fdf60002d8e591a57d368a027bf88354"
+}
