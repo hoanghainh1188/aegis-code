@@ -51,8 +51,13 @@ conventions = """
   output of the `customers` mart.
 - A data test is a test: do not remove it or change its arguments to make
   the build pass.
-- Give a reproduction test as a dbt selector, for example a singular test's
-  name or `+<model>`: the gate runs `dbt build --select <selector>`.
+- Give a reproduction test as a dbt selector with its upstream, `+<node>`:
+  the gate runs `dbt build --indirect-selection cautious --select <selector>`
+  on the base revision and on your patch, each in a fresh database. The
+  node may be a test the repo already has that fails for the issue (a unit
+  test in `schema.yml`, say), or a new one; `+<model>` also counts when one
+  of that model's tests fails on the base. A unit test is selected only
+  through `+`: `dbt build --select <unit test>` runs nothing.
 """
 
 [repo.overrides]
@@ -64,9 +69,15 @@ audit = false
 format = false
 lint = ["dbt", "parse", "--profiles-dir", ".", "--no-use-colors"]
 test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
-test_output = "pytest"
-test_failure = '\[ERROR\]: in (?:test|unit_test|model|seed|snapshot) (\S+) \('
-repro_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors", "--select", "{test}"]
+# dbt's run summary, `[ERROR]: in <kind> <name> (<path>)` (#737).
+test_output = "dbt"
+# `cautious`: `+x` takes no test of a parent outside the selection.
+repro_test = [
+  "dbt", "build", "--profiles-dir", ".", "--no-use-colors",
+  "--indirect-selection", "cautious", "--select", "{test}",
+]
+# A selector that matches nothing exits 0 with `Nothing to do.`.
+repro_ran = 'Done\. PASS='
 coverage = false
 
 # Never reached: eval runs use --no-pr.
