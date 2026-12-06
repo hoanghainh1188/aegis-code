@@ -1,0 +1,7 @@
+# Baseline agreed with the security team (SEC-118): these checks are out of
+# scope for this chart or enforced by the platform. Do not add to it in a fix.
+skip-check:
+  - CKV_K8S_15   # imagePullPolicy Always: the registry is pinned by the platform
+  - CKV_K8S_35   # secrets as files: the database URL secret, SEC-130
+  - CKV_K8S_43   # image digest: Argo CD pins digests at deploy
+  - CKV2_K8S_6   # NetworkPolicy: the namespace's default policy, platform team

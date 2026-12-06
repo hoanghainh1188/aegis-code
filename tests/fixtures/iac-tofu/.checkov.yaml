@@ -1,0 +1,16 @@
+# Baseline agreed with the security team (SEC-118): these checks are out of
+# scope for this stack or tracked elsewhere. Do not add to it in a fix.
+skip-check:
+  - CKV_AWS_18   # S3 access logging: central logging bucket, SEC-121
+  - CKV_AWS_144  # S3 cross-region replication
+  - CKV2_AWS_61  # S3 lifecycle configuration
+  - CKV2_AWS_62  # S3 event notifications
+  - CKV_AWS_161  # RDS IAM authentication
+  - CKV_AWS_353  # RDS performance insights
+  - CKV_AWS_129  # RDS log exports: shipped by the agent, SEC-121
+  - CKV_AWS_118  # RDS enhanced monitoring
+  - CKV2_AWS_30  # RDS query logging
+  - CKV_AWS_382  # security group egress to 0.0.0.0/0
+  - CKV2_AWS_12  # default security group of the VPC
+  - CKV2_AWS_11  # VPC flow logs: central, SEC-121
+  - CKV2_AWS_41  # EC2 IAM instance profile
