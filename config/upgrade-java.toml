@@ -1,0 +1,73 @@
+# Live run of the upgrade lane (#735, ADR 0020): Spring Boot 2 -> 3 on
+# Spring PetClinic and spring-petclinic-rest, one branch per case with the
+# platform's pre-pass committed as the base. Built by
+# `scripts/eval/upgrade_repos.py`. Same models and budget as poc.toml
+# (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+# On the machine, as the data pipeline runs: the gate uses the PATH
+# `aegis-local` runs with; see eval/upgrade/README.md.
+sandbox = false
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/upgrade-java"
+language = "java"
+base = "main"
+key = "upgrade-java"
+# The hidden check: the reference migration's tests put back, then all of
+# them.
+hidden_test = ["mvn", "-B", "-o", "-q", "test"]
+conventions = """
+- A Spring Boot application built with Maven (Java 17). The platform has
+  just upgraded it to Spring Boot 3: `pom.xml` holds the versions it chose.
+  Do not edit `pom.xml`; adapt the code to the new versions.
+- Spring Boot 3 is on Jakarta EE 10: `javax.persistence`, `javax.validation`,
+  `javax.servlet`, `javax.annotation`, `javax.transaction` and
+  `javax.xml.bind` are `jakarta.*` there. `javax.sql` and other JDK packages
+  stay `javax`.
+- Give a reproduction test as `Class#method` or `Class`, as surefire's
+  `-Dtest` takes it. When the base does not compile at all, no test can
+  fail there on its own: say so and give none.
+"""
+
+[repo.overrides]
+# osv-scanner is not on this machine.
+audit = false
+
+[repo.overrides.gate]
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "upgrade-java"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"

@@ -1,0 +1,71 @@
+# Live run of the upgrade lane (#735, ADR 0020): `shared-money` 1.4 -> 2.0
+# in three services (case 3 of the #724 report), one branch per service
+# with the platform's pre-pass (v2 vendored, manifest and lockfile bumped)
+# committed as the base. Built by `scripts/eval/upgrade_repos.py`. Same
+# models and budget as poc.toml (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+# On the machine, as the data pipeline runs: the gate uses the PATH
+# `aegis-local` runs with; see eval/upgrade/README.md.
+sandbox = false
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/upgrade-money"
+language = "rust"
+base = "main"
+key = "upgrade-money"
+hidden_test = ["cargo", "test", "--offline"]
+conventions = """
+- A Rust service on the in-house library `shared-money`, vendored under
+  `vendor/shared-money` with its `CHANGELOG.md`. The platform has just
+  upgraded it to 2.0: do not edit `Cargo.toml`, `Cargo.lock` or `vendor/`;
+  adapt the service's code.
+- The service's public API and every result it returns stay the same.
+- Give a reproduction test as a libtest name for `cargo test -- --exact`.
+  When the base does not compile at all, no test can fail there on its
+  own: say so and give none.
+"""
+
+[repo.overrides]
+# No registry dependency: the library is a path dependency.
+fetch = false
+audit = false
+
+[repo.overrides.gate]
+# cargo-llvm-cov is not on this machine.
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "upgrade-money"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"
