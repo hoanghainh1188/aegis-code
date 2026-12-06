@@ -2,6 +2,8 @@
 
 use std::process::Command;
 
+use aegis_gate::SpawnRetry;
+
 use aegis_lang::{Language, RepoProfiles};
 
 use super::{CheckItem, CheckStatus, PreflightReport};
@@ -169,7 +171,7 @@ pub(super) fn check_docker_environment(
         .arg("image")
         .arg("inspect")
         .arg(root_image)
-        .output();
+        .output_retrying();
 
     match inspect_check {
         Ok(out) if out.status.success() => {
@@ -204,7 +206,7 @@ pub(super) fn check_docker_environment(
 pub(super) fn check_docker_daemon(docker_cmd: &str, report: &mut PreflightReport) -> bool {
     let out = Command::new(docker_cmd)
         .args(["version", "--format", "{{.Server.Version}}"])
-        .output();
+        .output_retrying();
     let (status, detail) = match out {
         Ok(out) if out.status.success() => (
             CheckStatus::Pass,

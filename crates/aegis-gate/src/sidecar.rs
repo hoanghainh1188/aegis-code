@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::report::SidecarReport;
 use crate::sandbox::CLIENT_ENV;
+use crate::spawn::SpawnRetry;
 use crate::{GateError, Sandbox};
 
 /// Container and network names start with this; `aegis-docker-proxy`
@@ -213,7 +214,7 @@ fn client(docker: &str) -> Command {
 fn docker(docker: &str, args: &[&str]) -> Result<String, GateError> {
     let out = client(docker)
         .args(args)
-        .output()
+        .output_retrying()
         .map_err(|e| GateError::Spawn {
             program: docker.to_owned(),
             message: e.to_string(),
@@ -446,7 +447,7 @@ impl SidecarSession {
         args.extend(spec.ready[1..].iter().cloned());
         let out = client(&self.docker)
             .args(&args)
-            .output()
+            .output_retrying()
             .map_err(|e| error(&spec.name, format!("cannot start `{}`: {e}", self.docker)))?;
         match out.status.code() {
             Some(0) => Ok(true),
@@ -466,7 +467,7 @@ impl SidecarSession {
         let tail = LOG_TAIL_LINES.to_string();
         let out = client(&self.docker)
             .args(["logs", "--tail", &tail, container])
-            .output();
+            .output_retrying();
         match out {
             Ok(o) => format!(
                 "{}{}",

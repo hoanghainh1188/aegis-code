@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::GateError;
 use crate::report::tail;
 use crate::sandbox::{CLIENT_ENV, Sandbox, container_name};
+use crate::spawn::SpawnRetry;
 
 /// Variables a step gets from this process. Everything else, including
 /// provider credentials, stays out; the caller adds what the repo needs.
@@ -259,7 +260,7 @@ impl Runner {
         let writer_err = writer.try_clone().map_err(|e| GateError::io(log, &e))?;
         command.stdout(writer).stderr(writer_err);
         own_group(&mut command);
-        let spawned = command.spawn();
+        let spawned = command.spawn_retrying();
         // Our ends of the pipe must close, or the reader never sees EOF.
         drop(command);
         let mut child = spawned.map_err(|e| GateError::Spawn {

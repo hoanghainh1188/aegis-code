@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde::Deserialize;
 
 use crate::GateError;
+use crate::spawn::SpawnRetry;
 
 /// Where the tree under check is mounted.
 pub const WORKDIR: &str = "/work";
@@ -297,7 +298,7 @@ impl Sandbox {
         let out = self
             .client()
             .args(["version", "--format", "{{.Server.Version}}"])
-            .output()
+            .output_retrying()
             .map_err(|e| GateError::Spawn {
                 program: self.docker.clone(),
                 message: e.to_string(),
@@ -335,7 +336,7 @@ impl Sandbox {
                     .filter_map(|k| Some((*k, std::env::var_os(k)?))),
             )
             .stdin(Stdio::null())
-            .output();
+            .output_retrying();
         let _ = self.remove(&name);
         let out = out.map_err(|e| GateError::Spawn {
             program: self.docker.clone(),
@@ -358,7 +359,7 @@ impl Sandbox {
     pub(crate) fn oom_killed(&self, name: &str) -> bool {
         self.client()
             .args(["inspect", "--format", "{{.State.OOMKilled}}", name])
-            .output()
+            .output_retrying()
             .is_ok_and(|o| o.status.success() && o.stdout.trim_ascii() == b"true")
     }
 
@@ -371,7 +372,7 @@ impl Sandbox {
         match self
             .client()
             .args(["inspect", "--format", "{{.State.StartedAt}}", name])
-            .output()
+            .output_retrying()
         {
             Ok(o) if o.status.success() => o.stdout.trim_ascii().starts_with(b"0001-01-01"),
             _ => true,
@@ -386,7 +387,7 @@ impl Sandbox {
             .client()
             .args(["rm", "--force", "--volumes", name])
             .stdout(Stdio::null())
-            .output()
+            .output_retrying()
             .map_err(|e| format!("cannot start `{}`: {e}", self.docker))?;
         let stderr = String::from_utf8_lossy(&out.stderr);
         if out.status.success() || stderr.contains("No such container") {

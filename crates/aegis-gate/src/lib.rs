@@ -29,6 +29,7 @@ mod secret_scan;
 pub mod secrets;
 mod sidecar;
 mod sonar;
+mod spawn;
 
 pub use build_cache::{BuildCache, LAST_USED, REFRESHED, mark_refreshed, mark_used};
 pub use command::{CancelToken, Exit, INHERITED_ENV, Ran, Runner, out_of_memory};
@@ -46,3 +47,4 @@ pub use scope::{ScopePolicy, ScopeViolations, analyze_scope, is_test_file};
 pub use secret_scan::{SecretException, SecretFinding, SecretPolicy, SecretScan, scan_patch};
 pub use sidecar::{SIDECAR_PREFIX, SidecarSession, SidecarSpec, Sidecars, check_sidecars};
 pub use sonar::{Flow, FlowLocation, SonarIssue, SonarStep, TextRange, open_issues};
+pub use spawn::{SpawnRetry, retry_busy};
