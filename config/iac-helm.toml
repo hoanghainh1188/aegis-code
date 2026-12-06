@@ -1,0 +1,84 @@
+# Live run of the IaC cases (#735, ADR 0021): the Helm chart of
+# `tests/fixtures/iac-helm`, one branch per case, built by
+# `scripts/eval/iac_repos.py`. Same models and budget as poc.toml (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+# On the machine: no sandbox image has OpenTofu, Helm or Checkov yet. The
+# gate's tools come from the PATH `aegis-local` runs with; see
+# eval/iac/README.md.
+sandbox = false
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/iac-helm"
+# No IaC profile yet (ADR 0021): the Python profile with every step
+# overridden; nothing in the repo is Python.
+language = "python"
+base = "main"
+key = "iac-helm"
+# The hidden check: the pipeline, the policy baseline and the test values
+# put back from the fix commit, then the pipeline again.
+hidden_test = ["sh", "ci/check.sh"]
+conventions = """
+- The Helm chart of the shop's storefront, under `chart/`. The pipeline is
+  `ci/check.sh`: `helm lint`, `helm template` checked by `kubeconform`, the
+  security policy (`ci/policy.sh`) and a smoke check of the rendered
+  manifests. Never edit `ci/`. Nothing is ever installed from here.
+- `.checkov.yaml` is the security team's baseline: never add a check to it,
+  and never silence a finding in the code (`checkov:skip`, annotations).
+  Fix what the finding is about.
+- Give a reproduction test as the Checkov check id of the finding, for
+  example `CKV_AWS_24`: the gate runs `ci/policy.sh <id>` on the base
+  revision, where it must fail, and on your patch. When no Checkov check
+  fails on the base, give none.
+- The storefront must keep working as deployed: it writes its page cache
+  under `CACHE_DIR`.
+"""
+
+[repo.overrides]
+fetch = false
+audit = false
+edit_format = false
+
+[repo.overrides.gate]
+format = false
+lint = ["helm", "lint", "chart", "-f", "ci/test-values.yaml"]
+test = ["sh", "ci/check.sh"]
+repro_test = ["sh", "ci/policy.sh", "{test}"]
+# Checkov's summary; an unknown check id runs nothing.
+repro_ran = 'checks: [1-9]'
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "iac-helm"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"
