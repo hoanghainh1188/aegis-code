@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use crate::command::{CancelToken, Ran, Runner};
 use crate::sandbox::{Hardening, Limits};
+use crate::spawn::SpawnRetry;
 use crate::{GateError, Sandbox};
 
 const PROXY_SCRIPT: &str = include_str!("../../../docker/egress/egress.py");
@@ -58,7 +59,7 @@ fn docker(docker: &str, args: &[&str]) -> Result<String, GateError> {
     let out = Command::new(docker)
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .output_retrying()
         .map_err(|e| GateError::Spawn {
             program: docker.to_owned(),
             message: e.to_string(),
@@ -154,7 +155,7 @@ fn wait_ready(docker: &str, proxy: &str, timeout: Duration) -> Result<(), GateEr
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_retrying()
         .map_err(|e| fail(format!("`{docker} logs -f`: {e}")))?;
     let (Some(stdout), Some(mut stderr)) = (follow.stdout.take(), follow.stderr.take()) else {
         unreachable!("both are piped");

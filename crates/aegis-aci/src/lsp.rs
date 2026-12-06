@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use aegis_gate::SpawnRetry;
 use aegis_lang::{in_dir, join_dir};
 use serde_json::{Value, json};
 
@@ -279,7 +280,7 @@ impl Lsp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
+            .spawn_retrying()
             .map_err(|e| AciError::LanguageServer(format!("cannot start `{program}`: {e}")))?;
         let stdin = Arc::new(Mutex::new(child.stdin.take().expect("piped")));
         let stdout = child.stdout.take().expect("piped");
@@ -514,7 +515,7 @@ impl Drop for Lsp {
                 .args(["kill", name])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status_retrying();
         }
         let _ = self.child.kill();
         let _ = self.child.wait();

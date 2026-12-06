@@ -11,6 +11,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use aegis_gate::SpawnRetry;
+
 use aegis_lang::{CommandTemplate, MAX_SOURCE_BYTES, Placeholder};
 
 use crate::{AciError, FormatContainer};
@@ -156,7 +158,7 @@ pub(crate) fn run(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_retrying()
         .map_err(|e| AciError::Formatter {
             program: program.clone(),
             message: e.to_string(),
@@ -183,7 +185,7 @@ pub(crate) fn run(
                 .args(["kill", name])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status_retrying();
         }
         return Ok(Err(Failure::TimedOut));
     };
