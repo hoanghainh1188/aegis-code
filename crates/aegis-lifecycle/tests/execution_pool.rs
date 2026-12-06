@@ -11,6 +11,8 @@
 //! `AEGIS_REQUIRE_DOCKER=1`; the others need neither.
 
 mod common;
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -167,16 +169,13 @@ fn python_repo() -> Scratch {
 fn logging_docker(root: &Path) -> (PathBuf, PathBuf) {
     let log = root.join("docker-calls.log");
     let program = root.join("docker-logged");
-    std::fs::write(
+    exec_script::write_executable(
         &program,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\nexec docker \"$@\"\n",
             log.display()
         ),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     (program, log)
 }
 
@@ -189,7 +188,6 @@ fn pool_scripts(
     worker: &MtlsFiles,
     fail: bool,
 ) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let log = root.join("pool.log");
     let provision = root.join("pod-up");
     let release = root.join("pod-down");
@@ -206,25 +204,20 @@ echo "{{\"pod\": \"$pod\", \"docker_host\": \"{docker_host}\", \"tls_cert\": \"{
             ca = worker.ca.display(),
         )
     };
-    std::fs::write(
+    exec_script::write_executable(
         &provision,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"provision $AEGIS_JOB_ID ${{AEGIS_POD:--}} $1\" >> '{}'\n{grant}\n",
             log.display()
         ),
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    exec_script::write_executable(
         &release,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"release $AEGIS_JOB_ID $AEGIS_POD\" >> '{}'\n",
             log.display()
         ),
-    )
-    .unwrap();
-    for script in [&provision, &release] {
-        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     (provision, release)
 }
 

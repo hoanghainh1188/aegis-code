@@ -272,17 +272,14 @@ mod tests {
     /// works, `info` is refused.
     #[cfg(unix)]
     fn proxied_docker(dir: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("docker");
-        std::fs::write(
+        crate::exec_script::write_executable(
             &path,
             "#!/bin/sh\n\
              if [ \"$1\" = version ]; then echo 29.0.1; exit 0; fi\n\
              echo \"Error response from daemon: refused by aegis-docker-proxy: $1\" >&2\n\
              exit 1\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         path.display().to_string()
     }
 

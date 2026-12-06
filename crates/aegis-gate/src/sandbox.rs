@@ -635,22 +635,10 @@ mod tests {
     /// A `docker` that runs `script`.
     #[cfg(unix)]
     fn fake_script(name: &str, script: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("aegis-fake-docker-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Another test's fork may still hold the write end until it execs
-        // (ETXTBSY on Linux); wait until the script runs.
-        for _ in 0..100 {
-            match Command::new(&path).output() {
-                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                _ => break,
-            }
-        }
+        crate::exec_script::write_executable(&path, &format!("#!/bin/sh\n{script}\n"));
         path
     }
 

@@ -3,6 +3,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -25,10 +27,9 @@ path = "lcov.info"
 /// Logs every call to `calls`; containers run and start at once, probes
 /// and step commands exit 0.
 fn fake_docker(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir).unwrap();
     let path = dir.join("docker");
-    std::fs::write(
+    exec_script::write_executable(
         &path,
         "#!/bin/sh\n\
          echo \"$*\" >> \"$(dirname \"$0\")/calls\"\n\
@@ -38,9 +39,7 @@ fn fake_docker(dir: &Path) -> PathBuf {
          *State.OOMKilled*) echo false;;\n\
          esac\n\
          exit 0\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     path
 }
 

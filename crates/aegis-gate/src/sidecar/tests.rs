@@ -114,7 +114,6 @@ struct FakeDocker {
 #[cfg(unix)]
 impl FakeDocker {
     fn new(name: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("aegis-sidecar-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -128,18 +127,7 @@ impl FakeDocker {
             esac\n\
             exit 0\n";
         let path = dir.join("docker");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Another test's fork may hold the write end until it execs
-        // (ETXTBSY on Linux).
-        for _ in 0..100 {
-            match Command::new(&path).arg("noop").output() {
-                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                _ => break,
-            }
-        }
+        crate::exec_script::write_executable(&path, script);
         let _ = std::fs::remove_file(dir.join("calls"));
         Self { dir }
     }

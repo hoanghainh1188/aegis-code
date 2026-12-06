@@ -5,7 +5,9 @@
 
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
+
 use std::time::Duration;
 
 use aegis_gate::{CancelToken, Hardening, Runner, Sandbox};
@@ -56,8 +58,7 @@ async fn a_sandbox_container_gets_no_secret_from_either_source() {
 
     let dir = tempdir();
     let docker = dir.join("docker");
-    std::fs::write(&docker, FAKE_DOCKER).unwrap();
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exec_script::write_executable(&docker, FAKE_DOCKER);
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let runner = Runner {

@@ -165,7 +165,7 @@ pub(crate) async fn release(pool: &ExecutionPool, job: PodJob<'_>, pod: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::exec_script;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -182,8 +182,7 @@ mod tests {
 
     fn script(dir: &Path, name: &str, body: &str) -> String {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exec_script::write_executable(&path, &format!("#!/bin/sh\n{body}\n"));
         path.display().to_string()
     }
 

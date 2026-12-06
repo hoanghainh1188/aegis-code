@@ -13,6 +13,9 @@ mod dependency_policy;
 mod deps;
 mod egress;
 mod error;
+#[cfg(test)]
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 mod failures;
 mod findings;
 mod gate;

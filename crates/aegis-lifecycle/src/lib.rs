@@ -32,6 +32,9 @@ mod issue;
 mod job;
 mod language;
 pub use language::resolve_locale;
+#[cfg(test)]
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 mod light;
 pub mod memory;
 pub mod memory_learn;

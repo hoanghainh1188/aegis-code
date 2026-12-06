@@ -4,6 +4,8 @@
 //! was asked to run).
 
 mod common;
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 
 use std::path::Path;
 use std::time::Duration;
@@ -111,22 +113,16 @@ fn fake_docker(dir: &Path) -> String {
     let path = dir.join("docker");
     let log = dir.join("calls.log");
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(
+    exec_script::write_executable(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$@\" >> '{log}'\n\
              case \"$*\" in\n  *' slow') sleep 30 ;;\n  run*) \
              echo 'test tests::adds_up_prices ... ok'; \
              echo 'test result: ok. 1 passed; 0 failed'; exit 0 ;;\nesac\n",
             log = log.display()
         ),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     path.display().to_string()
 }
 
@@ -326,13 +322,12 @@ async fn a_test_of_a_part_runs_in_its_image_with_its_dependency_dirs() {
 /// containers run (#491).
 #[cfg(unix)]
 fn sidecar_docker(dir: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("docker");
     let log = dir.join("calls.log");
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(
+    exec_script::write_executable(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$@\" >> '{log}'\n\
              case \"$1 $3\" in\n\
              *State.Running*) echo true; exit 0 ;;\n\
@@ -344,9 +339,7 @@ fn sidecar_docker(dir: &Path) -> String {
              echo 'test result: ok. 1 passed; 0 failed'; exit 0 ;;\nesac\nexit 0\n",
             log = log.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     path.display().to_string()
 }
 
