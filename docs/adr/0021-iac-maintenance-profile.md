@@ -1,7 +1,7 @@
 # ADR 0021 – Infrastructure as Code (OpenTofu/Terraform & Helm) Maintenance Profile (GO / NO-GO)
 
 - Date: 2026-12-05
-- Status: Proposed
+- Status: Accepted (2026-12-06: the live measurement of #735 meets the benchmark of Decision 1; ADR 0011 amended)
 - Decider: @Nguyen Han Hoang Hai
 - Issue: #725
 - Related: [ADR 0004](0004-multi-language-profiles.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0007](0007-on-premise-deployment.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md)
@@ -63,6 +63,8 @@ Follow-ups for the profile (Decision 4), found by this run:
 - (a) A gate-side state input: the state (or a `tofu show -json` snapshot from a read-only backend) is read by the gate's plan step from outside the worktree, never by the agent.
 - (b) A reproduction step by check id: no `files` to copy onto the base (in 6/6 runs that gave a check id, the first gate refused it, most likely because the changed `.tf`/values file listed in `files` carried the fix onto the base), and `TestOutput::CheckovJson` to compare the failing checks of base and patch.
 - (c) The gate's environment: a short `TMPDIR` for plugin sockets (#743) and a way to set the provider mirror or cache (`TF_CLI_CONFIG_FILE`, `TF_PLUGIN_CACHE_DIR`), which the gate does not pass to a command today.
+
+**Accepted 2026-12-06** by the decider, together with the ADR 0011 amendment of Decision 2 ([ADR 0011](0011-ams-direction.md) §1). Follow-ups (a)–(c) are part of the profile: an IaC repo is offered only once the profile (Decision 4) and (a)–(b) exist. (c)'s short `TMPDIR` landed in #743.
 
 ## Considered Alternatives
 

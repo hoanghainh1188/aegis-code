@@ -1,7 +1,7 @@
 # ADR 0020 – Upgrade Lane and Cross-Repo Maintenance Campaigns (GO / NO-GO)
 
 - Date: 2026-12-05
-- Status: Proposed
+- Status: Accepted (2026-12-06: the live measurement of #735 meets the entry gate of Decision 4; ADR 0011 amended)
 - Decider: @Nguyen Han Hoang Hai
 - Issue: #724 (related: #705, #707, #455, #702, #454)
 - Related: [Proposal §1](../design/00-proposal.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0014](0014-per-language-call-cap.md), [ADR 0015](0015-cve-remediation-lane.md)
@@ -41,6 +41,7 @@ Deterministic experiments across three representative cases ([report](../measure
 
 4. **Entry gate before implementation:**
    - Do not implement `UpgradeCampaign` or `DependencyPolicy::UpgradeMajor` until live-model measurements on at least two real medium-sized upgrades (e.g., Spring Boot 2.7→3.x with OpenRewrite pre-pass + a 3-repo library rollout) confirm cost $\le \$4$/PR and acceptance $\ge 35\%$ under ADR 0005.
+   - **Met** by the live measurement below (#735).
 
 ## Live Measurement (#735)
 
@@ -56,7 +57,7 @@ What it adds to the design:
 - **The bug-fix lane's reproduction step does not fit an upgrade.** After the bump the base does not compile, so no test can fail there on its own and the gate refuses every reproduction test. In 5/6 Java runs the agent offered one first, was refused, and passed without it, at the cost of an extra gate round (3 of those runs escalated to Expert); the test stayed in the patch although it never reproduced anything. The `upgrade` lane needs its own test mode (follow-up (d)).
 - **The repo's tests do not reach every change.** petclinic-rest's tests run with security disabled, so the rewritten `SecurityFilterChain` configuration is not exercised by any test (follow-up (e)).
 
-The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR; doing so remains the decider's call, together with the ADR 0011 amendment of Decision 2.
+The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR. **Accepted 2026-12-06** by the decider, together with the ADR 0011 amendment of Decision 2 ([ADR 0011](0011-ams-direction.md) §1, §6). The follow-ups (a)–(e) below are the implementation issues.
 
 ## Consequences
 
