@@ -55,6 +55,22 @@ impl<'a> Run<'a> {
             Exit::Cancelled => return Ok(StepReport::skipped(name, Skip::Cancelled)),
             e if e.success() => BTreeSet::new(),
             _ => {
+                // With no test run on the base, its failures and the
+                // patch's cannot be compared: a patch that leaves the
+                // project broken would fail "as on the base" (#765).
+                if stopped_before_tests(format, &read_log(&base.log)) {
+                    return fail(
+                        &[&patched, &base],
+                        format!(
+                            "no test runs on the base revision ({}): it stops before its tests, \
+                             e.g. a project that does not compile. With nothing to compare, the \
+                             patch must make the whole test command pass, and it fails ({}):\n{}",
+                            exit_text(base.exit),
+                            exit_text(patched.exit),
+                            tail(&patched.log)
+                        ),
+                    );
+                }
                 let on_base = read(&base);
                 if on_base.is_empty() {
                     return fail(

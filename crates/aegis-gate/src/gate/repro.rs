@@ -130,6 +130,9 @@ impl<'a> Run<'a> {
         if failed_on_base {
             return Ok(report(name, StepStatus::Passed, &ran, String::new()));
         }
+        if let Some(step) = self.base_stops_on_its_own(&argv, &repro, &patched, &base)? {
+            return Ok(step);
+        }
         let reported = |r: &Ran| {
             let format = self.part.profile.gate.test_output?;
             let ids = ran_tests(format, &read_log(&r.log))?;
@@ -171,6 +174,52 @@ impl<'a> Run<'a> {
             )
         };
         Ok(report(name, StepStatus::Failed, &ran, why))
+    }
+
+    /// The step's report when no test runs on the base revision at all,
+    /// with the repro's files copied in and, when there are any, without
+    /// them (#765): a project that does not compile. That failure stands
+    /// for the reproduction, and the test step then requires the whole
+    /// test command to pass with the patch. A base that stops only once
+    /// the files are copied in is refused as before: the test broke the
+    /// build around it.
+    fn base_stops_on_its_own(
+        &self,
+        argv: &[String],
+        repro: &Repro,
+        patched: &Ran,
+        base: &Ran,
+    ) -> Result<Option<StepReport>, GateError> {
+        let name = StepName::ReproTest;
+        let Some(format) = self.part.profile.gate.test_output else {
+            return Ok(None);
+        };
+        let stopped =
+            |r: &Ran| !r.exit.success() && stopped_before_tests(format, &read_log(&r.log));
+        if !stopped(base) {
+            return Ok(None);
+        }
+        let alone = if repro.files.is_empty() {
+            None
+        } else {
+            let ran = self.run_in(argv, true, "repro_test-base-alone")?;
+            if ran.exit == Exit::Cancelled {
+                return Ok(Some(StepReport::skipped(name, Skip::Cancelled)));
+            }
+            Some(ran)
+        };
+        if !stopped(alone.as_ref().unwrap_or(base)) {
+            return Ok(None);
+        }
+        let mut ran = vec![patched, base];
+        ran.extend(alone.as_ref());
+        let detail = format!(
+            "no test runs on the base revision ({}): it stops before its tests, e.g. a project \
+             that does not compile. That failure stands for the reproduction; the test step \
+             requires the whole test command to pass with the patch.",
+            exit_text(base.exit)
+        );
+        Ok(Some(report(name, StepStatus::Passed, &ran, detail)))
     }
 
     /// Why `repro` cannot be a feature's acceptance tests, if it cannot:

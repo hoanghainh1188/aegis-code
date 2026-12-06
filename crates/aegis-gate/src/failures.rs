@@ -161,6 +161,27 @@ pub(crate) fn ran_nothing(format: TestOutput, output: &str) -> bool {
     }
 }
 
+/// Whether a run stopped before it ran any test, so its failures say
+/// nothing about the tests (#765): a dbt project that does not compile, a
+/// pytest suite interrupted at collection. The gate cannot compare such a
+/// base with the patch. The other formats do not tell it apart from a run
+/// that failed.
+pub(crate) fn stopped_before_tests(format: TestOutput, output: &str) -> bool {
+    match format {
+        TestOutput::Dbt => dbt::stopped_before_tests(output),
+        TestOutput::Pytest => output
+            .lines()
+            .any(|l| l.contains("Interrupted: ") && l.contains("during collection")),
+        TestOutput::Libtest
+        | TestOutput::GoTest
+        | TestOutput::Surefire
+        | TestOutput::JestVitest
+        | TestOutput::Dotnet
+        | TestOutput::Phpunit
+        | TestOutput::Gradle => false,
+    }
+}
+
 /// Whether a run of `ids` alone shows it did not run them all: it ran
 /// nothing, or libtest, which names every test it runs, left one out.
 pub(crate) fn missed(format: TestOutput, output: &str, ids: &BTreeSet<String>) -> bool {
@@ -508,5 +529,43 @@ error: test failed, to rerun pass `--test extra`
         );
         assert!(pytest("==== 3 passed in 0.10s ====\n").is_empty());
         assert!(pytest("3 passed, 1 skipped in 2.01s\n").is_empty());
+    }
+    /// A whole suite stopped by a module that does not import: pytest
+    /// runs no test at all (#765).
+    const COLLECTION_STOPPED: &str = "\
+==================================== ERRORS ====================================
+_______________________ ERROR collecting tests/test_x.py _______________________
+E   ModuleNotFoundError: No module named 'cart'
+=========================== short test summary info ============================
+ERROR tests/test_x.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+=============================== 1 error in 0.05s ===============================
+";
+
+    #[test]
+    fn a_run_stopped_at_collection_ran_no_test() {
+        assert!(stopped_before_tests(TestOutput::Pytest, COLLECTION_STOPPED));
+        let with_errors = "\
+FAILED tests/test_cart.py::test_add - assert 1 == 2
+ERROR tests/test_db.py::test_conn - ConnectionError
+==== 1 failed, 1 error, 3 passed in 0.20s ====
+";
+        assert!(!stopped_before_tests(TestOutput::Pytest, with_errors));
+        assert!(!stopped_before_tests(
+            TestOutput::Pytest,
+            "==== 3 passed in 0.10s ====\n"
+        ));
+    }
+
+    #[test]
+    fn only_dbt_and_pytest_tell_a_run_that_ran_no_test() {
+        let no_result = "error[E0425]: cannot find value `x`\n";
+        for format in [
+            TestOutput::Libtest,
+            TestOutput::GoTest,
+            TestOutput::Surefire,
+        ] {
+            assert!(!stopped_before_tests(format, no_result));
+        }
     }
 }
