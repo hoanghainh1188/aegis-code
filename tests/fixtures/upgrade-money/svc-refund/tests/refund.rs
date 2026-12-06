@@ -22,3 +22,11 @@ fn a_large_refund_needs_review() {
     assert_eq!(refund_amount(u64::MAX, 8), Err(RefundError::TooLarge));
     assert_eq!(refund_amount(925_926, 8), Ok(1_000_000));
 }
+
+#[test]
+fn a_bad_rate_is_reported_before_the_amount() {
+    assert_eq!(
+        refund_amount(2 * MAX_REFUND_CENTS, 150),
+        Err(RefundError::InvalidRate(150))
+    );
+}

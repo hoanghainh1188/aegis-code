@@ -49,11 +49,12 @@ The live-model run that Decision 4 asks for ([report](../measurements/2026-12-05
 - **Spring Boot 2.7 → 3.0** on Spring PetClinic and spring-petclinic-rest (3 cases): **6/6 accepted** (gate and hidden tests), $0.57 per run on average, $0.93 at most, at most 29 model calls against Java's cap of 40.
 - **`shared-money` 1.4 → 2.0 across 3 consumers** (case 3 of the #724 report): **6/6 accepted**, $0.05 per run, Core only, at most 8 calls. Every run converted the rate from percent to basis points, the change only the tests catch.
 - **0 regressions**: no run broke an existing test, and none touched `pom.xml`, `Cargo.toml`, `Cargo.lock` or `vendor/`.
+- Prompt cache read ratio 88 % (Java) and 82 % (Rust), above ADR 0005's 70 %. Escalation to Expert: 4/6 Java runs (3 of them after the gate refused a reproduction test), 0/6 Rust runs. Both are the baseline to measure again once follow-up (d) exists.
 
 What it adds to the design:
 - **The pre-pass pays, and is required beyond small repos.** With the Jakarta package rename in the pre-pass (`rest-01`), the agent needed 21–24 calls and about 43 % less money than without it (`rest-02`, 28–29 calls, 72 % of the cap, a 35-file diff that may exceed the 15-minute review threshold).
 - **The bug-fix lane's reproduction step does not fit an upgrade.** After the bump the base does not compile, so no test can fail there on its own and the gate refuses every reproduction test. In 5/6 Java runs the agent offered one first, was refused, and passed without it, at the cost of an extra gate round (3 of those runs escalated to Expert); the test stayed in the patch although it never reproduced anything. The `upgrade` lane needs its own test mode (follow-up (d)).
-- **The repo's tests do not reach every change.** petclinic-rest's tests run with security disabled, so the rewritten `SecurityFilterChain` configuration is not exercised by any test.
+- **The repo's tests do not reach every change.** petclinic-rest's tests run with security disabled, so the rewritten `SecurityFilterChain` configuration is not exercised by any test (follow-up (e)).
 
 The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR; doing so remains the decider's call, together with the ADR 0011 amendment of Decision 2.
 
@@ -61,7 +62,9 @@ The sample is small, both Spring repos and their migration commits are public (l
 
 - Preserves all [ADR 0009](0009-prompt-injection-threat-model.md) security boundaries: agents never gain write access to `build.gradle*`, `rust-toolchain.toml`, or arbitrary manifests; only platform-executed, human-approved pre-pass recipes touch them (consistent with `approve_major` in #707).
 - Keeps LLM token cost and diff size bounded by delegating bulk mechanical renames to deterministic tools (OpenRewrite/codemods) and reserving model turns for semantic compilation/test fixes.
-- Requires follow-up implementation issues (after live KPI validation) for: (a) platform-owned pre-pass recipes & `DependencyPolicy::UpgradeMajor`, (b) Maven `<parent>` / Cargo major bump support, (c) `UpgradeCampaign` multi-repo fan-out in `aegis-server`, and (d) an upgrade test mode in the gate: the base's build or test failure the pre-pass caused stands for the reproduction, and tests the agent adds are regression tests that must pass on the patch (#735).
+- Requires follow-up implementation issues (after live KPI validation) for: (a) platform-owned pre-pass recipes & `DependencyPolicy::UpgradeMajor`, (b) Maven `<parent>` / Cargo major bump support, (c) `UpgradeCampaign` multi-repo fan-out in `aegis-server`, (d) an upgrade test mode in the gate (#735), and (e) flagging what no test reaches (#735).
+- **(d) Upgrade test mode.** The base's build or test failure that the pre-pass caused stands for the reproduction; no reproduction test has to fail on the base. In exchange the patch must compile and the **whole** test suite must exit `0`: comparing the sets of failing tests is not enough when the base ran none (the same false-green ADR 0022 prerequisite 5 guards against). Tests the agent adds are regression tests that must pass on the patch. Existing test files may be changed only to follow the upgrade (imports, renamed APIs, as `ValidatorTests` in the PetClinic case): the gate must still refuse a patch that removes a test or an assertion, or weakens one; the alternative is for the pre-pass recipe to cover `src/test` as well.
+- **(e) Untested changes.** An upgrade rewrites code the repo's tests may not run (security and other configuration switched off in tests). The PR must list the changed files no test reaches, from the gate's coverage step, which the pilot (#158) must run with `coverage` on and `sandbox = true`.
 
 ## Considered Alternatives
 

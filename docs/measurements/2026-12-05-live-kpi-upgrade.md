@@ -12,10 +12,12 @@ Lane upgrade chưa có, nên **pre-pass tất định được giả lập**: co
 
 ## Kết luận
 
-| Nhóm | Lượt | Được chấp nhận | Chi phí / lượt (TB / max) | Lượt gọi max / trần | Ngưỡng ADR 0005 |
-| --- | --- | --- | --- | --- | --- |
-| Spring Boot 2.7 → 3.0 (`pc-01`, `rest-01`, `rest-02`) | 6 | **6/6 (100%)** | $0.57 / $0.93 | 29 / 40 | **đạt** |
-| `shared-money` 1.4 → 2.0 qua 3 consumer (`money-01`…`03`) | 6 | **6/6 (100%)** | $0.05 / $0.05 | 8 / 80 | **đạt** |
+| Nhóm | Lượt | Được chấp nhận | Chi phí / lượt (TB / max) | Lượt gọi max / trần | Cache read | Lên Expert | Ngưỡng ADR 0005 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Spring Boot 2.7 → 3.0 (`pc-01`, `rest-01`, `rest-02`) | 6 | **6/6 (100%)** | $0.57 / $0.93 | 29 / 40 | 88 % | 4/6 (67 %) | **đạt** |
+| `shared-money` 1.4 → 2.0 qua 3 consumer (`money-01`…`03`) | 6 | **6/6 (100%)** | $0.05 / $0.05 | 8 / 80 | 82 % | 0/6 | **đạt** |
+
+"Cache read" là phần token đầu vào đọc từ prompt cache (`cache_read` / mọi token đầu vào, mọi tier), so với ngưỡng ≥ 70 % của ADR 0005. Hai cột này là mốc để đo lại sau khi gate có chế độ test cho upgrade (mục 4): 3 trong 4 lượt Java lên Expert là sau khi gate bác test tái hiện.
 
 1. **Cả hai ca mà điều kiện 4 của ADR 0020 đòi đều đạt ngưỡng**: 12/12 lượt được chấp nhận, lượt đắt nhất $0.93, không lượt nào làm hỏng test có sẵn (kiểm tra ẩn qua cả 12). Không lượt nào sửa `pom.xml`, `Cargo.toml`, `Cargo.lock` hay `vendor/`.
 2. **Pre-pass có ích, nhưng ở cỡ repo này không phải điều kiện bắt buộc.** `rest-02` (chỉ bump pom, agent tự làm cả migration 35 file) vẫn qua, với 28–29 lượt gọi, tức 72 % trần 40. Cùng repo, khi pre-pass đã đổi package (`rest-01`), agent cần 21–24 lượt và chi phí giảm khoảng 43 % ($0.49 so với $0.86 trung bình). Repo lớn hơn petclinic-rest (~36 file Java phải sửa) sẽ chạm trần nếu không có pre-pass; ADR 0020 giữ đúng hướng "OpenRewrite trước, agent sau".
@@ -24,14 +26,14 @@ Lane upgrade chưa có, nên **pre-pass tất định được giả lập**: co
 
 ## 1. Kết quả từng lượt
 
-"Gate" là chuỗi các lần chạy gate, ghi bước trượt. "Bản vá" đếm file và dòng `+`/`-` của diff cuối cùng. Bản sửa tham chiếu: `pc-01` 14 file (+67/−61), `rest-01` 14 file (+35/−32), `rest-02` 35 file (+105/−102), mỗi ca money 1 file.
+"Gate" là chuỗi các lần chạy gate, ghi bước trượt. "Bản vá" đếm file và dòng `+`/`-` của diff cuối cùng; "6 + 1 test" là 6 file nguồn và một file test agent tự thêm. Bản sửa tham chiếu: `pc-01` 14 file (+67/−61), `rest-01` 14 file (+35/−32), `rest-02` 35 file (+105/−102), mỗi ca money 1 file.
 
 | Lượt | Chi phí | Lượt gọi | Tier | Gate | Bản vá | Kiểm tra ẩn | Thời gian |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | pc-01 r1 | $0.54 | 17 | L, C, E | `repro_test` → qua | 15 file, +87/−50 | pass | 138 s |
 | pc-01 r2 | $0.19 | 14 | L, C | `repro_test` → qua | 15 file, +95/−50 | pass | 109 s |
-| rest-01 r1 | $0.67 | 24 | L, C, E | `repro_test` → qua | 7 file, +56/−29 | pass | 299 s |
-| rest-01 r2 | $0.31 | 21 | L, C | `repro_test` → `test` → qua | 7 file, +48/−29 | pass | 283 s |
+| rest-01 r1 | $0.67 | 24 | L, C, E | `repro_test` → qua | 6 + 1 test, +56/−29 | pass | 299 s |
+| rest-01 r2 | $0.31 | 21 | L, C | `repro_test` → `test` → qua | 6 + 1 test, +48/−29 | pass | 283 s |
 | rest-02 r1 | $0.93 | 29 | L, C, E | `repro_test` → qua | 35 file, +129/−100 | pass | 367 s |
 | rest-02 r2 | $0.79 | 28 | L, C, E | qua lần đầu | 34 file, +94/−98 | pass | 247 s |
 | money-01 r1 / r2 | $0.05 / $0.05 | 5 / 5 | L, C | qua lần đầu | 1 file, +15/−3 | pass / pass | 27 s / 29 s |
@@ -42,7 +44,7 @@ Một lượt `--replay` (bản sửa tham chiếu, không gọi model) cho mỗ
 
 Agent làm gì:
 - `pc-01`: đổi `javax.persistence`/`validation`/`xml.bind` sang `jakarta.*` ở 13 file nguồn và `ValidatorTests`, giống bản tham chiếu.
-- `rest-01`: pre-pass đã đổi package, phần còn lại là phần ngữ nghĩa, ở 6 file nguồn. Agent thay `WebSecurityConfigurerAdapter` bằng bean `SecurityFilterChain` (`authorizeHttpRequests`, `EnableMethodSecurity`) ở hai lớp cấu hình bảo mật, và sửa các câu JPQL mà Hibernate 6 không nhận (tên cột `pet_id`, `type_id` thay cho `pet.id`, `type.id`) ở bốn repository. r1 sửa JPQL ngay từ đầu; r2 chỉ thấy lỗi này khi test chạy được, và sửa ở vòng gate thứ ba. Bản tham chiếu có 14 file vì nó còn sắp lại import và sửa vài file mà phép đổi package của pre-pass đã làm.
+- `rest-01`: pre-pass đã đổi package, phần còn lại là phần ngữ nghĩa, ở 6 file nguồn (cộng một file test agent tự thêm). Agent thay `WebSecurityConfigurerAdapter` bằng bean `SecurityFilterChain` (`authorizeHttpRequests`, `EnableMethodSecurity`) ở hai lớp cấu hình bảo mật, và sửa các câu JPQL mà Hibernate 6 không nhận (tên cột `pet_id`, `type_id` thay cho `pet.id`, `type.id`) ở bốn repository. r1 sửa JPQL ngay từ đầu; r2 chỉ thấy lỗi này khi test chạy được, và sửa ở vòng gate thứ ba. Bản tham chiếu có 14 file vì nó còn sắp lại import và sửa vài file mà phép đổi package của pre-pass đã làm.
 - `rest-02`: cả hai việc trên cùng lúc, trên 34–35 file.
 - `money-*`: `Money::from_cents`, `rate × 100` sang basis point, `.cents()`, và xử lý `Result`. `money-03` r1 gộp mọi `TaxError` thành `RefundError::TooLarge`, dựa vào kiểm tra `tax_percent > 100` đã có sẵn phía trước; kết quả trả về không đổi.
 
@@ -64,7 +66,7 @@ Vòng gate thừa này giải thích phần lớn chênh lệch chi phí giữa 
 
 ## 4. Hệ quả cho thiết kế lane upgrade
 
-- **Chế độ test riêng cho upgrade.** Lane cần một `TestMode` mà điều kiện "đỏ trên base" là chính lỗi build/test do pre-pass gây ra (gate đã chạy base), không đòi test tái hiện hỏng trên base. Test mới agent viết được coi là test hồi quy, phải qua trên bản vá. Như vậy bỏ được vòng gate thừa của mục 2 và lời dặn trong `conventions`.
+- **Chế độ test riêng cho upgrade.** Lane cần một `TestMode` mà điều kiện "đỏ trên base" là chính lỗi build/test do pre-pass gây ra (gate đã chạy base), không đòi test tái hiện hỏng trên base. Đổi lại, bản vá phải biên dịch được và **toàn bộ** test phải exit `0`: base không chạy được test nào thì so tập test hỏng là không đủ. Test mới agent viết được coi là test hồi quy, phải qua trên bản vá. File test có sẵn chỉ được sửa theo bản nâng cấp (import, API đổi tên, như `ValidatorTests` ở `pc-01`); gate vẫn phải bác bản vá xoá hay nới assertion. Như vậy bỏ được vòng gate thừa của mục 2 và lời dặn trong `conventions`. Xem follow-up (d) và (e) của ADR 0020.
 - **Pre-pass nên làm cả phép đổi package.** `rest-01` so với `rest-02`: ít lượt gọi hơn, rẻ hơn, diff nhỏ hơn nhiều.
 - **Test của repo không phủ mọi phần agent sửa.** Test của petclinic-rest chạy với `petclinic.security.enable=false`, nên `BasicAuthenticationConfig` mới không được test nào chạy tới; nó đúng khi đọc lại, nhưng gate không chứng minh được. Chỉ `rest-01` r1 tự viết test cho lớp này. Lane upgrade nên yêu cầu (hoặc pre-pass nên chạy) một lần khởi động app với cấu hình bật bảo mật, hoặc ít nhất ghi rõ trong PR phần nào không có test chạy tới.
 
@@ -73,6 +75,7 @@ Vòng gate thừa này giải thích phần lớn chênh lệch chi phí giữa 
 - **Mẫu nhỏ:** 6 ca, mỗi ca 2 lượt. 100 % là trên mẫu này; chưa nói được tỉ lệ trên upgrade thật của khách hàng.
 - **Có thể nằm trong dữ liệu huấn luyện:** Spring PetClinic và spring-petclinic-rest là repo công khai, và chính các commit migration được dùng làm bản tham chiếu (`1315cf6`, `b3c928e`) cũng công khai. Javax → Jakarta và `SecurityFilterChain` là thay đổi được tài liệu hoá rộng rãi.
 - **`shared-money` là fixture tự dựng** cho đo này (ca 3 của báo cáo #724), nhỏ (mỗi service một file nguồn), và changelog của v2 nói rõ thay đổi. Một thư viện nội bộ thật thường có changelog kém hơn và consumer lớn hơn.
+- **Bản sửa tham chiếu của `money-03` đã được sửa sau lần đo** (review PR #741): bản cũ kiểm tra số tiền trước lãi suất, nên với input sai cả hai (`refund_amount(2_000_000, 150)`) nó trả `TooLarge` thay vì `InvalidRate(150)` như v1. Bản mới giữ thứ tự của v1, và có thêm test `a_bad_rate_is_reported_before_the_amount`. Cả hai bản vá của agent vốn giữ thứ tự này và qua test mới, nên kết quả đo không đổi; hash của `money-03` trong bộ thử đổi theo.
 - **Pre-pass là giả lập:** do script commit, không phải do platform chạy trong sandbox. pom của PetClinic tham chiếu dùng `3.0.0-SNAPSHOT` (đã bị gỡ khỏi repo snapshot) nên được ghim sang `3.0.13`, kèm hai toạ độ đổi ở dòng 3.0 (driver MySQL, JAXB).
 - **Gate chạy trên máy**, không trong sandbox; Java không có language server.
 

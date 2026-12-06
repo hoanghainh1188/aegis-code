@@ -18,7 +18,9 @@ bump already committed, its fix commit the reference migration.
 - `eval/upgrade/issues/<id>.toml`, the eval set.
 
 Commits have a fixed author and date, so the same inputs give the same
-hashes. `--verify` checks every case: base red, fix green (`mvn test`,
+hashes. `Cargo.lock` is written by the local `cargo generate-lockfile`, so
+the money hashes hold for one lockfile format: a Cargo that writes another
+gives other hashes, and the set must be regenerated with it. `--verify` checks every case: base red, fix green (`mvn test`,
 `cargo test`).
 
     python3 scripts/eval/upgrade_repos.py [--verify]
@@ -223,7 +225,12 @@ def extract(upstream: Path, commit: str, into: Path) -> None:
         capture_output=True,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(into, filter="data")
+        # `filter` needs Python 3.12 (3.11.4); `git archive` of a clone we
+        # made holds no link or device to guard against on older ones.
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(into, filter="data")
+        else:
+            tar.extractall(into)
 
 
 def commit_all(repo: Path, message: str) -> str:
@@ -343,9 +350,14 @@ def changed(repo: Path, base: str, fix: str) -> list[str]:
     return git(repo, "diff", "--name-only", base, fix).splitlines()
 
 
+# What the hidden check puts back from the fix commit: the test sources and
+# their resources, not other files under `src/test` (a JMeter plan).
+TEST_DIRS = ("src/test/java/", "src/test/resources/", "tests/")
+
+
 def test_files(repo: Path, fix: str) -> list[str]:
     files = git(repo, "ls-tree", "-r", "--name-only", fix).splitlines()
-    return [f for f in files if f.startswith(("src/test/", "tests/"))]
+    return [f for f in files if f.startswith(TEST_DIRS)]
 
 
 def toml_list(items: list[str]) -> str:
