@@ -103,7 +103,7 @@ Some of this cannot be fixed by tuning the engine:
    - text written back to a ticket goes through the same `inert()` handling as PR text;
    - sidecars get no egress;
    - the CVE mode is a separate job mode with an allow-list. It is not an exception inside the bug-fix mode;
-   - the `upgrade` mode (amendment 2026-12-06, ADR 0020) is a separate, human-approved campaign mode alongside `cve-remediation`. Only its platform-run pre-pass touches manifests; it never weakens `DependencyPolicy::ForbidNew` or `protected` rules in bug-fix or review-round jobs;
+   - the `upgrade` mode (amendment 2026-12-06, ADR 0020) is a separate, human-approved campaign mode alongside `cve-remediation`. Only its platform-run pre-pass touches manifests; it never weakens `DependencyPolicy::Locked` or `protected` rules in bug-fix or review-round jobs;
    - tenants never share secrets, worktrees or budgets.
 
 ## Consequences

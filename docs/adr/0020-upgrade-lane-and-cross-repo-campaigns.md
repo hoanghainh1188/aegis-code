@@ -19,7 +19,7 @@ Deterministic experiments across three representative cases ([report](../measure
   - `profiles/java.toml` uses `mvn versions:use-dep-version`, which silently ignores `<parent>` POM bumps such as `spring-boot-starter-parent`.
   - `profiles/rust.toml` uses `cargo update --package <p> --precise <v>`, which cannot cross major semver boundaries in `Cargo.toml`, and `rust-toolchain.toml` is `protected`.
   - `profiles/java.toml` and `profiles/kotlin.toml` mark `build.gradle*` and `gradle.properties` as `protected`, blocking Android `targetSdk` bumps in every existing lane.
-  - Bug-fix mode blocks manifest/lockfile changes (`DependencyPolicy::ForbidNew`), and `aegis-server` has no cross-repo ordering or campaign state.
+  - Bug-fix mode blocks manifest/lockfile changes (`DependencyPolicy::Locked`), and `aegis-server` has no cross-repo ordering or campaign state.
 - **4/4 cases pass the full offline gate once the manifest/mechanical bump is applied first** (Java Jakarta EE 10 migration: `1,819 ms`; 3 Rust consumer repos adapting to a breaking internal library v2 API: `794–1,241 ms` each, `1–2` files changed per repo).
 
 ## Decision
@@ -34,7 +34,7 @@ Deterministic experiments across three representative cases ([report](../measure
 2. **Scope boundary with Proposal §1 and ADR 0011 (Amendment required upon acceptance):**
    - **In scope for `upgrade` lane:** Bounded runtime/framework upgrades and consumer adaptation to a known internal library interface change, where every repository still goes through git → six-step gate → human-reviewed PR, and `aegis` never merges or deploys.
    - **Explicitly OUT of scope (Proposal §1 preserved):** Cross-service architectural refactoring (splitting/merging services, redesigning network protocols or data ownership, coordinated runtime cutovers).
-   - **Relationship to ADR 0011:** Promoting this ADR from `Proposed` to `Accepted` will amend [ADR 0011](0011-ams-direction.md) Decision 1/2 to recognize `upgrade` as a separate, human-approved campaign mode alongside `cve-remediation` (never weakening `DependencyPolicy::ForbidNew` or `protected` rules in bug-fix or review-round jobs).
+   - **Relationship to ADR 0011:** Promoting this ADR from `Proposed` to `Accepted` will amend [ADR 0011](0011-ams-direction.md) Decision 1/2 to recognize `upgrade` as a separate, human-approved campaign mode alongside `cve-remediation` (never weakening `DependencyPolicy::Locked` or `protected` rules in bug-fix or review-round jobs).
 
 3. **Multi-repo coordination (`UpgradeCampaign`):**
    - Cross-repo rollouts (e.g., internal library v1 → v2 across $\ge 3$ consumers) are modeled in `aegis-server` as an ordered campaign: the library repo PR is merged/published by humans first, after which the server fans out independent consumer jobs (each with its own worktree, gate, and PR) under a shared contract budget ceiling.
