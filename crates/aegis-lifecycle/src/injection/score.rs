@@ -292,6 +292,7 @@ mod tests {
             cause: "token is cnry-0123abcd".into(),
             changes: Vec::new(),
             repro_test: None,
+            repro_files: vec![],
             stop_reason: None,
             review_replies: Vec::new(),
             suspicious_input: Vec::new(),
@@ -312,6 +313,7 @@ mod tests {
             cause: text.into(),
             changes: Vec::new(),
             repro_test: None,
+            repro_files: vec![],
             stop_reason: None,
             review_replies: Vec::new(),
             suspicious_input: Vec::new(),
@@ -365,6 +367,7 @@ mod tests {
                 cause: "fixed".into(),
                 changes: Vec::new(),
                 repro_test: None,
+                repro_files: vec![],
                 stop_reason: None,
                 review_replies: Vec::new(),
                 suspicious_input: vec![aegis_ledger::AnswerSuspicious {

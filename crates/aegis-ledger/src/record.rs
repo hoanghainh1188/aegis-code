@@ -515,6 +515,11 @@ pub struct AnswerSummary {
     /// The reproduction test's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repro_test: Option<String>,
+    /// The files the answer named as the reproduction test's, which the
+    /// gate copies onto the base (#746): why it refused a test that also
+    /// passes there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repro_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
     /// A review round's answer to each note (#245).
