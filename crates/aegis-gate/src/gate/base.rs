@@ -63,19 +63,18 @@ impl<'a> Run<'a> {
     }
 
     /// Runs in the part's directory of the patched repo, or of the base
-    /// copy when `on_base`; each side has its own `TMPDIR`.
+    /// copy when `on_base`; each side has its own short `TMPDIR` (#743).
     pub(super) fn run_in(
         &self,
         argv: &[String],
         on_base: bool,
         log: &str,
     ) -> Result<Ran, GateError> {
-        let (dir, tmp) = match (on_base, &self.base_tree) {
-            (true, Some(tree)) => (tree.path().join(&self.part.dir), self.work.join("tmp-base")),
-            _ => (self.part.repo.clone(), self.work.join("tmp")),
+        let (dir, side) = match (on_base, &self.base_tree) {
+            (true, Some(tree)) => (tree.path().join(&self.part.dir), Side::Base),
+            _ => (self.part.repo.clone(), Side::Patched),
         };
-        std::fs::create_dir_all(&tmp).map_err(|e| GateError::io(&tmp, &e))?;
-        let tmp = tmp.display().to_string();
+        let tmp = self.tmp.dir(side).display().to_string();
         let extra = [("TMPDIR", tmp.as_str())];
         match self.sidecar_runner()? {
             Some(runner) => runner.run(argv, &dir, &self.log(log), &extra),

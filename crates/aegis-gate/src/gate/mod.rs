@@ -6,7 +6,7 @@
 //!
 //! On the machine, the patch's code runs as the gate's user with the same
 //! `HOME`, so a hostile patch can still reach the host and the base run.
-//! Each run gets its own `TMPDIR`; full isolation of the patched and base
+//! Each run gets its own short `TMPDIR` per side (#743); full isolation of the patched and base
 //! runs comes with the sandbox (#5).
 
 use std::cell::{Cell, RefCell};
@@ -45,9 +45,11 @@ mod dependencies;
 mod helpers;
 mod repro;
 mod test_step;
+mod tmp;
 
 use helpers::*;
 pub(crate) use helpers::{glob, is_in};
+use tmp::{GateTmp, Side};
 
 /// Where the fetch container writes the resolved dependency tree (#80).
 const TREE_DIR: &str = "/aegis-tree";
@@ -250,6 +252,8 @@ struct Run<'a> {
     base: String,
     base_tree: Option<BaseTree>,
     work: PathBuf,
+    /// The commands' `TMPDIR` on the machine, removed with the run.
+    tmp: GateTmp,
     /// Every change of the patch, from the repo root.
     all_changes: Vec<Change>,
     /// The parts' directories, the rest of the repo (`""`) first.
@@ -441,6 +445,7 @@ pub fn run_gate(req: &GateRequest<'_>) -> Result<GateReport, GateError> {
         base,
         base_tree: None,
         work,
+        tmp: GateTmp::create()?,
         all_changes: changes.clone(),
         dirs: dirs.clone(),
         profiles: all.iter().map(|p| &p.profile.profile).collect(),
