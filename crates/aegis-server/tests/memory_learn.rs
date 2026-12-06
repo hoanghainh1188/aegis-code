@@ -53,6 +53,7 @@ fn answer(cause: &str, location: &str, note: &str, replies: &[&str]) -> LedgerEv
             note: note.into(),
         }],
         repro_test: None,
+        repro_files: vec![],
         stop_reason: None,
         review_replies: replies
             .iter()

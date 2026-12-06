@@ -467,6 +467,7 @@ async fn repo_memories_api_and_merged_pr_extraction_work_end_to_end() {
                 note: "Round once per tax rate bucket.".into(),
             }],
             repro_test: Some("jpy_bucket_rounding".into()),
+            repro_files: vec![],
             stop_reason: None,
             review_replies: vec![],
             suspicious_input: vec![],
@@ -506,6 +507,7 @@ async fn repo_memories_api_and_merged_pr_extraction_work_end_to_end() {
                 note: "Assert zero fractional yen in bucket totals.".into(),
             }],
             repro_test: None,
+            repro_files: vec![],
             stop_reason: None,
             review_replies: vec![aegis_ledger::AnswerReply {
                 note: 1,

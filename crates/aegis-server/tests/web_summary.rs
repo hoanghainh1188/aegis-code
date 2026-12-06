@@ -81,6 +81,7 @@ fn fixed() -> AnswerSummary {
             note: "compare with >=".into(),
         }],
         repro_test: Some("fourth_item_is_refused".into()),
+        repro_files: vec![],
         stop_reason: None,
         review_replies: vec![],
         suspicious_input: vec![AnswerSuspicious {
@@ -186,6 +187,7 @@ async fn a_stopped_answer_says_why_and_odd_urls_are_not_links() {
         cause: String::new(),
         changes: vec![],
         repro_test: None,
+        repro_files: vec![],
         stop_reason: Some("needs a design decision".into()),
         review_replies: vec![],
         suspicious_input: vec![],

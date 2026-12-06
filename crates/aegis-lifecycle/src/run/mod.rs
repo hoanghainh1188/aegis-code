@@ -450,6 +450,12 @@ fn summary_of(answer: &FinalAnswer) -> (AnswerSummary, u32) {
             })
             .collect(),
         repro_test: answer.repro.as_ref().map(|r| clean(&r.test)),
+        repro_files: answer
+            .repro
+            .iter()
+            .flat_map(|r| &r.files)
+            .map(|f| clean(f))
+            .collect(),
         stop_reason: answer.stop_reason.as_deref().map(&mut clean),
         review_replies: answer
             .review_replies
@@ -500,6 +506,23 @@ pub fn job_dir(cfg: &RunConfig, issue_id: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #746: the ledger's summary keeps the files the answer gave for its
+    /// reproduction test, which the gate copies onto the base.
+    #[test]
+    fn the_answer_s_reproduction_files_reach_the_ledger() {
+        let answer = crate::parse_answer(
+            r#"{"status": "fixed", "cause": "c", "changes": [{"location": "database.tf:9", "note": "on"}],
+ "repro_test": {"name": "CKV_AWS_293", "files": ["database.tf"]}}"#,
+        )
+        .unwrap();
+        let (summary, _) = summary_of(&answer);
+        assert_eq!(summary.repro_test.as_deref(), Some("CKV_AWS_293"));
+        assert_eq!(summary.repro_files, ["database.tf"]);
+        let none =
+            crate::parse_answer(r#"{"status": "stopped", "stop_reason": "unclear"}"#).unwrap();
+        assert!(summary_of(&none).0.repro_files.is_empty());
+    }
 
     /// The PoC config with a Rust root and a Python `py/`, its state in a
     /// directory of its own.

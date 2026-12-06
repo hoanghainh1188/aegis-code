@@ -242,6 +242,12 @@ impl<'a, S: LedgerStore> IssueLedger<'a, S> {
                 })
                 .collect(),
             repro_test: answer.repro_test.as_deref().map(note),
+            repro_files: answer
+                .repro_files
+                .iter()
+                .take(MAX_CHANGES)
+                .map(|f| note(f))
+                .collect(),
             stop_reason: answer.stop_reason.as_deref().map(text),
             review_replies: answer
                 .review_replies
@@ -526,6 +532,7 @@ mod tests {
             cause: "first try".into(),
             changes: vec![],
             repro_test: None,
+            repro_files: vec![],
             stop_reason: Some("gave up".into()),
             review_replies: vec![],
             suspicious_input: vec![],
@@ -536,6 +543,7 @@ mod tests {
             cause: "c".repeat(MAX_TEXT_CHARS + 5),
             changes: (0..MAX_CHANGES + 3).map(change).collect(),
             repro_test: Some("fourth_item_is_refused".into()),
+            repro_files: vec!["tests/fourth.rs".into()],
             stop_reason: None,
             review_replies: vec![AnswerReply {
                 note: 1,
@@ -563,6 +571,58 @@ mod tests {
         // What is stored is what the record shows: the same capped event.
         let replayed = IssueRecord::from_events(issue(), &store.events(&issue()).await.unwrap());
         assert_eq!(&replayed, record);
+    }
+
+    /// #746: the files of each answer's reproduction test are on its
+    /// event, capped, so a gate that refused an earlier answer's test can
+    /// be read back; an answer from before the field still reads.
+    #[tokio::test]
+    async fn each_answer_keeps_the_files_of_its_reproduction_test() {
+        let store = MemoryLedger::new();
+        let prices = PriceTable::from_toml(PRICES).unwrap();
+        let mut ledger = IssueLedger::open(&store, &prices, false, issue())
+            .await
+            .unwrap();
+        let answer = |files: Vec<String>| AnswerSummary {
+            fixed: true,
+            cause: "c".into(),
+            changes: vec![],
+            repro_test: Some("CKV_AWS_293".into()),
+            repro_files: files,
+            stop_reason: None,
+            review_replies: vec![],
+            suspicious_input: vec![],
+        };
+        ledger
+            .answered(answer(vec!["database.tf".into()]))
+            .await
+            .unwrap();
+        let many = (0..MAX_CHANGES + 2)
+            .map(|i| format!("{}{i}", "d/".repeat(MAX_NOTE_CHARS)))
+            .collect();
+        ledger.answered(answer(many)).await.unwrap();
+        ledger.answered(answer(vec![])).await.unwrap();
+
+        let files: Vec<Vec<String>> = store
+            .events(&issue())
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|e| match e {
+                LedgerEvent::Answered(a) => Some(a.repro_files),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(files[0], ["database.tf"], "the refused try's files");
+        assert_eq!(files[1].len(), MAX_CHANGES);
+        assert_eq!(files[1][0].chars().count(), MAX_NOTE_CHARS);
+        assert!(files[2].is_empty());
+
+        let old: AnswerSummary =
+            serde_json::from_str(r#"{"fixed": true, "repro_test": "t"}"#).unwrap();
+        assert!(old.repro_files.is_empty());
+        let empty = serde_json::to_value(answer(vec![])).unwrap();
+        assert!(empty.get("repro_files").is_none(), "{empty}");
     }
 
     #[tokio::test]
