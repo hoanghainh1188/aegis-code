@@ -386,7 +386,6 @@ mod tests {
     /// before the command; `started` is the container's start time.
     #[cfg(unix)]
     fn gate_docker(dir: &Path, run: &str, started: &str, lint: &str, test: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("docker");
         let script = format!(
             "#!/bin/sh\n\
@@ -402,8 +401,7 @@ mod tests {
              esac\n\
              exit 0\n"
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::exec_script::write_executable(&path, &script);
         path.display().to_string()
     }
 

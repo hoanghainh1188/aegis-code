@@ -610,9 +610,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aegis-remote-docker-{}", std::process::id()));
         let echo = dir.join("echo-docker");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&echo, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&echo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::exec_script::write_executable(&echo, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
         let remote = crate::config::RemoteExecution {
             docker_host: "tcp://exec.internal:2376".into(),
             tls_cert: "/etc/aegis/worker.crt".into(),
@@ -620,6 +618,7 @@ mod tests {
             tls_ca: "/etc/aegis/exec-ca.crt".into(),
         };
         let script = remote_docker(&dir, &echo.display().to_string(), &remote).unwrap();
+        use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&script).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
         let out = Command::new(&script)

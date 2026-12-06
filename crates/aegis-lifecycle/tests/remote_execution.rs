@@ -10,6 +10,8 @@
 //! skipped otherwise, unless `AEGIS_REQUIRE_DOCKER=1`.
 
 mod common;
+#[path = "../../../tests/exec_script.rs"]
+mod exec_script;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -165,16 +167,13 @@ fn python_repo() -> Scratch {
 fn logging_docker(root: &Path) -> (PathBuf, PathBuf) {
     let log = root.join("docker-calls.log");
     let program = root.join("docker-logged");
-    std::fs::write(
+    exec_script::write_executable(
         &program,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\nexec docker \"$@\"\n",
             log.display()
         ),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     (program, log)
 }
 
