@@ -1,7 +1,7 @@
 # ADR 0020 – Upgrade Lane and Cross-Repo Maintenance Campaigns (GO / NO-GO)
 
 - Date: 2026-12-05
-- Status: Proposed
+- Status: Accepted (2026-12-06: the live measurement of #735 meets the entry gate of Decision 4; ADR 0011 amended)
 - Decider: @Nguyen Han Hoang Hai
 - Issue: #724 (related: #705, #707, #455, #702, #454)
 - Related: [Proposal §1](../design/00-proposal.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0014](0014-per-language-call-cap.md), [ADR 0015](0015-cve-remediation-lane.md)
@@ -19,7 +19,7 @@ Deterministic experiments across three representative cases ([report](../measure
   - `profiles/java.toml` uses `mvn versions:use-dep-version`, which silently ignores `<parent>` POM bumps such as `spring-boot-starter-parent`.
   - `profiles/rust.toml` uses `cargo update --package <p> --precise <v>`, which cannot cross major semver boundaries in `Cargo.toml`, and `rust-toolchain.toml` is `protected`.
   - `profiles/java.toml` and `profiles/kotlin.toml` mark `build.gradle*` and `gradle.properties` as `protected`, blocking Android `targetSdk` bumps in every existing lane.
-  - Bug-fix mode blocks manifest/lockfile changes (`DependencyPolicy::ForbidNew`), and `aegis-server` has no cross-repo ordering or campaign state.
+  - Bug-fix mode blocks manifest/lockfile changes (`DependencyPolicy::Locked`), and `aegis-server` has no cross-repo ordering or campaign state.
 - **4/4 cases pass the full offline gate once the manifest/mechanical bump is applied first** (Java Jakarta EE 10 migration: `1,819 ms`; 3 Rust consumer repos adapting to a breaking internal library v2 API: `794–1,241 ms` each, `1–2` files changed per repo).
 
 ## Decision
@@ -34,13 +34,14 @@ Deterministic experiments across three representative cases ([report](../measure
 2. **Scope boundary with Proposal §1 and ADR 0011 (Amendment required upon acceptance):**
    - **In scope for `upgrade` lane:** Bounded runtime/framework upgrades and consumer adaptation to a known internal library interface change, where every repository still goes through git → six-step gate → human-reviewed PR, and `aegis` never merges or deploys.
    - **Explicitly OUT of scope (Proposal §1 preserved):** Cross-service architectural refactoring (splitting/merging services, redesigning network protocols or data ownership, coordinated runtime cutovers).
-   - **Relationship to ADR 0011:** Promoting this ADR from `Proposed` to `Accepted` will amend [ADR 0011](0011-ams-direction.md) Decision 1/2 to recognize `upgrade` as a separate, human-approved campaign mode alongside `cve-remediation` (never weakening `DependencyPolicy::ForbidNew` or `protected` rules in bug-fix or review-round jobs).
+   - **Relationship to ADR 0011:** Promoting this ADR from `Proposed` to `Accepted` will amend [ADR 0011](0011-ams-direction.md) Decision 1/2 to recognize `upgrade` as a separate, human-approved campaign mode alongside `cve-remediation` (never weakening `DependencyPolicy::Locked` or `protected` rules in bug-fix or review-round jobs).
 
 3. **Multi-repo coordination (`UpgradeCampaign`):**
    - Cross-repo rollouts (e.g., internal library v1 → v2 across $\ge 3$ consumers) are modeled in `aegis-server` as an ordered campaign: the library repo PR is merged/published by humans first, after which the server fans out independent consumer jobs (each with its own worktree, gate, and PR) under a shared contract budget ceiling.
 
 4. **Entry gate before implementation:**
    - Do not implement `UpgradeCampaign` or `DependencyPolicy::UpgradeMajor` until live-model measurements on at least two real medium-sized upgrades (e.g., Spring Boot 2.7→3.x with OpenRewrite pre-pass + a 3-repo library rollout) confirm cost $\le \$4$/PR and acceptance $\ge 35\%$ under ADR 0005.
+   - **Met** by the live measurement below (#735).
 
 ## Live Measurement (#735)
 
@@ -56,7 +57,7 @@ What it adds to the design:
 - **The bug-fix lane's reproduction step does not fit an upgrade.** After the bump the base does not compile, so no test can fail there on its own and the gate refuses every reproduction test. In 5/6 Java runs the agent offered one first, was refused, and passed without it, at the cost of an extra gate round (3 of those runs escalated to Expert); the test stayed in the patch although it never reproduced anything. The `upgrade` lane needs its own test mode (follow-up (d)).
 - **The repo's tests do not reach every change.** petclinic-rest's tests run with security disabled, so the rewritten `SecurityFilterChain` configuration is not exercised by any test (follow-up (e)).
 
-The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR; doing so remains the decider's call, together with the ADR 0011 amendment of Decision 2.
+The sample is small, both Spring repos and their migration commits are public (likely in the model's training data), and `shared-money` is a purpose-built fixture. The figures support promoting this ADR. **Accepted 2026-12-06** by the decider, together with the ADR 0011 amendment of Decision 2 ([ADR 0011](0011-ams-direction.md) §1, §6). The follow-ups (a)–(e) below are the implementation issues.
 
 ## Consequences
 

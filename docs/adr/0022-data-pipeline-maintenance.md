@@ -1,7 +1,7 @@
 # ADR 0022 – Data Pipeline Maintenance (dbt, Airflow) (GO / NO-GO)
 
 - Date: 2026-12-05
-- Status: Proposed
+- Status: Accepted (2026-12-06: Airflow and, after #737, the dbt code cases meet ADR 0005; prerequisites 2–5 still gate dbt repos; ADR 0011 amended)
 - Decider: @Nguyen Han Hoang Hai
 - Issue: #726 (related: #454, #451, #452)
 - Related: [ADR 0004](0004-multi-language-profiles.md), [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), [ADR 0011](0011-ams-direction.md), [ADR 0012](0012-triage-and-diagnostic-lane.md), [ADR 0013](0013-ephemeral-database-sidecars.md)
@@ -55,7 +55,7 @@ The live-model run that Decision 1 is conditional on ([report](../measurements/2
 - **The data case passed the gate with a weakened contract.** In `dbt-07` the agent added the new status to `accepted_values`, with a "repro" test checking that very list, and triage called it `code_bug` (0.6). Only the eval's hidden check caught it. This confirms prerequisites 2 and 3 before any dbt repo is offered.
 - dbt's `.user.yml` (anonymous telemetry id) entered the patch, because the profile directory is the repo root. Since #738 every command the gate and `run_tests` run gets `DO_NOT_TRACK=1` and `DBT_SEND_ANONYMOUS_USAGE_STATS=false`, after the run's own environment, on the machine and in the sandbox; dbt then writes no `.user.yml`.
 
-Status therefore stays **Proposed**. A further prerequisite before the dbt code cases are measured again: the gate accepts a node that already fails on the base as the reproduction for a dbt repo, instead of requiring a new test. The Airflow part could be accepted on its own; that is the decider's call.
+Status therefore stayed **Proposed** after this first run. A further prerequisite before the dbt code cases are measured again: the gate accepts a node that already fails on the base as the reproduction for a dbt repo, instead of requiring a new test. The Airflow part could be accepted on its own; that is the decider's call.
 
 **Re-measured after #737.** The cause of the 0/6 above was the gate, not dbt: the agent gives the reproduction as a selector (`+<node>`), the gate compared it verbatim with the failing node's name (`<node>`), and `+<node>` also selected tests of parents outside the selection, which fail on a fresh database even with the fix. The gate now reads dbt's summary as its own `test_output = "dbt"`:
 
@@ -65,6 +65,8 @@ Status therefore stays **Proposed**. A further prerequisite before the dbt code 
 - the repro runs with `--indirect-selection cautious`, and `repro_ran` refuses a selector that runs nothing (`Nothing to do.`).
 
 One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepted** (gate and hidden check), $0.03–$0.11 and 6–14 calls each; `dbt-05` stopped on prerequisite 5 (the base does not compile), as expected; `dbt-07` stopped and asked a person to choose between widening `accepted_values` and mapping the new status, instead of widening the contract. Prerequisites 2–5 still stand; the sample is still small.
+
+**Accepted 2026-12-06** by the decider, with the ADR 0011 amendment of Decision 7 ([ADR 0011](0011-ams-direction.md) §1). Accepting does not lift prerequisites 2–5: a dbt repo is offered to the agent only once follow-ups (a)–(e) below exist. An Airflow repo needs none of them.
 
 ## Consequences
 

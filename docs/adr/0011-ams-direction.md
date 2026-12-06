@@ -6,7 +6,7 @@
 - Issue: #461 (frames #451–#457)
 - Amends: [ADR 0002](0002-full-platform-mvp-as-checkpoint.md), Decision 1 (roadmap spanned Phase 0 through Phase 3)
 - Related: [ADR 0005](0005-kpi-thresholds-after-phase-1.md), [ADR 0009](0009-prompt-injection-threat-model.md), Proposal §0, §1, §9
-- Amendments: 2026-11-14, the CVE lane (#455) starts before the pilot (§4); 2026-11-15, read-only APM telemetry enrichment (#452) starts before the pilot (§4); 2026-11-15, ITSM intake and SLA metadata (#453) starts before the pilot (§4); 2026-11-15, the triage diagnosis lane (#451) is built before the pilot, off by default (§4); 2026-11-15, #457 is split into #524–#526 and starts before the pilot (§4); 2026-11-15, sidecar lifecycle telemetry and controlled Golden Master evaluation (#454) starts before the pilot (§4)
+- Amendments: 2026-11-14, the CVE lane (#455) starts before the pilot (§4); 2026-11-15, read-only APM telemetry enrichment (#452) starts before the pilot (§4); 2026-11-15, ITSM intake and SLA metadata (#453) starts before the pilot (§4); 2026-11-15, the triage diagnosis lane (#451) is built before the pilot, off by default (§4); 2026-11-15, #457 is split into #524–#526 and starts before the pilot (§4); 2026-11-15, sidecar lifecycle telemetry and controlled Golden Master evaluation (#454) starts before the pilot (§4); 2026-12-06, git-managed IaC ([ADR 0021](0021-iac-maintenance-profile.md)), dbt/Airflow transformation code ([ADR 0022](0022-data-pipeline-maintenance.md)) and the `upgrade` campaign mode ([ADR 0020](0020-upgrade-lane-and-cross-repo-campaigns.md)) are in scope (§1, §6)
 
 ## Context
 
@@ -38,6 +38,13 @@ Some of this cannot be fixed by tuning the engine:
    - for a ticket that is not a code defect, aegis writes a read-only diagnosis back to the ticket. It does not apply a fix;
    - after a production incident, aegis can take on the code fix that follows. Restoring service stays with the operations team;
    - the PR goes into the customer's change process as its input. aegis does not replace that process.
+
+   **Amendment 2026-12-06 (ADR 0020, ADR 0021, ADR 0022):** three kinds of work are code in git, not production changes, and are in scope under the rules above:
+   - **Infrastructure as Code** ([ADR 0021](0021-iac-maintenance-profile.md)): `*.tf`, Helm charts and Kubernetes manifests, verified by an offline gate with no cloud credentials. aegis never runs `tofu apply`, `helm upgrade` or `kubectl apply`, and never touches state files, cluster objects or secrets.
+   - **Data pipeline code** ([ADR 0022](0022-data-pipeline-maintenance.md)): dbt models and tests, Airflow DAGs, run only on sample data inside the sandbox. aegis never connects to a production warehouse, never runs `dbt run`, backfills or DAGs against real data, and never changes records, source data or data contracts on behalf of their owners. "Data fixes" stay outside aegis.
+   - **The `upgrade` campaign mode** ([ADR 0020](0020-upgrade-lane-and-cross-repo-campaigns.md)): bounded runtime/framework upgrades and consumer adaptation to a known internal library change, after a human-approved, platform-run deterministic pre-pass. Every repository still goes through its own gate and human-reviewed PR. Cross-service architectural refactoring stays out of scope (Proposal §1).
+
+   Each starts on the entry condition its ADR sets, met by the live measurement of #735, not on §4's pilot condition: none of them changes the bug-fix path the pilot measures.
 
 2. **Phase 3 – `Mở rộng` (AMS readiness).** These issues bring the engine to AMS tickets without widening what it may change:
 
@@ -96,12 +103,13 @@ Some of this cannot be fixed by tuning the engine:
    - text written back to a ticket goes through the same `inert()` handling as PR text;
    - sidecars get no egress;
    - the CVE mode is a separate job mode with an allow-list. It is not an exception inside the bug-fix mode;
+   - the `upgrade` mode (amendment 2026-12-06, ADR 0020) is a separate, human-approved campaign mode alongside `cve-remediation`. Only its platform-run pre-pass touches manifests; it never weakens `DependencyPolicy::Locked` or `protected` rules in bug-fix or review-round jobs;
    - tenants never share secrets, worktrees or budgets.
 
 ## Consequences
 
 - The roadmap now has four phases with these milestone names: `Phase 0 – Chuẩn bị`, `Phase 1 – MVP / PoC`, `Phase 2 – Platform`, `Phase 3 – Mở rộng`, `Phase 4 – AMS Quy mô Doanh nghiệp`. Proposal §9, CLAUDE.md and README use these names. ADR 0002's "Phase 3 – Advanced Scaling" is now `Phase 3 – Mở rộng`.
-- Even after Phase 4, aegis covers L2/L3 code fixes plus diagnosis. L1 conversations with end users, data fixes, configuration changes, production incident response and change management stay outside it. Taking on any of these would cross the rules in Decision 1 and needs a new ADR.
+- Even after Phase 4, aegis covers L2/L3 code fixes plus diagnosis, including git-managed IaC and data pipeline code (amendment 2026-12-06). L1 conversations with end users, data fixes, configuration changes of running systems, production incident response and change management stay outside it. Taking on any of these would cross the rules in Decision 1 and needs a new ADR.
 - Triage brings a new failure mode: a code defect labelled `ops_or_config` gets a diagnosis and no PR. The Phase 3 measurement counts these. Until then, a person can relabel the ticket to send it to the fix loop.
 - AMS layers depend on pilot evidence that does not exist yet, so Phase 3 and Phase 4 issues stay unstarted until #158, and for Phase 4 also #157, report.
 
