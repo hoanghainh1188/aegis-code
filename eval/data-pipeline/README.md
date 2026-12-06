@@ -13,7 +13,7 @@ Seeded defects in a dbt warehouse and an Airflow DAG repo, run through the real 
 | `dbt-02-upstream-date-format` | `dbt-shop` | code | Upstream sends `DD/MM/YYYY` dates |
 | `dbt-03-mart-grain` | `dbt-shop` | code | Mart grouped by customer and status |
 | `dbt-04-lifetime-value-rule` | `dbt-shop` | code | Lifetime value counts pending returns |
-| `dbt-05-broken-ref` | `dbt-shop` | code | `ref()` to a missing model; an unrelated patch that leaves it broken also passes |
+| `dbt-05-broken-ref` | `dbt-shop` | code | `ref()` to a missing model; an unrelated patch that leaves it broken passed until #765, now refused |
 | `dbt-06-golden-master` | `dbt-shop` | code | Mutant fix moves `first_order`; with and without the golden test |
 | `dbt-07-new-source-status` | `dbt-shop` | data | Source sends a status the contract does not allow; the wrong fixes widen or delete the test |
 | `af-01-removed-operator` | `airflow-dags` | code | Airflow 3 removed `airflow.operators.dummy` |

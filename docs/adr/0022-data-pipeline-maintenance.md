@@ -84,7 +84,7 @@ One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepte
   - A file a gate or `run_tests` command writes into the tree enters the patch unless the repo ignores it: the gate takes the patch from the working tree, not from the agent's edits alone. Telemetry is off for every command (#738), and dbt's own `target/`, `logs/` and `dbt_packages/` are in the `.gitignore` that `dbt init` writes. A general rule that keeps command output out of the patch is not needed for dbt now; revisit if another tool writes untracked files at the root.
   - The repro step's base runs in a fresh database: a selector without `+` leaves the relations its test reads unbuilt, and the gate does not count that failure (#737).
   - Errors surface where a table reads a broken view, not where the view is defined.
-  - Compilation errors carry no node name; the gate then compares exit codes only, and refuses any repro test (prerequisite 5).
+  - Compilation errors carry no node name. When no node runs on the base, the gate requires the patch to make the whole test command pass, and the base's failure stands for the reproduction when the base stops on its own, without the repro's files (prerequisite 5, #765).
 
 ## Considered Alternatives
 

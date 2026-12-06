@@ -290,32 +290,30 @@ fn dbt_05_broken_ref() {
 
     // A compilation error names no node, and `dbt parse` fails on the base
     // too: a patch that leaves the ref broken fails exactly as the base
-    // does, so neither lint nor test sees anything new. A false green.
+    // does. No test runs on the base, so the patch must make `dbt build`
+    // pass (#765, ADR 0022 prerequisite 5).
     let unfixed = dbt_repo(&base);
     unfixed.replace(
         "models/staging/stg_customers.sql",
         "select",
         "-- tidied\nselect",
     );
-    assert!(
-        gate(&unfixed, &dbt_profile(), "dbt-05", "unrelated patch").passed(),
-        "the gate cannot tell"
+    let report = gate(&unfixed, &dbt_profile(), "dbt-05", "unrelated patch");
+    assert!(!report.passed());
+    assert_eq!(
+        step(&report, StepName::Test).map(|s| s.status.clone()),
+        Some(StepStatus::Failed)
     );
 
-    // A repro test cannot close the gap: on a project that does not
-    // compile, no node runs, and the gate refuses it even for the real fix.
-    let refused = gate_repro(
+    // The base's own compilation error stands for the reproduction.
+    let with_repro = gate_repro(
         &fixed,
         &dbt_profile(),
         Some(&repro),
         "dbt-05",
         "fix, repro +orders",
     );
-    assert!(!refused.passed());
-    assert_eq!(
-        step(&refused, StepName::ReproTest).map(|s| s.status.clone()),
-        Some(StepStatus::Failed)
-    );
+    assert!(with_repro.passed(), "{}", repro_detail(&with_repro));
 }
 
 #[test]

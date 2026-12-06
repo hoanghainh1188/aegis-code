@@ -111,6 +111,12 @@ pub(crate) fn selector(ids: &BTreeSet<String>) -> Option<String> {
     Some(ids.iter().cloned().collect::<Vec<_>>().join(" "))
 }
 
+/// Whether the run stopped before any node, as a project that does not
+/// compile does (#765).
+pub(crate) fn stopped_before_tests(output: &str) -> bool {
+    !finished(output)
+}
+
 pub(crate) fn ran_nothing(output: &str) -> bool {
     output.contains("Nothing to do.")
 }
@@ -247,5 +253,15 @@ Compilation Error
     #[test]
     fn selects_failing_nodes_as_a_union() {
         assert_eq!(selector(&set(&["b", "a"])).as_deref(), Some("a b"));
+    }
+    #[test]
+    fn a_project_that_does_not_compile_ran_no_node() {
+        assert!(stopped_before_tests(DOES_NOT_COMPILE));
+        for ran in [UNIT_TEST_FAILS, DATA_TEST_ERRORS, NO_RELATION, MODEL_ERRORS] {
+            assert!(!stopped_before_tests(ran));
+        }
+        assert!(!stopped_before_tests(
+            "10:00:00  Nothing to do. Try checking your model configs\n"
+        ));
     }
 }
