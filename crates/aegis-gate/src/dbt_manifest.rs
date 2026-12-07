@@ -87,7 +87,7 @@ pub(crate) fn read(json: &str) -> Result<Tests, String> {
     Ok(Tests(tests))
 }
 
-fn text<'a>(node: &'a Value, field: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(node: &'a Value, field: &str) -> Option<&'a str> {
     node.get(field).and_then(Value::as_str)
 }
 
@@ -123,6 +123,24 @@ fn test_node(node: &Value) -> Option<(String, Test)> {
     }
     let value = canonical(&serde_json::json!({ "args": kwargs, "config": config }));
     Some((key, Test { name, value }))
+}
+
+/// A generic data test of `manifest`, by dbt's name (#762): its key
+/// (`stg_orders.status:accepted_values`) and the unique id of the node it
+/// tests. `None` for a singular test, a unit test, or a name the manifest
+/// does not have.
+pub(crate) fn generic_test(manifest: &Value, name: &str) -> Option<(String, String)> {
+    let node = manifest
+        .get("nodes")?
+        .as_object()?
+        .values()
+        .find(|n| text(n, "resource_type") == Some("test") && text(n, "name") == Some(name))?;
+    node.get("test_metadata").filter(|m| !m.is_null())?;
+    let target = text(node, "attached_node")
+        .or_else(|| node.pointer("/depends_on/nodes/0").and_then(Value::as_str))?
+        .to_owned();
+    let (key, _) = test_node(node)?;
+    Some((key, target))
 }
 
 /// A unit test: the rows it gives and the rows it expects.

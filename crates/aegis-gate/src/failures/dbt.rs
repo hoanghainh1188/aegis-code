@@ -75,6 +75,17 @@ pub(crate) fn failing_on_base(output: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The nodes the run reports failing, in the summary's order, each as
+/// `(kind, name)`: `test`, `unit_test`, `model`, `seed` or `snapshot`
+/// (#762). Empty for a run that stopped before any node: see
+/// [`stopped_before_tests`].
+pub(crate) fn failed_nodes(output: &str) -> Vec<(String, String)> {
+    summary(output)
+        .into_iter()
+        .map(|f| (f.kind, f.name))
+        .collect()
+}
+
 /// Whether a data test or unit test the selection ran failed on its own
 /// account (#737): a failing test dbt reached, not a model, seed or
 /// snapshot that did not build, nor a relation the selector left out.

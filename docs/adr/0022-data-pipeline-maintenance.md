@@ -73,7 +73,7 @@ One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepte
 - No new crate code is needed for the experiment configuration: a dbt repo is supported today through `RepoConfig` overrides. The ADR only gates *offering* it.
 - Follow-up issues, after this ADR is accepted:
   - (a) the gate's data-test-change check for dbt YAML and singular tests (#761: the gate compares the tests of `dbt parse`'s manifest on the base and the patch, `gate.test_manifest`, by default the `lint`);
-  - (b) the triage signal for data-contract failures;
+  - (b) the triage signal for data-contract failures (#762: before the fix loop, a dbt repo's base is built once in a checkout of its own, and `dbt parse` writes its manifest. When the build fails first on a generic data test of a seed, a source or a staging model (`stg_*` or under `staging/`), and no model, seed, snapshot or unit test fails, the ticket goes to the diagnosis lane whatever the triage says, with the rows `dbt show` previews, and no PR. "No transformation code changed" is read as "the code builds and its unit tests pass": aegis does not know the last green revision. Anything else, including a check that cannot run, goes to the fix loop);
   - (c) platform-generated Golden Master seeds for dbt marts;
   - (d) a sandbox path for dbt (lockfile fetch, or an image), measured in a container with a sidecar;
   - (e) the gate rule for a base that does not compile (prerequisite 5), checked against Python collection errors too;
@@ -84,6 +84,7 @@ One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepte
   - A file a gate or `run_tests` command writes into the tree enters the patch unless the repo ignores it: the gate takes the patch from the working tree, not from the agent's edits alone. Telemetry is off for every command (#738), and dbt's own `target/`, `logs/` and `dbt_packages/` are in the `.gitignore` that `dbt init` writes. A general rule that keeps command output out of the patch is not needed for dbt now; revisit if another tool writes untracked files at the root.
   - The repro step's base runs in a fresh database: a selector without `+` leaves the relations its test reads unbuilt, and the gate does not count that failure (#737).
   - Errors surface where a table reads a broken view, not where the view is defined.
+  - The data-contract check (#762) costs one more `dbt build` of the base per dbt ticket. It runs without the repo's sidecars, so a repo whose CI target is a sidecar database fails to connect there and goes to the fix loop; and a data test on a mart whose input is a feed the contract does not allow is read as the code's.
   - Compilation errors carry no node name. When no node runs on the base, the gate requires the patch to make the whole test command pass, and the base's failure stands for the reproduction when the base stops on its own, without the repro's files (prerequisite 5, #765).
 
 ## Considered Alternatives

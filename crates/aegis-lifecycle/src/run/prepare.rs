@@ -131,6 +131,12 @@ where
     if class.needs_sonar_batching() {
         return sonar_batch(platform, ledger, &profiles, issue, cancel).await;
     }
+    // A dbt build that fails on its data, not its code (#762, ADR 0022):
+    // the data or contract owner's, whatever the triage said.
+    if let Some(found) = super::data_contract::at_base(cfg, &profiles, issue, cancel).await? {
+        let finding = super::data_contract::render(&found, cfg.repo.locale);
+        return crate::diagnose::data_contract(platform, ledger, issue, &finding).await;
+    }
     let first = issue.first_message(&class.summary, class.has_repro_info);
     work(
         platform,
