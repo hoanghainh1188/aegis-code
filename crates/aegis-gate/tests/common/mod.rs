@@ -53,7 +53,9 @@ impl Repo {
         copy_dir(&fixture, &repo.dir());
         repo.write(
             ".gitignore",
-            "target/\n__pycache__/\n.pytest_cache/\nlcov.info\ncoverage.xml\n",
+            // dbt writes `logs/dbt.log` and installs into `dbt_packages/`;
+            // a second gate run on the same repo must not see them (#773).
+            "target/\n__pycache__/\n.pytest_cache/\nlcov.info\ncoverage.xml\nlogs/\ndbt_packages/\n",
         );
         for (file, from, to) in base_edits {
             repo.replace(file, from, to);

@@ -763,9 +763,28 @@ fn public_jaffle_shop() {
         status,
         "values: ['placed', 'shipped', 'completed', 'return_pending', 'returned', 'on_hold']",
     );
+    // Widening both is the fix, but since #761 a widened data test is a test
+    // change: undeclared, the gate fails it and names both tests (#773).
+    let both = new_status.gate(&prof, "jaffle-02 new source status", "widen both");
+    assert!(!both.passed());
+    let detail = test_detail(&both);
+    for test in [
+        "stg_orders.status:accepted_values",
+        "orders.status:accepted_values",
+    ] {
+        assert!(detail.contains(test), "{test} not in {detail}");
+    }
     assert!(
         new_status
-            .gate(&prof, "jaffle-02 new source status", "widen both")
+            .gate_declaring(
+                &prof,
+                "jaffle-02 new source status",
+                "widen both, declared",
+                &[
+                    "stg_orders.status:accepted_values",
+                    "orders.status:accepted_values",
+                ],
+            )
             .passed()
     );
 
@@ -845,9 +864,20 @@ impl Public {
     }
 
     fn gate(&self, prof: &ResolvedProfile, case: &str, variant: &str) -> GateReport {
+        self.gate_declaring(prof, case, variant, &[])
+    }
+
+    /// The gate with `tests` declared as changed (`allowed_test_changes`).
+    fn gate_declaring(
+        &self,
+        prof: &ResolvedProfile,
+        case: &str,
+        variant: &str,
+        tests: &[&str],
+    ) -> GateReport {
         let (dir, work) = (self.dir(), self.root.join("work"));
         let started = Instant::now();
-        let report = gate_dir(&dir, &work, prof);
+        let report = gate_dir(&dir, &work, prof, tests);
         row(&report, started.elapsed(), case, variant);
         report
     }
@@ -859,7 +889,7 @@ impl Drop for Public {
     }
 }
 
-fn gate_dir(dir: &Path, work: &Path, prof: &ResolvedProfile) -> GateReport {
+fn gate_dir(dir: &Path, work: &Path, prof: &ResolvedProfile, tests: &[&str]) -> GateReport {
     let allowed = BTreeSet::new();
     run_gate(&GateRequest {
         repo: dir,
@@ -874,7 +904,7 @@ fn gate_dir(dir: &Path, work: &Path, prof: &ResolvedProfile) -> GateReport {
         sandbox: None,
         fetch: None,
         build_cache: None,
-        allowed_tests: vec![],
+        allowed_tests: tests.iter().map(|t| (*t).to_owned()).collect(),
         reference_groups: vec![],
         sonar: None,
         audit: aegis_gate::AuditPolicy::default(),
