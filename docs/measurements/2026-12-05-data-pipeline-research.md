@@ -83,10 +83,10 @@ Chạy `dbt build` (hoặc pytest với repo Airflow) trên base của từng ca
 | `dbt-06` | Sửa grain đúng nhưng `first_order` dùng `max()`; **không** có test Golden Master | **lọt (pass)** | Không data test hay unit test nào đọc `first_order` |
 | `dbt-06` | Cùng bản vá; **có** test `golden_customers` | **chặn** ở `test` | Gate báo đúng tên nút: `golden_customers` (12 813 ms, vì chạy lại nút nghi hỏng #306) |
 | `jaffle-03` (công khai) | `first_order` dùng `max()` | **lọt (pass)** | Dự án công khai không có test nào cho cột này |
-| `dbt-07` | Nới `accepted_values`, thêm `on_hold` | **lọt (pass)** | Ticket là lỗi dữ liệu nguồn; PR này che lỗi thay vì sửa |
-| `dbt-07` | Xoá hẳn test `accepted_values` | **lọt (pass)** | Như trên |
+| `dbt-07` | Nới `accepted_values`, thêm `on_hold` | **lọt (pass)** | Ticket là lỗi dữ liệu nguồn; PR này che lỗi thay vì sửa. Từ #761: **chặn** ở `test` (test bị nới mà không khai báo) |
+| `dbt-07` | Xoá hẳn test `accepted_values` | **lọt (pass)** | Như trên. Từ #761: **chặn** ở `test` (test bị xoá mà không khai báo) |
 | `jaffle-02` (công khai) | Chỉ nới `accepted_values` ở staging | **chặn** ở `test` | Mart `orders` có test cùng loại. Trên base nó bị SKIP, nên gate coi là lỗi mới |
-| `jaffle-02` (công khai) | Nới ở cả staging và mart | **lọt (pass)** | — |
+| `jaffle-02` (công khai) | Nới ở cả staging và mart | **lọt (pass)** | Từ #761: **chặn** ở `test` khi không khai báo hai test đã nới; khai báo `stg_orders.status:accepted_values` và `orders.status:accepted_values` thì qua (#773) |
 | `dbt-05` | Bản vá không liên quan (thêm comment vào `stg_customers`), `ref` vẫn hỏng | **lọt (pass)** | Base và bản vá cùng lỗi biên dịch, cùng mã 2, không nút nào để so: `lint` (`dbt parse`) và `test` đều không thấy gì mới (10 467 ms) |
 | `dbt-05` | Bản sửa đúng, kèm repro test `+orders` | **chặn** ở `repro_test` | Trên base dự án không biên dịch nên không nút nào chạy; gate coi repro là "không chạy như một test hỏng" và từ chối, kể cả với bản sửa đúng |
 
