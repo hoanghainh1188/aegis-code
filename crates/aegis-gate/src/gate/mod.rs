@@ -42,6 +42,7 @@ use crate::{GateError, deps};
 
 mod base;
 mod checks;
+mod dbt_tests;
 mod dependencies;
 mod helpers;
 mod repro;

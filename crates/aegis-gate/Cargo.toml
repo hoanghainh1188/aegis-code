@@ -13,10 +13,10 @@ regex.workspace = true
 # Blocking: the gate runs off the async runtime (spawn_blocking).
 reqwest = { workspace = true, features = ["json", "rustls", "blocking", "query"] }
 serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 toml.workspace = true
 wiremock.workspace = true

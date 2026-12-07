@@ -50,7 +50,10 @@ conventions = """
   arrive: never edit them. `seeds/golden_customers.csv` is the reference
   output of the `customers` mart.
 - A data test is a test: do not remove it or change its arguments to make
-  the build pass.
+  the build pass. The gate compares the project's tests on the base and on
+  your patch; one you remove or change must be listed in
+  `allowed_test_changes`, by the name the gate gives it
+  (`stg_orders.status:accepted_values`).
 - Give a reproduction test as a dbt selector with its upstream, `+<node>`:
   the gate runs `dbt build --indirect-selection cautious --select <selector>`
   on the base revision and on your patch, each in a fresh database. The

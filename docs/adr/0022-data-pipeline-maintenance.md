@@ -72,7 +72,7 @@ One more run per case, same models and budget: `dbt-01`…`dbt-04` **4/4 accepte
 
 - No new crate code is needed for the experiment configuration: a dbt repo is supported today through `RepoConfig` overrides. The ADR only gates *offering* it.
 - Follow-up issues, after this ADR is accepted:
-  - (a) the gate's data-test-change check for dbt YAML and singular tests;
+  - (a) the gate's data-test-change check for dbt YAML and singular tests (#761: the gate compares the tests of `dbt parse`'s manifest on the base and the patch, `gate.test_manifest`, by default the `lint`);
   - (b) the triage signal for data-contract failures;
   - (c) platform-generated Golden Master seeds for dbt marts;
   - (d) a sandbox path for dbt (lockfile fetch, or an image), measured in a container with a sidecar;

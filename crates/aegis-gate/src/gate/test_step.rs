@@ -7,6 +7,9 @@ impl<'a> Run<'a> {
     /// All tests; fails only on tests the base revision does not fail.
     pub(super) fn test(&mut self) -> Result<StepReport, GateError> {
         let name = StepName::Test;
+        if let Some(step) = self.undeclared_test_changes()? {
+            return Ok(step);
+        }
         let argv = self.part.profile.gate.test.render(&[])?;
         let patched = self.run_in(&argv, false, "test")?;
         let fail = |ran: &[&Ran], why: String| Ok(report(name, StepStatus::Failed, ran, why));

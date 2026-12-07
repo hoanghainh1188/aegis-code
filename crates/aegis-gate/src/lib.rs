@@ -9,6 +9,7 @@
 
 mod build_cache;
 mod command;
+mod dbt_manifest;
 mod dependency_policy;
 mod deps;
 mod egress;
