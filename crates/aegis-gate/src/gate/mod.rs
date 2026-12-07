@@ -44,6 +44,7 @@ mod base;
 mod checks;
 mod dbt_tests;
 mod dependencies;
+mod golden;
 mod helpers;
 mod repro;
 mod test_step;
@@ -302,7 +303,10 @@ impl<'a> Run<'a> {
             StepName::Lint => self.simple(name, &gate.lint.clone()),
             StepName::Typecheck => self.simple(name, &gate.typecheck.clone()),
             StepName::ReproTest => self.repro(),
-            StepName::Test => self.test(),
+            StepName::Test => {
+                let tests = self.test()?;
+                self.golden_master(tests)
+            }
             StepName::Coverage => self.coverage(),
             StepName::Sonar => self.sonar(),
         }

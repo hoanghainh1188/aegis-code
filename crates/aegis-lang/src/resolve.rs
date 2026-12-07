@@ -62,6 +62,9 @@ pub struct GateOverrides {
     /// compare the project's tests on the base and the patch (#761). With
     /// `test_output = "dbt"` and no such command, `lint` is used.
     pub test_manifest: Option<CommandTemplate>,
+    /// Compare the project's marts with the base revision's (#763, ADR
+    /// 0022 prerequisite 4); on by default with `test_output = "dbt"`.
+    pub golden_master: Option<bool>,
 }
 
 /// How the gate updates the reference outputs of declared tests (#105).
@@ -149,6 +152,9 @@ pub struct GatePlan {
     /// Writes dbt's manifest, for a repo whose tests the gate reads as
     /// dbt's: the repo's `test_manifest`, else its `lint` (#761).
     pub test_manifest: Option<CommandTemplate>,
+    /// Record the marts on the base revision and compare the patch's with
+    /// them (#763): a dbt repo's, unless it turns it off.
+    pub golden_master: bool,
 }
 
 /// Reruns of a suspected new failure when neither profile nor repo says.
@@ -223,6 +229,7 @@ impl Profile {
             update_references: reference_update(o).map_err(invalid)?,
             reruns: o.reruns.or(self.gate.reruns).unwrap_or(DEFAULT_RERUNS),
             test_manifest: None,
+            golden_master: false,
         };
         let test_manifest = match (&o.test_manifest, gate.test_output) {
             (Some(c), _) => Some(c.clone()),
@@ -243,8 +250,17 @@ impl Profile {
             c.check_placeholders(&[], &[])
                 .map_err(|e| invalid(format!("gate.test_manifest: {e}")))?;
         }
+        let dbt = gate.test_output == Some(TestOutput::Dbt);
+        if o.golden_master == Some(true) && !dbt {
+            return Err(invalid(
+                "gate.golden_master compares a dbt project's marts: it needs \
+                 gate.test_output = \"dbt\""
+                    .into(),
+            ));
+        }
         let gate = GatePlan {
             test_manifest,
+            golden_master: dbt && o.golden_master != Some(false),
             ..gate
         };
         if !(1..=MAX_RERUNS).contains(&gate.reruns) {
@@ -867,6 +883,33 @@ mod tests {
         // Other repos have none.
         let plain = python.resolve(&ProfileOverrides::default()).unwrap().gate;
         assert!(plain.test_manifest.is_none());
+    }
+
+    #[test]
+    fn a_dbt_repo_has_a_golden_master_unless_it_turns_it_off() {
+        let python = Profiles::builtin()
+            .unwrap()
+            .get(Language::Python)
+            .unwrap()
+            .clone();
+        let dbt = "[gate]\nlint = [\"dbt\", \"parse\"]\ntest = [\"dbt\", \"build\"]\n\
+                   test_output = \"dbt\"\n";
+        let golden = |toml: &str| {
+            python
+                .resolve(&overrides(toml))
+                .map(|p| p.gate.golden_master)
+        };
+        assert!(golden(dbt).unwrap());
+        assert!(!golden(&format!("{dbt}golden_master = false\n")).unwrap());
+        assert!(
+            !python
+                .resolve(&ProfileOverrides::default())
+                .unwrap()
+                .gate
+                .golden_master
+        );
+        // Only a dbt project has marts.
+        assert!(golden("[gate]\ngolden_master = true\n").is_err());
     }
 
     #[test]

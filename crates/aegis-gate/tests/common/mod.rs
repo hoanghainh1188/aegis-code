@@ -164,6 +164,24 @@ impl Repo {
         )
     }
 
+    /// The gate with a reproduction and `tests` declared as allowed test
+    /// changes.
+    pub fn gate_declaring(
+        &self,
+        profile: &ResolvedProfile,
+        repro: Option<&Repro>,
+        tests: &[&str],
+    ) -> GateReport {
+        self.gate_full(
+            profile,
+            GateOptions {
+                repro,
+                allowed_tests: tests,
+                ..GateOptions::default()
+            },
+        )
+    }
+
     /// The gate with `groups` declared as allowed reference changes (#147),
     /// each a directory and a test name pattern.
     pub fn gate_grouping(&self, profile: &ResolvedProfile, groups: &[(&str, &str)]) -> GateReport {

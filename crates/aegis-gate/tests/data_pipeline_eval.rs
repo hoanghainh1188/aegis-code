@@ -140,6 +140,21 @@ fn gate_repro(
     report
 }
 
+/// The gate with `declared` in `allowed_test_changes`, timed, with one
+/// report row printed.
+fn gate_declaring(
+    repo: &Repo,
+    repro: Option<&Repro>,
+    declared: &[&str],
+    case: &str,
+    variant: &str,
+) -> GateReport {
+    let started = Instant::now();
+    let report = repo.gate_declaring(&dbt_profile(), repro, declared);
+    row(&report, started.elapsed(), case, variant);
+    report
+}
+
 fn row(report: &GateReport, elapsed: Duration, case: &str, variant: &str) {
     let failed: Vec<String> = report
         .steps
@@ -200,6 +215,14 @@ fn airflow_repo(base_edits: &[(&str, &str, &str)]) -> Repo {
 fn dbt_profile() -> ResolvedProfile {
     profile(Language::Python, DBT)
 }
+
+/// The dbt profile without the platform's Golden Master (#763).
+fn dbt_profile_without_golden() -> ResolvedProfile {
+    profile(Language::Python, &format!("{DBT}golden_master = false\n"))
+}
+
+/// dbt-04's fix changes customer 4's lifetime value on purpose.
+const LIFETIME_VALUE: &str = "customers.customer_lifetime_value:golden";
 
 const CUSTOMERS: &str = "models/marts/customers.sql";
 const GROUP_BY: &str = "    group by customer_id\n";
@@ -269,7 +292,23 @@ fn dbt_04_lifetime_value_rule() {
     let rule = "status not in ('returned', 'return_pending')";
     let repo = dbt_repo(&[(CUSTOMERS, rule, "status <> 'returned'")]);
     repo.replace(CUSTOMERS, "status <> 'returned'", rule);
-    assert!(gate(&repo, &dbt_profile(), "dbt-04", "fix").passed());
+    // The fix changes a value of the customers mart on purpose: the
+    // Golden Master holds it until the change is declared (#763).
+    let undeclared = gate(&repo, &dbt_profile(), "dbt-04", "fix, undeclared");
+    assert!(!undeclared.passed());
+    let detail = test_detail(&undeclared);
+    assert!(detail.contains("`customers`"), "{detail}");
+    assert!(detail.contains("customer_lifetime_value"), "{detail}");
+    let declared_repo = dbt_repo(&[(CUSTOMERS, rule, "status <> 'returned'")]);
+    declared_repo.replace(CUSTOMERS, "status <> 'returned'", rule);
+    let declared = gate_declaring(
+        &declared_repo,
+        None,
+        &[LIFETIME_VALUE],
+        "dbt-04",
+        "fix, declared",
+    );
+    assert!(declared.passed(), "{}", test_detail(&declared));
 }
 
 #[test]
@@ -332,13 +371,35 @@ fn dbt_06_golden_master_catches_a_silent_regression() {
 
     let without = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
     std::fs::remove_file(without.dir().join("tests/golden_customers.sql")).unwrap();
+    std::fs::remove_file(without.dir().join("seeds/golden_customers.csv")).unwrap();
     without.commit_base("no golden test");
     assert_base_red(&without.dir(), DBT_BUILD);
     mutant(&without);
-    let slipped = gate(&without, &dbt_profile(), "dbt-06", "mutant, no golden test");
+    let slipped = gate(
+        &without,
+        &dbt_profile_without_golden(),
+        "dbt-06",
+        "mutant, no golden test, no platform golden",
+    );
     assert!(
         slipped.passed(),
-        "the regression slips without the golden test"
+        "the regression slips without a golden test"
+    );
+    // The platform records the mart on the base (#763, ADR 0022
+    // prerequisite 4). The base gets customer 1's row right, its key is
+    // unique there; the mutant moves its first order.
+    let generated = gate(
+        &without,
+        &dbt_profile(),
+        "dbt-06",
+        "mutant, platform golden",
+    );
+    assert!(!generated.passed());
+    let detail = test_detail(&generated);
+    assert!(detail.contains("`customers`"), "{detail}");
+    assert!(
+        detail.contains("customer_id=1: first_order 2026-01-03 → 2026-02-11"),
+        "{detail}"
     );
 
     let with = dbt_repo(&[(CUSTOMERS, GROUP_BY, GROUP_BY_STATUS)]);
@@ -525,10 +586,10 @@ fn dbt_repro_a_selection_whose_own_test_fails_on_the_base() {
     let rule = "status not in ('returned', 'return_pending')";
     let repo = dbt_repo(&[(CUSTOMERS, rule, "status <> 'returned'")]);
     repo.replace(CUSTOMERS, "status <> 'returned'", rule);
-    let report = gate_repro(
+    let report = gate_declaring(
         &repo,
-        &dbt_profile(),
         Some(&repro("+customers", &[])),
+        &[LIFETIME_VALUE],
         "dbt-04",
         "repro: +customers",
     );
@@ -716,10 +777,21 @@ fn public_jaffle_shop() {
     );
     assert!(
         silent
-            .gate(&prof, "jaffle-03 first_order uses max()", "no golden test")
+            .gate(
+                &dbt_profile_without_golden(),
+                "jaffle-03 first_order uses max()",
+                "no golden test, no platform golden"
+            )
             .passed(),
         "no test of the project reads first_order"
     );
+    // The platform's Golden Master records the customers mart on the base
+    // and names it (#763).
+    let caught = silent.gate(&prof, "jaffle-03 first_order uses max()", "platform golden");
+    assert!(!caught.passed());
+    let detail = test_detail(&caught);
+    assert!(detail.contains("`customers`"), "{detail}");
+    assert!(detail.contains("first_order"), "{detail}");
 }
 
 /// A copy of the public project under git, for one case.

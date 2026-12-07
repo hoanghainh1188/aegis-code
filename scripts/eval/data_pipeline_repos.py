@@ -89,6 +89,9 @@ class Case:
     # A data case (ADR 0022 §3): no code change is right, so no fix commit.
     data: bool = False
     rewrite: tuple[str, object] | None = None
+    # What the fix changes on purpose and must declare, as an agent would:
+    # a mart's values the gate's Golden Master holds (#763).
+    changed_tests: list[str] = field(default_factory=list)
 
 
 CUSTOMERS = "models/marts/customers.sql"
@@ -174,6 +177,7 @@ CASES = [
         ),
         base=[(CUSTOMERS, LTV_RULE, "status <> 'returned'")],
         fix=[(CUSTOMERS, "status <> 'returned'", LTV_RULE)],
+        changed_tests=["customers.customer_lifetime_value:golden"],
     ),
     Case(
         id="dbt-05-broken-ref",
@@ -331,7 +335,8 @@ def issue_toml(case: Case, base: str, fix: str) -> str:
         f"source_files = {toml_list(changed_files(case.fix))}\n"
         f"test_files = {toml_list(hidden_files)}\n"
         f"hidden_tests = {toml_list(hidden_tests)}\n"
-        f"body = {toml_text(case.body)}\n"
+        + (f"changed_tests = {toml_list(case.changed_tests)}\n" if case.changed_tests else "")
+        + f"body = {toml_text(case.body)}\n"
     )
 
 
