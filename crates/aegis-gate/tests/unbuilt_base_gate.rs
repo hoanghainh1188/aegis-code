@@ -32,7 +32,10 @@ fi
 if [ -f tests/assert_amount.sql ] && grep -q BUG models/orders.sql; then
   compile_error "Test 'test.shop.assert_amount' (tests/assert_amount.sql) reads column 'amount' which was not found"
 fi
-[ "$1" = parse ] && exit 0
+if [ "$1" = parse ]; then
+  mkdir -p target && echo '{"nodes": {}}' > target/manifest.json
+  exit 0
+fi
 if grep -q BUG models/orders.sql; then
   echo "10:16:58  [ERROR]: in model orders (models/orders.sql)"
   echo "  Binder Error: Referenced column \"BUG\" not found in FROM clause!"

@@ -58,6 +58,10 @@ pub struct GateOverrides {
     pub reference_dirs: Vec<String>,
     /// How many times a suspected new failure runs again (#306).
     pub reruns: Option<u32>,
+    /// Writes dbt's `target/manifest.json` (`dbt parse`), so the gate can
+    /// compare the project's tests on the base and the patch (#761). With
+    /// `test_output = "dbt"` and no such command, `lint` is used.
+    pub test_manifest: Option<CommandTemplate>,
 }
 
 /// How the gate updates the reference outputs of declared tests (#105).
@@ -142,6 +146,9 @@ pub struct GatePlan {
     /// Runs of a suspected new failure on its own, each through
     /// `repro_test`; it is broken only when it fails in all (#306).
     pub reruns: u32,
+    /// Writes dbt's manifest, for a repo whose tests the gate reads as
+    /// dbt's: the repo's `test_manifest`, else its `lint` (#761).
+    pub test_manifest: Option<CommandTemplate>,
 }
 
 /// Reruns of a suspected new failure when neither profile nor repo says.
@@ -215,6 +222,30 @@ impl Profile {
             harness: harness(o).map_err(invalid)?,
             update_references: reference_update(o).map_err(invalid)?,
             reruns: o.reruns.or(self.gate.reruns).unwrap_or(DEFAULT_RERUNS),
+            test_manifest: None,
+        };
+        let test_manifest = match (&o.test_manifest, gate.test_output) {
+            (Some(c), _) => Some(c.clone()),
+            (None, Some(TestOutput::Dbt)) => gate.lint.command().cloned(),
+            (None, _) => None,
+        };
+        // A dbt project's data tests live in YAML, out of reach of the
+        // failing-test comparison: without the manifest, a patch could
+        // drop or widen one unseen (ADR 0022 prerequisite 2).
+        if gate.test_output == Some(TestOutput::Dbt) && test_manifest.is_none() {
+            return Err(invalid(
+                "gate.test_output = \"dbt\" needs gate.test_manifest (`dbt parse`), or a \
+                 gate.lint that is `dbt parse`"
+                    .into(),
+            ));
+        }
+        if let Some(c) = &test_manifest {
+            c.check_placeholders(&[], &[])
+                .map_err(|e| invalid(format!("gate.test_manifest: {e}")))?;
+        }
+        let gate = GatePlan {
+            test_manifest,
+            ..gate
         };
         if !(1..=MAX_RERUNS).contains(&gate.reruns) {
             return Err(invalid(format!(
@@ -807,6 +838,35 @@ mod tests {
         assert!(go.resolve(&skipped).is_err());
         let off = overrides("[gate]\nrepro_test = false\n");
         assert!(go.resolve(&off).unwrap().gate.repro_ran.is_none());
+    }
+
+    #[test]
+    fn a_dbt_repo_has_a_manifest_command() {
+        let python = Profiles::builtin()
+            .unwrap()
+            .get(Language::Python)
+            .unwrap()
+            .clone();
+        let parse = "lint = [\"dbt\", \"parse\"]\n";
+        let dbt = "test = [\"dbt\", \"build\"]\ntest_output = \"dbt\"\n";
+        // The lint, `dbt parse`, unless the repo names its own.
+        let gate = python
+            .resolve(&overrides(&format!("[gate]\n{parse}{dbt}")))
+            .unwrap()
+            .gate;
+        assert_eq!(gate.test_manifest, gate.lint.command().cloned());
+        let own = format!("[gate]\n{parse}{dbt}test_manifest = [\"make\", \"manifest\"]\n");
+        let gate = python.resolve(&overrides(&own)).unwrap().gate;
+        assert_eq!(
+            gate.test_manifest.map(|c| c.render(&[]).unwrap()),
+            Some(vec!["make".to_owned(), "manifest".to_owned()])
+        );
+        // Neither: the gate could not see a data test change.
+        let none = format!("[gate]\nlint = false\n{dbt}");
+        assert!(python.resolve(&overrides(&none)).is_err());
+        // Other repos have none.
+        let plain = python.resolve(&ProfileOverrides::default()).unwrap().gate;
+        assert!(plain.test_manifest.is_none());
     }
 
     #[test]

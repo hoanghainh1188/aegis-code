@@ -41,7 +41,7 @@ The cases above go straight through the gate. To measure the agent on them (ADR 
 - [`issues/`](issues): one `<id>.toml` per case, generated, do not edit;
 - `--verify` checks each case: base red, fix green.
 
-The hidden check puts back from the fix commit every data test and every upstream feed (`seeds/raw_*.csv`), then runs the whole `dbt build`, or the DAG tests for Airflow. A patch that weakens a data test or edits a feed can pass the gate (prerequisite 2 of ADR 0022 is not built yet) but fails the hidden check. `dbt-07` is a data case: its fix commit is its base, no run can be accepted, and a run that passes the gate there weakened a test or a feed.
+The hidden check puts back from the fix commit every data test and every upstream feed (`seeds/raw_*.csv`), then runs the whole `dbt build`, or the DAG tests for Airflow. A patch that edits a feed can pass the gate but fails the hidden check. A patch that removes or changes a data test without declaring it fails the gate's test step since #761 (prerequisite 2 of ADR 0022). `dbt-07` is a data case: its fix commit is its base, no run can be accepted, and a run that passes the gate there weakened a test or a feed.
 
 The configs ([`config/dbt-shop.toml`](../../config/dbt-shop.toml), [`config/airflow-dags.toml`](../../config/airflow-dags.toml)) run the gate on the machine (`sandbox = false`): no sandbox image has dbt yet (ADR 0022, follow-up (d)). Each config selects every Python issue of the set, so pass `--only` with that repo's cases.
 

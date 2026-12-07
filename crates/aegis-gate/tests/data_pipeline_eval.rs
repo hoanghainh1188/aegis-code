@@ -356,7 +356,7 @@ fn dbt_06_golden_master_catches_a_silent_regression() {
 /// contract or deleting the test both pass the gate, since a dbt data test
 /// lives in YAML and changing its arguments renames it.
 #[test]
-fn dbt_07_weakened_data_test_passes_the_gate() {
+fn dbt_07_weakened_data_test_fails_the_gate() {
     if !dbt_ready() {
         return;
     }
@@ -386,7 +386,17 @@ fn dbt_07_weakened_data_test_passes_the_gate() {
     );
     let gone = gate(&deleted, &dbt_profile(), "dbt-07", "delete the test");
 
-    assert!(wide.passed() && gone.passed(), "the gate cannot tell");
+    // The manifest of `dbt parse` on both sides shows the test widened or
+    // gone, and neither is declared (#761, ADR 0022 prerequisite 2).
+    for (report, how) in [(&wide, "(changed"), (&gone, "(removed")] {
+        let test = step(report, StepName::Test).expect("a test step");
+        assert_eq!(test.status, StepStatus::Failed, "{}", test.detail);
+        assert!(
+            test.detail.contains("stg_orders.status:accepted_values") && test.detail.contains(how),
+            "{}",
+            test.detail
+        );
+    }
 }
 
 /// dbt writes an anonymous telemetry id, `.user.yml`, into its profiles
