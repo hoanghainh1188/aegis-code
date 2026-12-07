@@ -9,6 +9,7 @@
 
 mod build_cache;
 mod command;
+mod data_contract;
 mod dbt_manifest;
 mod dependency_policy;
 mod deps;
@@ -34,6 +35,10 @@ mod spawn;
 
 pub use build_cache::{BuildCache, LAST_USED, REFRESHED, mark_refreshed, mark_used};
 pub use command::{CancelToken, Exit, INHERITED_ENV, Ran, Runner, out_of_memory};
+pub use data_contract::{
+    DataContractFailure, MANIFEST_PATH, MAX_ROWS, Upstream, data_contract_failure, failing_rows,
+    show_command,
+};
 pub use dependency_policy::{DependencyPolicy, ProposedDependency, Upgrade, same_package};
 pub use egress::{Egress, EgressSession};
 pub use error::GateError;

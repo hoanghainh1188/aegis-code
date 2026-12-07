@@ -2,7 +2,7 @@
 //! [`TestOutput`], so the gate can tell new failures from ones the base
 //! branch already has.
 
-mod dbt;
+pub(crate) mod dbt;
 mod dotnet;
 mod go_test;
 mod gradle;

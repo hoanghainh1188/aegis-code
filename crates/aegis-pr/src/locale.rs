@@ -126,6 +126,12 @@ pub struct PrStrings {
     pub suspects: &'static str,
     /// The end of an error spike's issue (#706): how to ask for a fix.
     pub spike_fix: &'static str,
+    /// A dbt build that fails on its data (#762): the test's key, what it
+    /// tests (`seed`, `source`, `staging model`) and that node's name, all
+    /// already inert.
+    pub data_contract: fn(&str, &str, &str) -> String,
+    /// The heading of the failing rows `dbt show` gave (#762).
+    pub failing_rows: &'static str,
     // A feature's plan for review (#677).
     /// The heading: the number of sub-jobs and the delivery mode.
     pub rfc: fn(usize, &str) -> String,
@@ -364,6 +370,37 @@ fn diagnosis_en(category: &str, confidence: f64) -> String {
         "**Diagnosis**: {category} (confidence {confidence:.2}). Read-only: nothing was changed."
     )
 }
+fn data_contract_en(key: &str, kind: &str, node: &str) -> String {
+    format!(
+        "At the base, `dbt build` fails first on the data test `{key}` of the {kind} `{node}`, \
+         and no model, seed or unit test fails: the data breaks the contract, not the code. \
+         No PR was opened: whether the data or the contract is wrong is for their owner to say."
+    )
+}
+fn data_contract_ja(key: &str, kind: &str, node: &str) -> String {
+    let kind = match kind {
+        "seed" => "シード",
+        "source" => "ソース",
+        _ => "ステージングモデル",
+    };
+    format!(
+        "ベースで `dbt build` が最初に失敗するのは{kind} `{node}` のデータテスト `{key}` で、\
+         モデル、シード、ユニットテストは失敗していません。コードではなくデータが契約に反しています。\
+         PR は作成していません。データと契約のどちらが誤りかは、その担当者が判断してください。"
+    )
+}
+fn data_contract_vi(key: &str, kind: &str, node: &str) -> String {
+    let kind = match kind {
+        "seed" => "seed",
+        "source" => "source",
+        _ => "model staging",
+    };
+    format!(
+        "Trên base, `dbt build` hỏng đầu tiên ở data test `{key}` của {kind} `{node}`, \
+         và không model, seed hay unit test nào hỏng: dữ liệu vi phạm contract, không phải code. \
+         Không có PR nào được mở: dữ liệu hay contract sai là do người phụ trách chúng quyết định."
+    )
+}
 fn diagnosis_ja(category: &str, confidence: f64) -> String {
     format!("**診断**: {category} (確信度 {confidence:.2})。読み取りのみで、何も変更していません。")
 }
@@ -463,6 +500,8 @@ static EN: PrStrings = PrStrings {
     questions: "Questions for the reporter:",
     suspects: "Commits that may have caused it, each checked in the repository's history:",
     spike_fix: "Found by **aegis-code** in production before any ticket. To have it fixed in the code, someone who can write to this repository comments `/aegis fix` here.",
+    data_contract: data_contract_en,
+    failing_rows: "Failing rows, from `dbt show`:",
     rfc: rfc_en,
     rfc_criteria: "Acceptance criteria:",
     rfc_contracts: "Interfaces and contracts:",
@@ -542,6 +581,8 @@ static JA: PrStrings = PrStrings {
     questions: "報告者への質問:",
     suspects: "原因の可能性があるコミット (それぞれリポジトリの履歴で確認済み):",
     spike_fix: "**aegis-code** がチケットより前に本番環境で検知しました。コードで修正するには、このリポジトリに書き込める人がここに `/aegis fix` とコメントしてください。",
+    data_contract: data_contract_ja,
+    failing_rows: "失敗した行 (`dbt show` より):",
     rfc: rfc_ja,
     rfc_criteria: "受け入れ基準:",
     rfc_contracts: "インターフェースと契約:",
@@ -621,6 +662,8 @@ static VI: PrStrings = PrStrings {
     questions: "Câu hỏi cho người báo lỗi:",
     suspects: "Các commit có thể gây ra lỗi, mỗi commit đã đối chiếu trong lịch sử repo:",
     spike_fix: "**aegis-code** phát hiện lỗi này trên production trước khi có ticket. Để sửa trong code, người có quyền ghi vào repo này comment `/aegis fix` tại đây.",
+    data_contract: data_contract_vi,
+    failing_rows: "Các dòng hỏng, lấy từ `dbt show`:",
     rfc: rfc_vi,
     rfc_criteria: "Tiêu chí nghiệm thu:",
     rfc_contracts: "Giao diện và hợp đồng:",

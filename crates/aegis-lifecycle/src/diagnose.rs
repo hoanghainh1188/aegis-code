@@ -393,6 +393,28 @@ pub(crate) fn prompt(
     text
 }
 
+/// `prompt` with the platform's `finding`, when it has one.
+fn with_finding(prompt: String, finding: Option<&str>) -> String {
+    match finding {
+        Some(f) => format!(
+            "{prompt}<platform_finding>\n{}\n</platform_finding>\n{DATA_CONTRACT_NOTE}\n",
+            defang(f)
+        ),
+        None => prompt,
+    }
+}
+
+/// `report` with the platform's `finding` after its heading line.
+fn with_platform_finding(report: String, finding: Option<&str>) -> String {
+    let Some(finding) = finding else {
+        return report;
+    };
+    match report.split_once('\n') {
+        Some((heading, rest)) => format!("{heading}\n\n{finding}\n{rest}"),
+        None => format!("{report}\n\n{finding}"),
+    }
+}
+
 /// The lane's work on `issue`, triaged as `triage`: the report, or a stop
 /// when nothing in it could be checked.
 pub(crate) async fn diagnose<P, S>(
@@ -400,6 +422,50 @@ pub(crate) async fn diagnose<P, S>(
     ledger: &mut IssueLedger<'_, S>,
     issue: &IssueInput,
     triage: &Triage,
+) -> Result<Ending, LifecycleError>
+where
+    P: ModelProvider + Sync,
+    S: LedgerStore + Sync,
+{
+    diagnose_with(platform, ledger, issue, triage, None).await
+}
+
+/// What a dbt build that fails on its data tells Light (#762): the
+/// platform's finding is checked; the report is for whoever owns the data
+/// or the contract, and widening the contract is theirs to decide.
+const DATA_CONTRACT_NOTE: &str = "The platform built the base and found the finding above: \
+the data breaks a data test, the code builds. Write findings and steps for the owner of the \
+data or of the contract. Fixing the feed or its producer is a step; changing or widening the \
+test is a decision for that owner, never the fix you propose.";
+
+/// The lane's work on a dbt ticket whose base build fails on its data
+/// (#762): `finding`, the platform's own and already inert, heads the
+/// report, which is posted even when nothing of Light's could be checked.
+pub(crate) async fn data_contract<P, S>(
+    platform: &Platform<P, S>,
+    ledger: &mut IssueLedger<'_, S>,
+    issue: &IssueInput,
+    finding: &str,
+) -> Result<Ending, LifecycleError>
+where
+    P: ModelProvider + Sync,
+    S: LedgerStore + Sync,
+{
+    let triage = Triage {
+        category: TriageCategory::DataIssue,
+        confidence: 1.0,
+        reason: "the base's dbt build fails first on a data test of upstream data".into(),
+    };
+    diagnose_with(platform, ledger, issue, &triage, Some(finding)).await
+}
+
+/// [`diagnose`], with the platform's own `finding` when it has one.
+async fn diagnose_with<P, S>(
+    platform: &Platform<P, S>,
+    ledger: &mut IssueLedger<'_, S>,
+    issue: &IssueInput,
+    triage: &Triage,
+    finding: Option<&str>,
 ) -> Result<Ending, LifecycleError>
 where
     P: ModelProvider + Sync,
@@ -416,7 +482,7 @@ where
         &platform.provider,
         light,
         DIAGNOSE_SYSTEM,
-        prompt(issue, &files, cfg.repo.locale),
+        with_finding(prompt(issue, &files, cfg.repo.locale), finding),
         MAX_REPORT_TOKENS,
     )
     .await;
@@ -426,6 +492,11 @@ where
                 .model_call(Tier::Light, &light.id, &response.usage)
                 .await?;
             parse_report(&crate::light::reply_text(&response)).unwrap_or_default()
+        }
+        // The platform's own finding stands without Light's.
+        Err(e) if finding.is_some() => {
+            tracing::warn!(issue = %issue.id, error = %e, "the diagnosis has only the platform's finding");
+            RawReport::default()
         }
         Err(e) => return Err(LifecycleError::Provider(e)),
     };
@@ -438,7 +509,7 @@ where
             count(checked.dropped),
         )
         .await?;
-    if checked.is_empty() {
+    if checked.is_empty() && finding.is_none() {
         return Ok(Ending::stop(
             Outcome::StoppedSteps,
             format!(
@@ -448,7 +519,10 @@ where
             ),
         ));
     }
-    let report = redact(&render(triage, &checked, cfg.repo.locale));
+    let report = redact(&with_platform_finding(
+        render(triage, &checked, cfg.repo.locale),
+        finding,
+    ));
     ledger
         .secrets_blocked("diagnosis", count(report.count()))
         .await?;
@@ -593,6 +667,26 @@ mod tests {
             !text.contains("Made up") && !text.contains("No source"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_platform_s_finding_follows_the_heading() {
+        let report = "**Diagnosis**: data_issue\n\nFindings:\n- x".to_owned();
+        assert_eq!(
+            with_platform_finding(report.clone(), Some("The data breaks it.")),
+            "**Diagnosis**: data_issue\n\nThe data breaks it.\n\nFindings:\n- x"
+        );
+        assert_eq!(with_platform_finding(report.clone(), None), report);
+        assert_eq!(
+            with_platform_finding("**Diagnosis**".into(), Some("F")),
+            "**Diagnosis**\n\nF"
+        );
+        let asked = with_finding("<ticket/>\n".into(), Some("F"));
+        assert!(
+            asked.contains("<platform_finding>\nF\n</platform_finding>"),
+            "{asked}"
+        );
+        assert_eq!(with_finding("p".into(), None), "p");
     }
 
     #[test]
