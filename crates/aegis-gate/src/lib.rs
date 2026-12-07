@@ -22,6 +22,7 @@ mod failures;
 mod findings;
 mod gate;
 mod git;
+mod golden_master;
 mod integrity;
 mod parts;
 mod report;

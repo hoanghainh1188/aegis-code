@@ -11,6 +11,7 @@ fix_commit = "24d2a29ef1417a9e4500d42ac17558dc4cba1591"
 source_files = ["models/marts/customers.sql"]
 test_files = ["models/staging/schema.yml", "models/marts/schema.yml", "tests/assert_payments_reconcile.sql", "tests/golden_customers.sql", "seeds/golden_customers.csv", "seeds/raw_customers.csv", "seeds/raw_orders.csv", "seeds/raw_payments.csv"]
 hidden_tests = ["dbt build"]
+changed_tests = ["customers.customer_lifetime_value:golden"]
 body = """
 Finance found that `lifetime_value` in the `customers` mart includes orders whose return is still pending (status `return_pending`).
 

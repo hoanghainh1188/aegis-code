@@ -168,7 +168,7 @@ fn config_of(node: &Value) -> Value {
 
 /// `model.shop.stg_orders` → `stg_orders`; `source.shop.raw.orders` →
 /// `raw.orders`.
-fn short(unique_id: &str) -> String {
+pub(crate) fn short(unique_id: &str) -> String {
     unique_id
         .splitn(3, '.')
         .nth(2)
@@ -177,7 +177,7 @@ fn short(unique_id: &str) -> String {
 }
 
 /// JSON with every object's keys sorted, whatever the map's order.
-fn canonical(value: &Value) -> String {
+pub(crate) fn canonical(value: &Value) -> String {
     fn sorted(value: &Value) -> Value {
         match value {
             Value::Object(map) => {
