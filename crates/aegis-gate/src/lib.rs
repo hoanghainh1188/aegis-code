@@ -11,6 +11,7 @@ mod build_cache;
 mod command;
 mod data_contract;
 mod dbt_manifest;
+mod dbt_profile;
 mod dependency_policy;
 mod deps;
 mod egress;

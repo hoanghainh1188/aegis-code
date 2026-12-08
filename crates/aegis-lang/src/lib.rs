@@ -53,8 +53,8 @@ pub use profile::{
     TestOutput, find_reports, glob_match, path_glob,
 };
 pub use resolve::{
-    CustomHarness, GateOverrides, GatePlan, ProfileOverrides, ReferenceUpdate, ResolvedProfile,
-    SkipReason, Step, StepOverride, TreeOverride,
+    CustomHarness, DbtTarget, GateOverrides, GatePlan, ProfileOverrides, ReferenceUpdate,
+    ResolvedProfile, SkipReason, Step, StepOverride, TreeOverride,
 };
 pub use symbols::{Symbol, SymbolKind, has_symbol_query, symbols, symbols_in};
 pub use syntax::{MAX_SOURCE_BYTES, SyntaxError, has_grammar, syntax_errors, syntax_errors_in};

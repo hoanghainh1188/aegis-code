@@ -36,6 +36,28 @@ PATH=$PWD/.venv-726/bin:$PATH AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1 AEGIS_EVAL_DBT
 
 Each gate run prints a `| case | variant | pass/FAIL | failed steps | test ms | total ms |` row. Results: [docs/measurements/2026-12-05-data-pipeline-research.md](../../docs/measurements/2026-12-05-data-pipeline-research.md).
 
+## In the sandbox (#764)
+
+[`crates/aegis-gate/tests/dbt_sandbox_eval.rs`](../../crates/aegis-gate/tests/dbt_sandbox_eval.rs) runs `dbt-shop` through the gate in Docker, as a deployment would (ADR 0022 Decision 6): dbt from the `aegis-sandbox-dbt` image (`docker/dbt`), every step in a fresh container with `--network none`, and the gate's own offline `profiles.yml` (`DBT_PROFILES_DIR`), never the repo's. The repo's commands carry no `--profiles-dir`. `gate.dbt_target = "postgres"` builds on a `postgres:16-alpine` sidecar (ADR 0013) through the `PG*` variables of its `test_env`; the default is DuckDB under the project's `target/`. The cases skip without Docker or the images, unless `AEGIS_REQUIRE_DOCKER=1`.
+
+```bash
+docker build -t aegis-sandbox-python docker/python
+docker build -t aegis-sandbox-dbt docker/dbt
+docker pull postgres:16-alpine
+AEGIS_REQUIRE_DOCKER=1 cargo test -p aegis-gate --test dbt_sandbox_eval -- --nocapture --test-threads=1
+```
+
+Three runs on an Apple M-series machine (Docker Desktop 29.10, arm64), in ms:
+
+| Target | Variant | Gate | `lint` (`dbt parse`) | `test` | Total |
+| --- | --- | :---: | ---: | ---: | ---: |
+| DuckDB | `dbt-01` fix | pass | 1 859–2 044 | 7 484–7 763 | 12 861–13 100 |
+| DuckDB | fix that also edits `profiles.yml` | blocked at `dependencies` | — | — | 150–165 |
+| PostgreSQL sidecar | `dbt-01` fix | pass | 1 755–1 879 | 1 737–1 767 | 10 253–10 570 |
+| PostgreSQL sidecar | unrelated patch (no repro) | pass, test fails on the base too | 1 708–1 854 | 3 140–3 314 | 12 464–12 903 |
+
+On DuckDB the test step includes the Golden Master (#763), two more builds and the marts' `dbt show`s; on a sidecar it is not recorded. The total includes starting the sidecar, the base checkout and every container. The unrelated patch passes because, without a reproduction, the gate only checks that nothing new fails; the test step reports that its failures fail on the base too, so the sidecar did build the base.
+
 ## Live run with the model (#735)
 
 The cases above go straight through the gate. To measure the agent on them (ADR 0022: ≥ 35 % accepted, ≤ $4/PR, 0 regressions), [`scripts/eval/data_pipeline_repos.py`](../../scripts/eval/data_pipeline_repos.py) turns the 8 agent cases (all but `dbt-06`, a gate-only mutant, and the public `jaffle_shop` cases) into an `aegis-local eval` set:

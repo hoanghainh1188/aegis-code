@@ -21,7 +21,10 @@ effort = "high"
 state_dir = ".workspace/state"
 pricing = "config/pricing.toml"
 step_timeout_s = 1800
-# On the machine: no sandbox image has dbt yet (ADR 0022, follow-up (d)).
+# On the machine, as measured for #735. To run in the sandbox (#764), set
+# `sandbox = true`, `image = "aegis-sandbox-dbt"` in [repo.overrides] and
+# drop `--profiles-dir .` from the gate's commands: the gate then supplies
+# its own offline profiles.yml (eval/data-pipeline/README.md).
 # The gate's tools come from the PATH `aegis-local` runs with; see
 # eval/data-pipeline/README.md.
 sandbox = false

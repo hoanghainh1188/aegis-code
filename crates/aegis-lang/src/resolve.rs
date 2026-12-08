@@ -65,6 +65,21 @@ pub struct GateOverrides {
     /// Compare the project's marts with the base revision's (#763, ADR
     /// 0022 prerequisite 4); on by default with `test_output = "dbt"`.
     pub golden_master: Option<bool>,
+    /// The database of the `profiles.yml` the gate writes for a dbt
+    /// project (#764, ADR 0022 Decision 6); DuckDB by default.
+    pub dbt_target: Option<DbtTarget>,
+}
+
+/// The offline CI target of the `profiles.yml` the gate supplies to a dbt
+/// project (#764): never the repo's own, which may hold credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DbtTarget {
+    /// In-process DuckDB, a file under the project's `target/`.
+    Duckdb,
+    /// A PostgreSQL sidecar (ADR 0013), reached through the `PG*`
+    /// variables its `test_env` sets.
+    Postgres,
 }
 
 /// How the gate updates the reference outputs of declared tests (#105).
@@ -155,6 +170,8 @@ pub struct GatePlan {
     /// Record the marts on the base revision and compare the patch's with
     /// them (#763): a dbt repo's, unless it turns it off.
     pub golden_master: bool,
+    /// The `profiles.yml` the gate supplies, for a dbt repo only (#764).
+    pub dbt_target: Option<DbtTarget>,
 }
 
 /// Reruns of a suspected new failure when neither profile nor repo says.
@@ -230,6 +247,7 @@ impl Profile {
             reruns: o.reruns.or(self.gate.reruns).unwrap_or(DEFAULT_RERUNS),
             test_manifest: None,
             golden_master: false,
+            dbt_target: None,
         };
         let test_manifest = match (&o.test_manifest, gate.test_output) {
             (Some(c), _) => Some(c.clone()),
@@ -258,9 +276,15 @@ impl Profile {
                     .into(),
             ));
         }
+        if o.dbt_target.is_some() && !dbt {
+            return Err(invalid(
+                "gate.dbt_target writes a dbt profile: it needs gate.test_output = \"dbt\"".into(),
+            ));
+        }
         let gate = GatePlan {
             test_manifest,
             golden_master: dbt && o.golden_master != Some(false),
+            dbt_target: dbt.then(|| o.dbt_target.unwrap_or(DbtTarget::Duckdb)),
             ..gate
         };
         if !(1..=MAX_RERUNS).contains(&gate.reruns) {
@@ -448,7 +472,7 @@ impl ResolvedProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CoverageFormat, Language, Profiles, TestOutput};
+    use crate::{CoverageFormat, DbtTarget, Language, Profiles, TestOutput};
 
     fn python() -> Profile {
         Profiles::builtin()
@@ -910,6 +934,32 @@ mod tests {
         );
         // Only a dbt project has marts.
         assert!(golden("[gate]\ngolden_master = true\n").is_err());
+    }
+
+    #[test]
+    fn a_dbt_repo_gets_the_gates_profile_on_duckdb_unless_it_names_postgres() {
+        let python = Profiles::builtin()
+            .unwrap()
+            .get(Language::Python)
+            .unwrap()
+            .clone();
+        let dbt = "[gate]\nlint = [\"dbt\", \"parse\"]\ntest = [\"dbt\", \"build\"]\n\
+                   test_output = \"dbt\"\n";
+        let target = |toml: &str| python.resolve(&overrides(toml)).map(|p| p.gate.dbt_target);
+        assert_eq!(target(dbt).unwrap(), Some(DbtTarget::Duckdb));
+        assert_eq!(
+            target(&format!("{dbt}dbt_target = \"postgres\"\n")).unwrap(),
+            Some(DbtTarget::Postgres)
+        );
+        assert_eq!(
+            python
+                .resolve(&ProfileOverrides::default())
+                .unwrap()
+                .gate
+                .dbt_target,
+            None
+        );
+        assert!(target("[gate]\ndbt_target = \"duckdb\"\n").is_err());
     }
 
     #[test]

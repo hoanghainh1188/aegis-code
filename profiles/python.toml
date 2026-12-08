@@ -49,6 +49,12 @@ upgrade = ["uv", "lock", "--upgrade-package", "{package}=={version}"]
 protected = [
     "pip.conf",
     "uv.toml",
+    # dbt and Airflow connection settings may hold warehouse credentials;
+    # the gate supplies its own offline dbt profile (#764, ADR 0022).
+    "profiles.yml",
+    "**/.dbt/**",
+    "airflow.cfg",
+    "airflow_settings.yaml",
 ]
 
 [sandbox]

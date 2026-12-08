@@ -346,6 +346,13 @@ fn check_parts(parts: &[GatePart<'_>]) -> Result<(), GateError> {
 }
 
 pub fn run_gate(req: &GateRequest<'_>) -> Result<GateReport, GateError> {
+    match crate::dbt_profile::supply(req)? {
+        Some(dbt) => run_checked(&dbt),
+        None => run_checked(req),
+    }
+}
+
+fn run_checked(req: &GateRequest<'_>) -> Result<GateReport, GateError> {
     let repo = req
         .repo
         .canonicalize()
