@@ -260,14 +260,11 @@ fn dbt_shop_passes_the_sandboxed_gate_on_a_postgres_sidecar() {
         return;
     }
     let prof = dbt_profile("postgres");
-    let (report, elapsed) = timed(&fixed_rename(), &prof, Some(postgres()));
+    let fixed = fixed_rename();
+    let (report, elapsed) = timed(&fixed, &prof, Some(postgres()));
     row("postgres sidecar", "dbt-01 fix", &report, elapsed);
     assert!(report.passed());
-
     // dbt built on the sidecar, not on a DuckDB file of the gate's profile.
-    let fixed = fixed_rename();
-    let (report, _) = timed(&fixed, &prof, Some(postgres()));
-    assert!(report.passed());
     assert!(!fixed.dir().join(DUCKDB_FILE).exists());
 
     // On the sidecar the base really fails: an unrelated patch passes only
@@ -294,4 +291,7 @@ fn dbt_shop_passes_the_sandboxed_gate_on_a_postgres_sidecar() {
         .find(|s| s.name == StepName::Test)
         .unwrap();
     assert!(test.fails_on_base, "{}", test.detail);
+    // The base fails in the model reading the renamed column, not on a
+    // missing database.
+    assert!(test.detail.contains("stg_payments"), "{}", test.detail);
 }
