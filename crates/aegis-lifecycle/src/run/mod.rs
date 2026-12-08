@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use aegis_aci::{MAP_FORMAT, REDACTED_MARKER, Workspace, load_or_create_summary, redact};
 use aegis_gate::{
-    BuildCache, CLIENT_ENV, CancelToken, DependencyPolicy, Egress, FetchStep, GatePart, GateReport,
-    GateRequest, Hardening, ReferenceGroup, Runner, Sandbox, SonarStep, StepName, StepStatus,
-    WORKDIR, failing_tests_with, run_gate,
+    BuildCache, CLIENT_ENV, CancelToken, DbtProfile, DependencyPolicy, Egress, FetchStep, GatePart,
+    GateReport, GateRequest, Hardening, ReferenceGroup, Runner, Sandbox, SonarStep, StepName,
+    StepStatus, WORKDIR, failing_tests_with, run_gate,
 };
 use aegis_lang::{AllowList, ProfilePart, Profiles, RepoProfiles, ResolvedProfile};
 use aegis_ledger::{
@@ -645,7 +645,8 @@ mod tests {
         // gate's steps there do.
         let cfg = monorepo(true);
         let profiles = cfg.repo.profiles(&Profiles::builtin().unwrap()).unwrap();
-        let file: toml::Table = toml::from_str(&parts_file(&cfg, &profiles).unwrap()).unwrap();
+        let file: toml::Table =
+            toml::from_str(&parts_file(&cfg, &profiles, None).unwrap()).unwrap();
         let part = &file["part"].as_array().unwrap()[0];
         assert_eq!(part["dir"].as_str(), Some("py"));
         let mounts: Vec<(String, String)> = part["mounts"]
@@ -706,6 +707,84 @@ test_env = { DATABASE_URL = "postgres://postgres:5432/t" }"#,
         // None declared: no flag.
         cfg.repo.sidecars.clear();
         assert!(!aci(&cfg).contains(&"--sidecars".to_owned()));
+    }
+
+    #[test]
+    fn run_tests_builds_a_dbt_project_on_the_gate_s_profile() {
+        // #776: the agent's `run_tests` reads the `profiles.yml` the gate
+        // writes, in the root's container and each part's, or on the
+        // machine, never the repo's own.
+        let mut cfg = monorepo(true);
+        cfg.repo.language = aegis_lang::Language::Python;
+        cfg.repo.overrides =
+            toml::from_str("[gate]\ntest_output = \"dbt\"\ndbt_target = \"postgres\"\n").unwrap();
+        let profiles = cfg.repo.profiles(&Profiles::builtin().unwrap()).unwrap();
+        let job_dir = cfg.run.state_dir.join("jobs/dbt");
+        let tree = job_dir.join("repo");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join("dbt_project.yml"), "name: shop\nprofile: shop\n").unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(&tree)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "base"]);
+        let aci = |cfg: &RunConfig| {
+            let specs = tool_specs(cfg, &profiles, &tree, &job_dir).unwrap();
+            specs.into_iter().find(|s| s.name == "aci").unwrap().args
+        };
+        let args = aci(&cfg);
+        let dir = job_dir.join("dbt-profile").canonicalize().unwrap();
+        let written = std::fs::read_to_string(dir.join("profiles.yml")).unwrap();
+        assert!(written.contains("\"shop\":\n  target: ci\n"), "{written}");
+        assert!(written.contains("type: postgres"), "{written}");
+        let pair = |flag: &str, value: &str| args.windows(2).any(|w| w[0] == flag && w[1] == value);
+        let mount = format!("{}:{}", dir.display(), DbtProfile::MOUNT);
+        assert!(pair("--format-mount", &mount), "{args:?}");
+        assert!(
+            pair("--test-env", "DBT_PROFILES_DIR=/aegis-dbt"),
+            "{args:?}"
+        );
+        // The part `py` mounts it as the gate's part steps do.
+        let at = args.iter().position(|a| a == "--parts").unwrap();
+        let parts: toml::Table =
+            toml::from_str(&std::fs::read_to_string(&args[at + 1]).unwrap()).unwrap();
+        let mounts = parts["part"][0]["mounts"].as_array().unwrap();
+        assert!(
+            mounts
+                .iter()
+                .any(|m| m["path"].as_str() == Some(DbtProfile::MOUNT)
+                    && m["host"].as_str() == Some(&*dir.display().to_string())),
+            "{mounts:?}"
+        );
+        // On the machine, the variable names the directory itself.
+        cfg.run.sandbox = false;
+        let args = aci(&cfg);
+        let value = format!("DBT_PROFILES_DIR={}", dir.display());
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--test-env" && w[1] == value),
+            "{args:?}"
+        );
+        assert!(!args.iter().any(|a| a == "--format-mount"), "{args:?}");
+        // A repo that is not dbt's gets none.
+        let rust = monorepo(true);
+        let profiles = rust.repo.profiles(&Profiles::builtin().unwrap()).unwrap();
+        let rust_dir = job_dir.join("rust");
+        std::fs::create_dir_all(&rust_dir).unwrap();
+        let specs = tool_specs(&rust, &profiles, &tree, &rust_dir).unwrap();
+        let args = &specs.iter().find(|s| s.name == "aci").unwrap().args;
+        assert!(
+            !args.iter().any(|a| a.starts_with("DBT_PROFILES_DIR")),
+            "{args:?}"
+        );
     }
 
     #[test]
@@ -786,7 +865,8 @@ test_env = { DATABASE_URL = "postgres://postgres:5432/t" }"#,
     fn without_the_sandbox_a_part_mounts_nothing() {
         let cfg = monorepo(false);
         let profiles = cfg.repo.profiles(&Profiles::builtin().unwrap()).unwrap();
-        let file: toml::Table = toml::from_str(&parts_file(&cfg, &profiles).unwrap()).unwrap();
+        let file: toml::Table =
+            toml::from_str(&parts_file(&cfg, &profiles, None).unwrap()).unwrap();
         let part = &file["part"].as_array().unwrap()[0];
         assert_eq!(part["mounts"].as_array().map(Vec::len), Some(0));
     }

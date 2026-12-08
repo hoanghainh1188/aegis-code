@@ -7,10 +7,13 @@
 //! the data's: it goes to the diagnosis lane with the rows `dbt show`
 //! previews, and no PR is opened. aegis does not widen a contract.
 //!
+//! The build runs on the gate's target (#776): its `profiles.yml`, never
+//! the repo's, and the repo's sidecars, fresh, when the target is one.
+//!
 //! Anything else, including a check that cannot run, leaves the ticket to
 //! the fix loop, as before.
 
-use aegis_gate::{DataContractFailure, MANIFEST_PATH};
+use aegis_gate::{DataContractFailure, MANIFEST_PATH, SidecarSession};
 use aegis_lang::TestOutput;
 
 use super::*;
@@ -89,30 +92,83 @@ pub(crate) async fn at_base(
             inner.cancel();
         }
     }));
+    let dbt = dbt_profile(
+        profiles,
+        tree,
+        &base,
+        &job_dir.join("data-contract-dbt-profile"),
+    )?;
+    let sandbox = sandbox(cfg, part)?.map(|s| Sandbox {
+        mounts: s
+            .mounts
+            .into_iter()
+            .chain(dbt.as_ref().map(DbtProfile::mount))
+            .collect(),
+        ..s
+    });
+    let (sandbox, services) = match with_sidecars(cfg, sandbox).await {
+        Ok(started) => started,
+        Err(why) => {
+            tracing::info!(issue = %issue.id, %why, "the data-contract check did not run");
+            return Ok(None);
+        }
+    };
     let runner = Runner {
-        env: vec![],
+        env: dbt.map(|d| d.env(sandbox.is_some())).into_iter().collect(),
         timeout: Duration::from_secs(cfg.run.step_timeout_s),
         cancel: gate_cancel,
-        sandbox: sandbox(cfg, part)?,
+        sandbox,
     };
     let dir = tree.join(&part.dir);
     let log = |name: &str| job_dir.join(format!("data-contract-{name}.log"));
-    let built = output(&runner, build.clone(), &dir, log("build")).await?;
-    output(&runner, manifest, &dir, log("manifest")).await?;
-    if cancel.is_cancelled() {
-        return Ok(None);
+    let found = async {
+        let built = output(&runner, build.clone(), &dir, log("build")).await?;
+        output(&runner, manifest, &dir, log("manifest")).await?;
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let manifest = std::fs::read_to_string(dir.join(MANIFEST_PATH)).unwrap_or_default();
+        let Some(failure) = aegis_gate::data_contract_failure(&built, &manifest) else {
+            return Ok(None);
+        };
+        // The rows, from the database the build left: shown when dbt gives
+        // them, the ticket routed either way.
+        let rows = match aegis_gate::show_command(&build, &failure.test) {
+            Some(show) => {
+                aegis_gate::failing_rows(&output(&runner, show, &dir, log("show")).await?)
+            }
+            None => None,
+        };
+        Ok(Some(DataContract { failure, rows }))
     }
-    let manifest = std::fs::read_to_string(dir.join(MANIFEST_PATH)).unwrap_or_default();
-    let Some(failure) = aegis_gate::data_contract_failure(&built, &manifest) else {
-        return Ok(None);
+    .await;
+    // Removing the sidecars waits on `docker`: off the async workers.
+    if let Some(services) = services {
+        let _ = tokio::task::spawn_blocking(move || drop(services)).await;
+    }
+    found
+}
+
+/// `sandbox` on the repo's sidecars, started fresh for the check, as the
+/// gate's test steps reach them; the session removes them when dropped.
+/// `Err` is why the check cannot reach them: they did not start, or the
+/// run has no sandbox to start them in.
+async fn with_sidecars(
+    cfg: &RunConfig,
+    sandbox: Option<Sandbox>,
+) -> Result<(Option<Sandbox>, Option<SidecarSession>), String> {
+    if sandbox.is_none() && !cfg.repo.sidecars.is_empty() {
+        return Err("the repo's sidecars run only in the sandbox".into());
+    }
+    let (Some(sandbox), Some(sidecars)) = (sandbox.clone(), cfg.repo.gate_sidecars(&cfg.run))
+    else {
+        return Ok((sandbox, None));
     };
-    // The rows, from the database the build left: shown when dbt gives
-    // them, the ticket routed either way.
-    let rows = match aegis_gate::show_command(&build, &failure.test) {
-        Some(show) => aegis_gate::failing_rows(&output(&runner, show, &dir, log("show")).await?),
-        None => None,
-    };
-    Ok(Some(DataContract { failure, rows }))
+    let session = tokio::task::spawn_blocking(move || sidecars.start())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("the sidecars did not start: {e}"))?;
+    Ok((Some(session.sandbox_for(&sandbox)), Some(session)))
 }
 
 /// The platform's own finding, as the diagnosis report shows it: every

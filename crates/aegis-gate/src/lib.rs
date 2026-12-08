@@ -41,6 +41,7 @@ pub use data_contract::{
     DataContractFailure, MANIFEST_PATH, MAX_ROWS, Upstream, data_contract_failure, failing_rows,
     show_command,
 };
+pub use dbt_profile::DbtProfile;
 pub use dependency_policy::{DependencyPolicy, ProposedDependency, Upgrade, same_package};
 pub use egress::{Egress, EgressSession};
 pub use error::GateError;
