@@ -210,6 +210,55 @@ pub struct ResolvedProfile {
     pub image: String,
 }
 
+/// Hosts `dbt deps` reaches (#777): the Hub's index, the tarballs it points
+/// to, and git packages on GitHub. Others go in the repo's `fetch_hosts`.
+pub const DBT_FETCH_HOSTS: [&str; 3] = ["hub.getdbt.com", "codeload.github.com", "github.com"];
+
+/// A dbt project's fetch when the repo names none (#777): `dbt deps`, run
+/// from Python so that the gate's `dbt_packages/` mount survives it. dbt
+/// empties its install directory and then removes it, which a mount point
+/// refuses (`EBUSY`) once it is empty; that refusal is the only one let
+/// through. Without `package-lock.yml`, `dbt deps` would resolve the
+/// packages anew and write the lock into the tree, so it is refused; a
+/// project with no packages has nothing to fetch.
+const DBT_FETCH: &str = r#"import errno, os, sys
+if not any(os.path.isfile(f) for f in ("packages.yml", "dependencies.yml")):
+    sys.exit(0)
+if not os.path.isfile("package-lock.yml"):
+    sys.exit("aegis: packages.yml or dependencies.yml needs a package-lock.yml: "
+             "run `dbt deps` and commit it")
+from dbt_common.clients import system
+rmtree = system.rmtree
+def keep_mount(path):
+    try:
+        return rmtree(path)
+    except OSError as e:
+        if e.errno != errno.EBUSY or not os.path.isdir(path) or os.listdir(path):
+            raise
+system.rmtree = keep_mount
+from dbt.cli.main import dbtRunner
+sys.exit(0 if dbtRunner().invoke(["deps"]).success else 1)
+"#;
+
+/// What a dbt project adds to the Python profile's dependencies (#777):
+/// its packages, installed in the tree's `dbt_packages/` and kept outside
+/// it like a venv, and the files that change them.
+fn with_dbt_packages(profile: &Profile) -> Profile {
+    let mut p = profile.clone();
+    let add = |list: &mut Vec<String>, items: &[&str]| {
+        for item in items {
+            if !list.iter().any(|x| x == item) {
+                list.push((*item).to_owned());
+            }
+        }
+    };
+    let deps = &mut p.dependencies;
+    add(&mut deps.dirs, &["dbt_packages"]);
+    add(&mut deps.manifests, &["packages.yml", "dependencies.yml"]);
+    add(&mut deps.lockfiles, &["package-lock.yml"]);
+    p
+}
+
 impl Profile {
     pub fn resolve(&self, overrides: &ProfileOverrides) -> Result<ResolvedProfile, LangError> {
         let invalid = |message: String| LangError::InvalidOverrides {
@@ -340,8 +389,17 @@ impl Profile {
             c.check_placeholders(&[Placeholder::File], required)
                 .map_err(|e| invalid(format!("edit_format: {e}")))?;
         }
-        let fetch = step(&self.dependencies.fetch, &overrides.fetch).map_err(invalid)?;
+        let fetch = match (dbt, &overrides.fetch) {
+            (true, None) => Step::Run(
+                CommandTemplate::try_from(vec!["python".into(), "-c".into(), DBT_FETCH.into()])
+                    .expect("a valid command"),
+            ),
+            _ => step(&self.dependencies.fetch, &overrides.fetch).map_err(invalid)?,
+        };
         let mut fetch_hosts = self.dependencies.fetch_hosts.clone();
+        if dbt {
+            fetch_hosts.extend(DBT_FETCH_HOSTS.map(str::to_owned));
+        }
         for host in &overrides.fetch_hosts {
             if !plain_host(host) {
                 return Err(invalid(format!("fetch_hosts: `{host}` is not a host name")));
@@ -378,7 +436,10 @@ impl Profile {
             None => self.sandbox.image.clone(),
         };
         Ok(ResolvedProfile {
-            profile: self.clone(),
+            profile: match dbt {
+                true => with_dbt_packages(self),
+                false => self.clone(),
+            },
             gate,
             edit_format,
             edit_stdin,
@@ -960,6 +1021,54 @@ mod tests {
             None
         );
         assert!(target("[gate]\ndbt_target = \"duckdb\"\n").is_err());
+    }
+
+    #[test]
+    fn a_dbt_repo_fetches_its_packages_and_checks_their_lock() {
+        let python = Profiles::builtin()
+            .unwrap()
+            .get(Language::Python)
+            .unwrap()
+            .clone();
+        let dbt = "[gate]\nlint = [\"dbt\", \"parse\"]\ntest = [\"dbt\", \"build\"]\n\
+                   test_output = \"dbt\"\n";
+        let r = python.resolve(&overrides(dbt)).unwrap();
+        let argv = r.fetch.command().unwrap().argv();
+        assert_eq!(argv[..2], ["python", "-c"]);
+        assert!(argv[2].contains("package-lock.yml") && argv[2].contains("invoke([\"deps\"])"));
+        for host in DBT_FETCH_HOSTS {
+            assert!(r.fetch_hosts.iter().any(|h| h == host), "{host}");
+        }
+        let deps = &r.profile.dependencies;
+        assert!(deps.dirs.iter().any(|d| d == "dbt_packages"));
+        assert!(deps.manifests.iter().any(|m| m == "packages.yml"));
+        assert!(deps.manifests.iter().any(|m| m == "dependencies.yml"));
+        assert!(deps.lockfiles.iter().any(|l| l == "package-lock.yml"));
+
+        // The repo's own fetch wins, and still installs where the gate looks.
+        let own = python
+            .resolve(&overrides(&format!("fetch = [\"make\", \"deps\"]\n{dbt}")))
+            .unwrap();
+        assert_eq!(own.fetch.command().unwrap().argv(), ["make", "deps"]);
+        assert!(
+            own.profile
+                .dependencies
+                .dirs
+                .iter()
+                .any(|d| d == "dbt_packages")
+        );
+        let off = python
+            .resolve(&overrides(&format!("fetch = false\n{dbt}")))
+            .unwrap();
+        assert_eq!(off.fetch, Step::Skipped(SkipReason::DisabledByRepo));
+
+        // A Python repo that is not a dbt project keeps the profile's.
+        let plain = python.resolve(&ProfileOverrides::default()).unwrap();
+        assert_eq!(
+            plain.fetch.command().unwrap().argv(),
+            ["uv", "sync", "--frozen"]
+        );
+        assert_eq!(plain.profile, python);
     }
 
     #[test]

@@ -50,6 +50,7 @@ pub fn read_lockfile(
         (Language::Rust, "Cargo.lock") => cargo_lock(text),
         (Language::Python, "uv.lock") => python_lock::uv_lock(text),
         (Language::Python, "poetry.lock") => python_lock::poetry_lock(text),
+        (Language::Python, "package-lock.yml") => crate::dbt_lock::package_lock(text),
         (Language::Go, "go.mod") => go_lock::go_mod(text),
         (Language::TypeScript, "package-lock.json") => npm_lock::package_lock(text),
         (Language::TypeScript, "pnpm-lock.yaml") => pnpm_lock::pnpm_lock(text),
