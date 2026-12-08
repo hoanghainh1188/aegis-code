@@ -8,18 +8,20 @@ use super::*;
 pub(super) const INDEX_DIR: &str = "{index_dir}";
 
 /// `repo.dirs` as the ACI's `--parts` file (`[[part]]`, #71), with the
-/// mounts of each part's gate steps (its `.venv`, caches, #198).
+/// mounts of each part's gate steps (its `.venv`, caches, #198), and the
+/// gate's dbt profile in every part's, as the gate mounts it (#776).
 pub(super) fn parts_file(
     cfg: &RunConfig,
     profiles: &RepoProfiles,
+    dbt: Option<&DbtProfile>,
 ) -> Result<String, LifecycleError> {
     let mut parts = Vec::new();
     // `RepoProfiles` keeps the order of `repo.dirs`, after the root.
     for (d, p) in cfg.repo.dirs.iter().zip(&profiles.parts()[1..]) {
         let mounts: Vec<toml::Value> = sandbox(cfg, p)?
-            .map(|s| s.mounts)
-            .unwrap_or_default()
+            .map(|s| s.mounts.into_iter().chain(dbt.map(DbtProfile::mount)))
             .into_iter()
+            .flatten()
             .map(|(host, inside)| {
                 let mut mount = toml::Table::new();
                 mount.insert("host".into(), host.display().to_string().into());
@@ -86,9 +88,12 @@ pub(crate) fn tool_specs(
         "--test-dir".into(),
         job_dir.join("run_tests").display().to_string(),
     ];
+    // `run_tests` builds a dbt project on the gate's target, not the
+    // repo's own `profiles.yml` (#776). The agent's tree is on the base.
+    let dbt = dbt_profile(profiles, tree, "HEAD", &job_dir.join("dbt-profile"))?;
     if !cfg.repo.dirs.is_empty() {
         let parts = job_dir.join("parts.toml");
-        std::fs::write(&parts, parts_file(cfg, profiles)?)
+        std::fs::write(&parts, parts_file(cfg, profiles, dbt.as_ref())?)
             .map_err(|e| LifecycleError::io(&parts, &e))?;
         args.extend(["--parts".into(), parts.display().to_string()]);
     }
@@ -100,7 +105,16 @@ pub(crate) fn tool_specs(
         Some(_) => docker_client_env(|k| std::env::var(k).ok()),
         None => vec![],
     };
+    let dbt_env = dbt.as_ref().map(|d| d.env(sandboxed.is_some()));
     if let Some(sandbox) = sandboxed {
+        let sandbox = Sandbox {
+            mounts: sandbox
+                .mounts
+                .into_iter()
+                .chain(dbt.map(|d| d.mount()))
+                .collect(),
+            ..sandbox
+        };
         args.extend([
             "--format-image".into(),
             profile.image.clone(),
@@ -136,6 +150,9 @@ pub(crate) fn tool_specs(
                 .map_err(|e| LifecycleError::io(&file, &e))?;
             args.extend(["--sidecars".into(), file.display().to_string()]);
         }
+    }
+    if let Some((key, value)) = dbt_env {
+        args.extend(["--test-env".into(), format!("{key}={value}")]);
     }
     let mut specs = vec![McpServerSpec {
         name: "aci".into(),

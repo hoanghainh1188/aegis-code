@@ -3,9 +3,11 @@
 //! a PostgreSQL sidecar, in place of the repo's own, which may hold
 //! warehouse credentials and is protected. `DBT_PROFILES_DIR` points every
 //! command at it; dbt reads that before a `profiles.yml` in the working
-//! directory, and an explicit `--profiles-dir` before both.
+//! directory, and an explicit `--profiles-dir` before both. The job's
+//! other dbt commands, the agent's `run_tests` and the data-contract check
+//! (#776), read the same file through [`DbtProfile`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aegis_lang::DbtTarget;
 
@@ -20,6 +22,60 @@ pub(crate) const PROFILES_DIR_VAR: &str = "DBT_PROFILES_DIR";
 /// The profile name when `dbt_project.yml` names none: dbt's own default.
 const DEFAULT_PROFILE: &str = "default";
 
+/// The gate's `profiles.yml`, written for a revision and the tree on top
+/// of it, for a command the gate does not run (#776).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbtProfile {
+    dir: PathBuf,
+}
+
+impl DbtProfile {
+    /// Where a sandbox mounts the profile's directory, read-only.
+    pub const MOUNT: &'static str = MOUNT;
+    /// The variable dbt reads its profile directory from.
+    pub const VAR: &'static str = PROFILES_DIR_VAR;
+
+    /// Writes `dir/profiles.yml` for `target`, with a profile for the name
+    /// in `dbt_project.yml` at `base` and the one in `tree`'s, so a patch
+    /// that renames the profile does not leave the base without one. Only
+    /// a project at the root of `tree` is read.
+    pub fn write(
+        tree: &Path,
+        base: &str,
+        target: DbtTarget,
+        dir: &Path,
+    ) -> Result<Self, GateError> {
+        let on_base = git::show(tree, base, PROJECT)?;
+        let on_tree = std::fs::read_to_string(tree.join(PROJECT)).ok();
+        let names = names([on_base.as_deref(), on_tree.as_deref()]);
+        std::fs::create_dir_all(dir).map_err(|e| GateError::io(dir, &e))?;
+        let file = dir.join("profiles.yml");
+        std::fs::write(&file, render(&names, target)).map_err(|e| GateError::io(&file, &e))?;
+        let dir = dir.canonicalize().map_err(|e| GateError::io(dir, &e))?;
+        Ok(Self { dir })
+    }
+
+    /// The directory holding `profiles.yml`.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The read-only mount of the directory in a sandbox.
+    pub fn mount(&self) -> (PathBuf, String) {
+        (self.dir.clone(), MOUNT.to_owned())
+    }
+
+    /// `DBT_PROFILES_DIR` for a command: the mount in a sandbox, the
+    /// directory itself on the machine.
+    pub fn env(&self, sandboxed: bool) -> (String, String) {
+        let seen = match sandboxed {
+            true => MOUNT.to_owned(),
+            false => self.dir.display().to_string(),
+        };
+        (PROFILES_DIR_VAR.to_owned(), seen)
+    }
+}
+
 /// `req` with the gate's `profiles.yml` written and every command pointed
 /// at it, in every part's sandbox too; `None` for a repo that is not a dbt
 /// project. Only a project at the repo root is read: one in a part's
@@ -29,45 +85,30 @@ pub(crate) fn supply<'a>(req: &GateRequest<'a>) -> Result<Option<GateRequest<'a>
     let Some(target) = req.profile.gate.dbt_target else {
         return Ok(None);
     };
-    // The base revision runs with the same profile: a patch that renames
-    // the project's profile must not leave the base without one.
-    let on_base = git::show(req.repo, req.base, PROJECT)?;
-    let on_patch = std::fs::read_to_string(req.repo.join(PROJECT)).ok();
-    let names = names([on_base.as_deref(), on_patch.as_deref()]);
-    let dir = req.work_dir.join(DIR);
-    std::fs::create_dir_all(&dir).map_err(|e| GateError::io(&dir, &e))?;
-    let file = dir.join("profiles.yml");
-    std::fs::write(&file, render(&names, target)).map_err(|e| GateError::io(&file, &e))?;
-    let dir = dir.canonicalize().map_err(|e| GateError::io(&dir, &e))?;
+    let profile = DbtProfile::write(req.repo, req.base, target, &req.work_dir.join(DIR))?;
     let mut supplied = req.clone();
     let sandboxes = supplied
         .sandbox
         .iter_mut()
         .chain(supplied.parts.iter_mut().filter_map(|p| p.sandbox.as_mut()));
-    point(sandboxes, &mut supplied.env, &dir);
+    point(sandboxes, &mut supplied.env, &profile);
     Ok(Some(supplied))
 }
 
-/// Mounts `dir` in every sandbox and points `DBT_PROFILES_DIR` at it,
-/// replacing one the run set: at the mount in a container, at `dir` itself
-/// on the machine.
+/// Mounts the profile in every sandbox and points `DBT_PROFILES_DIR` at
+/// it, replacing one the run set.
 fn point<'s>(
     sandboxes: impl Iterator<Item = &'s mut Sandbox>,
     env: &mut Vec<(String, String)>,
-    dir: &Path,
+    profile: &DbtProfile,
 ) {
     let mut sandboxed = false;
     for sandbox in sandboxes {
-        sandbox.mounts.push((dir.to_path_buf(), MOUNT.to_owned()));
+        sandbox.mounts.push(profile.mount());
         sandboxed = true;
     }
-    let seen = if sandboxed {
-        MOUNT.to_owned()
-    } else {
-        dir.display().to_string()
-    };
     env.retain(|(k, _)| k != PROFILES_DIR_VAR);
-    env.push((PROFILES_DIR_VAR.to_owned(), seen));
+    env.push(profile.env(sandboxed));
 }
 
 /// The dbt project file at the repo root.
@@ -190,12 +231,15 @@ mod tests {
     #[test]
     fn points_every_sandbox_at_the_mount_and_replaces_the_runs_own_dir() {
         let dir = Path::new("/work/dbt-profile");
+        let profile = DbtProfile {
+            dir: dir.to_path_buf(),
+        };
         let (mut root, mut part) = (sandbox(), sandbox());
         let mut env = vec![
             (PROFILES_DIR_VAR.to_owned(), "/home/me/.dbt".to_owned()),
             ("TZ".to_owned(), "UTC".to_owned()),
         ];
-        point([&mut root, &mut part].into_iter(), &mut env, dir);
+        point([&mut root, &mut part].into_iter(), &mut env, &profile);
         for s in [&root, &part] {
             assert_eq!(s.mounts, [(dir.to_path_buf(), MOUNT.to_owned())]);
         }
@@ -208,7 +252,7 @@ mod tests {
         );
         // On the machine the variable names the directory itself.
         let mut env = vec![];
-        point(std::iter::empty(), &mut env, dir);
+        point(std::iter::empty(), &mut env, &profile);
         assert_eq!(
             env,
             [(PROFILES_DIR_VAR.to_owned(), dir.display().to_string())]

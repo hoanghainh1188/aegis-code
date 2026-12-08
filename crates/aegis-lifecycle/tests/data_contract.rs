@@ -5,7 +5,8 @@
 //! ticket whose build fails on the code (`dbt-03`, a mart's grain) goes to
 //! the fix loop. dbt is a shell stand-in: `build` reads the repo as the
 //! real one would fail on it, `parse` writes the manifest's parts the gate
-//! reads, `show` previews the failing rows.
+//! reads, `show` previews the failing rows. Every `build` and `show` needs
+//! the gate's `profiles.yml` (#776): the repo's own one is never read.
 
 mod common;
 
@@ -27,6 +28,14 @@ use common::{PRICES, Scratch, aci_bin, git, tools_ready};
 
 const FAKE_DBT: &str = r#"#!/bin/sh
 set -e
+case "$1" in
+build|show)
+  if ! grep -q '^"default":' "${DBT_PROFILES_DIR:-/nonexistent}/profiles.yml" 2>/dev/null; then
+    echo "Runtime Error: not the gate's profile (DBT_PROFILES_DIR=${DBT_PROFILES_DIR:-})"
+    exit 3
+  fi
+  ;;
+esac
 case "$1" in
 parse)
   mkdir -p target

@@ -13,6 +13,22 @@ pub(super) fn part_cache(cfg: &RunConfig, part: &ProfilePart) -> PathBuf {
     }
 }
 
+/// The gate's `profiles.yml` for the job's dbt commands the gate does not
+/// run, the agent's `run_tests` and the data-contract check (#776):
+/// written in `dir` for the root's `gate.dbt_target`, as `run_gate` writes
+/// it for its own steps; `None` for a repo that is not a dbt project.
+pub(super) fn dbt_profile(
+    profiles: &RepoProfiles,
+    tree: &Path,
+    base: &str,
+    dir: &Path,
+) -> Result<Option<DbtProfile>, LifecycleError> {
+    let Some(target) = profiles.parts()[0].profile.gate.dbt_target else {
+        return Ok(None);
+    };
+    Ok(Some(DbtProfile::write(tree, base, target, dir)?))
+}
+
 /// The gate's container: the profile's image, and each cache directory
 /// outside the tree kept on the host under `state_dir/cache/<repo>/`, so it
 /// survives between jobs.
