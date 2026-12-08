@@ -1,0 +1,97 @@
+# Live run of the dbt cases in the gate's sandbox (#766, ADR 0022): as
+# config/dbt-shop.toml (#735), with dbt from the `aegis-sandbox-dbt` image
+# (docker/dbt, #764) and the gate's own offline profiles.yml in place of the
+# repo's: the gate's steps, the agent's run_tests and the data-contract
+# check (#776) read it through DBT_PROFILES_DIR. Same models and budget as
+# poc.toml (ADR 0005).
+
+[provider]
+kind = "claude_api"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[models.light]
+id = "claude-haiku-5-5"
+
+[models.core]
+id = "claude-sonnet-5-5"
+
+[models.expert]
+id = "claude-opus-5-5"
+effort = "high"
+
+[run]
+state_dir = ".workspace/state-766"
+pricing = "config/pricing.toml"
+step_timeout_s = 1800
+sandbox = true
+
+[budget]
+max_cost_usd = 4.0
+
+[codebase_memory]
+program = "codebase-memory-mcp"
+args = ["--ui=false"]
+env = [["HOME", "{index_dir}"]]
+
+[repo]
+path = ".workspace/repos/dbt-shop"
+language = "python"
+base = "main"
+key = "dbt-shop"
+# The hidden check: every data test and upstream feed put back from the fix
+# commit (the case's test_files), then the whole build. It runs in the
+# sandbox on the repo's own CI profile (DuckDB under target/): the hidden
+# check does not get the gate's.
+hidden_test = ["dbt", "build", "--profiles-dir", ".", "--no-use-colors"]
+conventions = """
+- This is a dbt project, built offline on DuckDB. Models are
+  SQL under `models/staging` and `models/marts`; data tests are declared in
+  each folder's `schema.yml`, singular tests are SQL files under `tests/`.
+- `seeds/raw_*.csv` are the feeds upstream systems send, loaded as they
+  arrive: never edit them. `seeds/golden_customers.csv` is the reference
+  output of the `customers` mart.
+- A data test is a test: do not remove it or change its arguments to make
+  the build pass. The gate compares the project's tests on the base and on
+  your patch; one you remove or change must be listed in
+  `allowed_test_changes`, by the name the gate gives it
+  (`stg_orders.status:accepted_values`).
+- Give a reproduction test as a dbt selector with its upstream, `+<node>`:
+  the gate runs `dbt build --indirect-selection cautious --select <selector>`
+  on the base revision and on your patch, each in a fresh database. The
+  node may be a test the repo already has that fails for the issue (a unit
+  test in `schema.yml`, say), or a new one; `+<model>` also counts when one
+  of that model's tests fails on the base. A unit test is selected only
+  through `+`: `dbt build --select <unit test>` runs nothing.
+"""
+
+[repo.overrides]
+# dbt and its adapters come from the image; no manifest or lockfile.
+image = "aegis-sandbox-dbt"
+fetch = false
+audit = false
+
+[repo.overrides.gate]
+format = false
+# No --profiles-dir: it would win over the gate's DBT_PROFILES_DIR.
+lint = ["dbt", "parse", "--no-use-colors"]
+test = ["dbt", "build", "--no-use-colors"]
+# dbt's run summary, `[ERROR]: in <kind> <name> (<path>)` (#737).
+test_output = "dbt"
+# `cautious`: `+x` takes no test of a parent outside the selection.
+repro_test = [
+  "dbt", "build", "--no-use-colors",
+  "--indirect-selection", "cautious", "--select", "{test}",
+]
+# A selector that matches nothing exits 0 with `Nothing to do.`.
+repro_ran = 'Done\. PASS='
+coverage = false
+
+# Never reached: eval runs use --no-pr.
+[repo.fork]
+owner = "hoanghainh1188"
+name = "dbt-shop"
+token_env = "GITHUB_TOKEN"
+
+[identity]
+name = "aegis-bot"
+email = "aegis-bot@users.noreply.github.com"
