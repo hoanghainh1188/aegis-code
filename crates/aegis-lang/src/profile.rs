@@ -1159,6 +1159,30 @@ mod tests {
     }
 
     #[test]
+    fn dbt_and_airflow_connection_settings_are_protected_for_python() {
+        let python = Profiles::builtin()
+            .unwrap()
+            .get(Language::Python)
+            .unwrap()
+            .clone();
+        let changed = [
+            "profiles.yml",
+            "warehouse/profiles.yml",
+            ".dbt/profiles.yml",
+            "ci/.dbt/.user.yml",
+            "airflow.cfg",
+            "dags/airflow_settings.yaml",
+            "dbt_project.yml",
+            "models/schema.yml",
+        ];
+        assert_eq!(
+            python.protected_changes(&changed),
+            &changed[..6],
+            "the project's own files stay editable"
+        );
+    }
+
+    #[test]
     fn ci_owners_and_check_configuration_are_protected_in_every_profile() {
         let p = Profiles::builtin().unwrap();
         let blocked = [

@@ -281,10 +281,23 @@ pub fn is_sensitive_path(path: &str) -> bool {
         return true;
     }
 
+    // dbt and Airflow connection settings, which may hold warehouse
+    // credentials (#764, ADR 0022 Decision 6).
+    let lowered = normalized.to_ascii_lowercase();
+    if lowered.starts_with(".dbt/") || lowered.contains("/.dbt/") {
+        return true;
+    }
+
     // Common SSH private key file names without extension
     matches!(
         filename.as_str(),
-        "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519"
+        "id_rsa"
+            | "id_dsa"
+            | "id_ecdsa"
+            | "id_ed25519"
+            | "profiles.yml"
+            | "airflow.cfg"
+            | "airflow_settings.yaml"
     )
 }
 
@@ -506,6 +519,16 @@ mod tests {
         assert!(is_sensitive_path("auth/id_rsa"));
         assert!(is_sensitive_path("id_ed25519"));
         assert!(!is_sensitive_path("src/main.rs"));
+        // dbt and Airflow connection settings (#764).
+        assert!(is_sensitive_path("profiles.yml"));
+        assert!(is_sensitive_path("warehouse/profiles.yml"));
+        assert!(is_sensitive_path(".dbt/profiles.yml"));
+        assert!(is_sensitive_path("ci/.dbt/.user.yml"));
+        assert!(is_sensitive_path("airflow.cfg"));
+        assert!(is_sensitive_path("dags/airflow_settings.yaml"));
+        assert!(!is_sensitive_path("profiles.yml.example"));
+        assert!(!is_sensitive_path("models/schema.yml"));
+        assert!(!is_sensitive_path("dbt_project.yml"));
     }
 
     #[test]
