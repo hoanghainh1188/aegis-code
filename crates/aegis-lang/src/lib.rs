@@ -8,6 +8,7 @@
 //! read the resolved profile and name no tool of any language.
 
 mod command;
+mod dbt_lock;
 mod deprecation;
 mod deps;
 mod eol;
@@ -53,8 +54,8 @@ pub use profile::{
     TestOutput, find_reports, glob_match, path_glob,
 };
 pub use resolve::{
-    CustomHarness, DbtTarget, GateOverrides, GatePlan, ProfileOverrides, ReferenceUpdate,
-    ResolvedProfile, SkipReason, Step, StepOverride, TreeOverride,
+    CustomHarness, DBT_FETCH_HOSTS, DbtTarget, GateOverrides, GatePlan, ProfileOverrides,
+    ReferenceUpdate, ResolvedProfile, SkipReason, Step, StepOverride, TreeOverride,
 };
 pub use symbols::{Symbol, SymbolKind, has_symbol_query, symbols, symbols_in};
 pub use syntax::{MAX_SOURCE_BYTES, SyntaxError, has_grammar, syntax_errors, syntax_errors_in};
