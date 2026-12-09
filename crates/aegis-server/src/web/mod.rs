@@ -14,6 +14,7 @@ mod audit;
 mod budget;
 mod connection;
 pub(crate) mod dashboard;
+mod fonts;
 mod guard;
 pub mod i18n;
 mod installations;
@@ -188,6 +189,7 @@ pub fn router(auth: Auth, repos: Option<RepoAdmin>) -> Router<Store> {
             get(|| async { asset(HTMX, "text/javascript", IMMUTABLE) }),
         )
         .route("/static/app.css", get(css))
+        .route("/static/fonts/{name}", get(fonts::font))
         .route("/lang/{code}", get(i18n::switch))
         .layer(middleware::from_fn_with_state(auth.clone(), guard::guard))
         .layer(middleware::from_fn_with_state(auth.clone(), i18n::layer))

@@ -1,3 +1,12 @@
+{#- A KPI against its threshold (#789): a check or a cross beside the
+    colour, and the words for a screen reader. Nothing when there is no
+    verdict ("na"). Lucide's check and x. -#}
+{% macro verdict(class) %}
+{%- if class == "ok" %}<span class="verdict"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"></path></svg><span class="visually-hidden">{{ crate::t("meets the target") }}</span></span>
+{%- else if class == "bad" %}<span class="verdict"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg><span class="visually-hidden">{{ crate::t("misses the target") }}</span></span>
+{%- endif %}
+{%- endmacro %}
+
 {% macro kpi_table(heading, rows) %}
 <div class="scroll">
 <table class="kpi">
@@ -24,12 +33,12 @@
       <td class="num">{{ r.runs }}</td>
       <td class="num">{{ r.prs_opened }}</td>
       <td class="num">{{ r.awaiting_review }}</td>
-      <td class="num {{ r.accept_class }}">{{ r.accept }}</td>
+      <td class="num {{ r.accept_class }}">{{ r.accept }}{% call verdict(r.accept_class) %}{% endcall %}</td>
       <td class="num">{{ r.stopped }}</td>
       <td class="num">{{ r.broke_tests }}</td>
-      <td class="num {{ r.cost_class }}">{{ r.cost }}</td>
-      <td class="num {{ r.review_class }}">{{ r.review }}</td>
-      <td class="num {{ r.cache_class }}">{{ r.cache }}</td>
+      <td class="num {{ r.cost_class }}">{{ r.cost }}{% call verdict(r.cost_class) %}{% endcall %}</td>
+      <td class="num {{ r.review_class }}">{{ r.review }}{% call verdict(r.review_class) %}{% endcall %}</td>
+      <td class="num {{ r.cache_class }}">{{ r.cache }}{% call verdict(r.cache_class) %}{% endcall %}</td>
       <td class="num">{{ r.expert }}</td>
       <td class="num">{{ r.rounds }}</td>
     </tr>

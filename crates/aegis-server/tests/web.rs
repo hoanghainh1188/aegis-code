@@ -50,7 +50,7 @@ async fn send(app: &App, request: Request<Body>) -> Answer {
     Answer {
         status,
         headers,
-        body: String::from_utf8(bytes.to_vec()).unwrap(),
+        body: String::from_utf8_lossy(&bytes).into_owned(),
     }
 }
 
@@ -340,6 +340,8 @@ async fn a_review_from_the_form_lands_in_the_ledger() {
         !csp.contains("unsafe-inline") && !csp.contains("http"),
         "{csp}"
     );
+    // #789: the design system's fonts come from this server only.
+    assert!(csp.contains("font-src 'self'"), "{csp}");
     assert!(!form.body.contains("<script>"), "no inline script");
     assert!(form.body.contains("name=\"opened_at\""));
     // Neither the form nor the job's history tells the hidden test result.
@@ -557,6 +559,24 @@ async fn pages_stay_on_known_hosts_and_refuse_cross_site_forms() {
     let bare = get(&app, "/static/app.css").await;
     assert_eq!(bare.status, StatusCode::OK);
     assert_eq!(bare.headers[header::CACHE_CONTROL], "no-cache");
+    // #789: the stylesheet's fonts are served, kept for good, and only
+    // those; a KPI's verdict is in words as well as colour.
+    let font = get(&app, "/static/fonts/be-vietnam-pro-v12-400-latin.woff2").await;
+    assert_eq!(font.status, StatusCode::OK);
+    assert_eq!(font.headers[header::CONTENT_TYPE], "font/woff2");
+    assert!(
+        font.headers[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+    let other = get(&app, "/static/fonts/..%2Fapp.css").await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND);
+    assert!(
+        page.body.contains("meets the target") || page.body.contains("misses the target"),
+        "{}",
+        page.body
+    );
     let table = Request::get("/jobs?repo_id=&status=done")
         .header(header::HOST, "127.0.0.1:8080")
         .header(header::COOKIE, &app.browser.cookie)
