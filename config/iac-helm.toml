@@ -69,8 +69,9 @@ format = false
 lint = ["helm", "lint", "chart", "-f", "ci/test-values.yaml"]
 test = ["sh", "ci/check.sh"]
 repro_test = ["sh", "ci/policy.sh", "{test}"]
-# Checkov's summary; an unknown check id runs nothing.
-repro_ran = 'checks: [1-9]'
+# Checkov's JSON report (#746): the gate compares the failing checks of base
+# and patch, and an unknown check id, which runs nothing, is refused.
+test_output = "checkov_json"
 coverage = false
 
 # Never reached: eval runs use --no-pr.

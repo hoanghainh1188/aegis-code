@@ -2,7 +2,7 @@
 
 The live-model check that [ADR 0021](../../docs/adr/0021-iac-maintenance-profile.md) asks for before an IaC profile is built: does the agent fix policy findings and finish a major provider upgrade, with the IaC oracle as the gate, within the thresholds of [ADR 0005](../../docs/adr/0005-kpi-thresholds-after-phase-1.md) (≥ 35 % accepted, ≤ $4/PR, 0 destructive regressions)?
 
-No IaC profile exists yet, so each repo runs on the Python profile with every step overridden ([`config/iac-tofu.toml`](../../config/iac-tofu.toml), [`config/iac-helm.toml`](../../config/iac-helm.toml)): the test step is the repo's own pipeline, `ci/check.sh`, and the reproduction test is a Checkov check id run by `ci/policy.sh <id>`.
+No IaC profile exists yet, so each repo runs on the Python profile with every step overridden ([`config/iac-tofu.toml`](../../config/iac-tofu.toml), [`config/iac-helm.toml`](../../config/iac-helm.toml)): the test step is the repo's own pipeline, `ci/check.sh`, and the reproduction test is a Checkov check id run by `ci/policy.sh <id>`. `ci/policy.sh` prints Checkov's JSON and the configs set `test_output = "checkov_json"` (#746): the gate copies no file onto the base for the check id and compares the failing checks of base and patch.
 
 | Repo | Fixture | `ci/check.sh` |
 | --- | --- | --- |

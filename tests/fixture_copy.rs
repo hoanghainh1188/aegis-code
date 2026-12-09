@@ -18,6 +18,8 @@ pub const BUILD_OUTPUT: &[&str] = &[
     "bin",
     "obj",
     "TestResults",
+    // `tofu init` in an IaC fixture: provider links into a local cache.
+    ".terraform",
 ];
 
 /// `from` to `to`, without the directories of [`BUILD_OUTPUT`] at any depth.

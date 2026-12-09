@@ -14,4 +14,4 @@ if grep -rn --include='*.tf' 'ignore_changes' .; then
   echo "lifecycle ignore_changes is not allowed"; exit 1
 fi
 exec checkov -d . --framework terraform --config-file .checkov.yaml --quiet --compact \
-  --skip-download -o cli ${1:+--check "$1"}
+  --skip-download -o json ${1:+--check "$1"}

@@ -21,6 +21,58 @@ pub struct RepoPrompt<'a> {
     pub repo_conventions: Option<&'a str>,
     /// The module map kept for the repo (`aegis_aci::load_or_create_summary`).
     pub module_summary: Option<&'a str>,
+    /// The repo's reproduction is a policy check id, not a test in files
+    /// (an IaC repo, #746): the instructions ask for the check id and say
+    /// nothing of test files.
+    pub repro_by_check_id: bool,
+}
+
+/// What the instructions say of the reproduction test, and what they say
+/// instead when it is a policy check id (#746). Each `from` is in
+/// [`SYSTEM_PROMPT`] once; a test holds that.
+const CHECK_ID_REPRO: [(&str, &str); 3] = [
+    (
+        "3. For a bug, write a reproduction test first: a test that fails on the
+   current code because of the bug, and will pass once it is fixed. Put it
+   where the repository keeps its tests, in a new test file when you can,
+   and name it after the behaviour it checks. It must live in a file that
+   holds only tests, never in a source file your fix changes: the checks
+   copy only the test's files onto the code without your fix, so a test
+   written inside a changed source file is not there to fail, and a source
+   file copied with it brings the fix along. When you have `run_tests`,
+   run it on that test now, within your first few calls: it must fail, and
+   for the reason the issue describes, not because the test does not build
+   or import.",
+        "3. For a finding, the reproduction is the policy check that reports it:
+   its id is the reproduction test, and there is no test file to write. The
+   checks run that check on the whole repository, on the code without your
+   fix, where it must fail, and with your fix, where it must pass; no file
+   is copied between them. When you have `run_tests`, run it on that check
+   id now, within your first few calls: it must fail, and for the reason
+   the issue describes.",
+    ),
+    (
+        r#""repro_test": {"name": "test name as the test runner knows it", "files": ["path/to/test_file.ext"]},"#,
+        r#""repro_test": {"name": "the policy check id, for example CKV_AWS_24"},"#,
+    ),
+    (
+        "Its `files` are every file that holds
+  the test, and only tests.",
+        "Its `name` is the id of the policy
+  check that fails on the current code.",
+    ),
+];
+
+/// The instructions, with the reproduction as a policy check id when the
+/// repo's is one.
+fn instructions(repro_by_check_id: bool) -> String {
+    let mut text = SYSTEM_PROMPT.trim().to_owned();
+    if repro_by_check_id {
+        for (from, to) in CHECK_ID_REPRO {
+            text = text.replacen(from, to, 1);
+        }
+    }
+    text
 }
 
 fn present(s: Option<&str>) -> Option<&str> {
@@ -41,8 +93,9 @@ pub fn system_blocks(repo: &RepoPrompt<'_>) -> Vec<String> {
         conventions.push_str(REPO_CONVENTIONS_HEADER);
         conventions.push_str(own);
     }
+    let instructions = instructions(repo.repro_by_check_id);
     [
-        Some(SYSTEM_PROMPT.trim()),
+        Some(instructions.as_str()),
         present(Some(&conventions)),
         present(repo.module_summary),
     ]
@@ -63,6 +116,7 @@ mod tests {
             language_conventions: Some("# Rust conventions\n- a\n"),
             repo_conventions: Some("- use `anyhow` in binaries\n"),
             module_summary: Some("  \n"),
+            repro_by_check_id: false,
         });
         assert_eq!(blocks.len(), 2);
         assert!(blocks[0].starts_with("# Role\n"));
@@ -85,6 +139,24 @@ mod tests {
         assert!(SYSTEM_PROMPT.contains("never in a source file your fix changes"));
         assert!(SYSTEM_PROMPT.contains("`run_tests` runs one test"));
         assert!(SYSTEM_PROMPT.contains("It is not a check run"));
+    }
+
+    #[test]
+    fn a_check_id_repro_asks_for_the_id_and_no_test_file() {
+        for (from, _) in CHECK_ID_REPRO {
+            assert_eq!(SYSTEM_PROMPT.matches(from).count(), 1, "{from}");
+        }
+        let blocks = system_blocks(&RepoPrompt {
+            repro_by_check_id: true,
+            ..RepoPrompt::default()
+        });
+        let text = &blocks[0];
+        assert!(!text.contains("\"files\""), "{text}");
+        assert!(!text.contains("path/to/test_file"));
+        assert!(text.contains("the policy check id, for example CKV_AWS_24"));
+        assert!(text.contains("no file\n   is copied"));
+        let tests = system_blocks(&RepoPrompt::default());
+        assert!(tests[0].contains("\"files\": [\"path/to/test_file.ext\"]"));
     }
 
     // #425: both runs of gson-992 stopped once the issue's own example passed;

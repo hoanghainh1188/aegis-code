@@ -13,4 +13,4 @@ if grep -rn 'checkov' chart; then
 fi
 helm template shop chart -f ci/test-values.yaml -n shop >"$work/rendered.yaml"
 checkov -f "$work/rendered.yaml" --framework kubernetes --config-file .checkov.yaml \
-  --quiet --compact --skip-download -o cli ${1:+--check "$1"}
+  --quiet --compact --skip-download -o json ${1:+--check "$1"}

@@ -149,6 +149,7 @@ async fn tools_and_system_blocks_do_not_change_between_issues() {
         language_conventions: rust.conventions(),
         repo_conventions: Some("- Keep changes inside one crate."),
         module_summary: Some(&map),
+        repro_by_check_id: false,
     });
     let spec = McpServerSpec {
         name: "aci".into(),
