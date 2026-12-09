@@ -218,6 +218,10 @@ pub enum TestOutput {
     /// dbt's run summary: `[ERROR]: in <kind> <name> (<path>)` per failing
     /// node; the repro step's `{test}` is a `--select` value (#737).
     Dbt,
+    /// `checkov -o json` (#746, ADR 0021): the failing policy checks, each
+    /// with its resource. The repro step's `{test}` is a check id and copies
+    /// no file onto the base: a check runs on the whole repo.
+    CheckovJson,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

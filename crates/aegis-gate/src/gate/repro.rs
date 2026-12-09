@@ -25,11 +25,24 @@ impl<'a> Run<'a> {
         if acceptance && let Some(why) = self.not_acceptance_tests(&repro) {
             return Ok(report(name, StepStatus::Failed, &[], why));
         }
+        let format = self.part.profile.gate.test_output;
+        // A policy check runs on the whole repo: there is no test file to
+        // carry onto the base, and a file the patch fixed would carry the
+        // fix there too (#746).
+        let policy = is_policy_check(format);
+        let repro = if policy {
+            Repro {
+                files: Vec::new(),
+                ..repro
+            }
+        } else {
+            repro
+        };
         let argv = command.render(&[(Placeholder::Test, &repro.test)])?;
         let patched = self.run_in(&argv, false, "repro_test")?;
         match patched.exit {
             Exit::Cancelled => return Ok(StepReport::skipped(name, Skip::Cancelled)),
-            e if !e.success() => {
+            e if !self.check_passed(policy, e, &patched, &repro) => {
                 let detail = format!(
                     "`{}` does not pass with the patch ({}):\n{}",
                     repro.test,
@@ -42,12 +55,10 @@ impl<'a> Run<'a> {
         }
         // A runner that exits 0 when the id selects nothing would pass on
         // the base too and be refused there for the wrong reason (#235).
-        if self
-            .part
-            .profile
-            .gate
-            .repro_ran_nothing(&read_log(&patched.log))
-        {
+        let patched_log = read_log(&patched.log);
+        let ran_none = self.part.profile.gate.repro_ran_nothing(&patched_log)
+            || format.is_some_and(|f| policy && ran_nothing(f, &patched_log));
+        if ran_none {
             let detail = format!(
                 "`{}` ran no test with the patch: no test has that id. Give the id in the form \
                  this language's test command takes, as its conventions say.",
@@ -116,6 +127,14 @@ impl<'a> Run<'a> {
                 let why = format!("`{}` timed out on the base revision", repro.test);
                 return Ok(report(name, StepStatus::Failed, &ran, why));
             }
+            // A policy check fails on the base when it reports the named
+            // check failing, whatever the exit code.
+            (_, Some(format)) if policy => {
+                let log = read_log(&base.log);
+                failing_on_base(format, harness, &log)
+                    .iter()
+                    .any(|id| names_test(format, id, &repro.test))
+            }
             (e, _) if e.success() => false,
             // The test itself must fail there, not the build around it.
             (_, Some(format)) => {
@@ -174,6 +193,24 @@ impl<'a> Run<'a> {
             )
         };
         Ok(report(name, StepStatus::Failed, &ran, why))
+    }
+
+    /// Whether the patched run of the reproduction passed: its exit code,
+    /// or for a policy check, a report in which the named check does not
+    /// fail (#746). No report means the run stopped before the check (a
+    /// refused `checkov:skip`).
+    fn check_passed(&self, policy: bool, exit: Exit, patched: &Ran, repro: &Repro) -> bool {
+        let Some(format) = self.part.profile.gate.test_output.filter(|_| policy) else {
+            return exit.success();
+        };
+        if exit == Exit::TimedOut {
+            return false;
+        }
+        let log = read_log(&patched.log);
+        reported(format, &log)
+            && !failing_tests_with(format, None, &log)
+                .iter()
+                .any(|id| names_test(format, id, &repro.test))
     }
 
     /// The step's report when no test runs on the base revision at all,

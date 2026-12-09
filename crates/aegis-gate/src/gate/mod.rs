@@ -25,8 +25,8 @@ use crate::command::{CancelToken, Exit, Ran, Runner, out_of_memory};
 use crate::dependency_policy::DependencyPolicy;
 use crate::egress::{Egress, EgressSession};
 use crate::failures::{
-    failing_on_base, failing_tests_with, missed, names_test, ran_tests, selection_failed, selector,
-    stopped_before_tests,
+    failing_on_base, failing_tests_with, is_policy_check, missed, names_test, ran_nothing,
+    ran_tests, reported, selection_failed, selector, stopped_before_tests,
 };
 use crate::findings::new_findings;
 use crate::git::{self, BaseTree, Change};
