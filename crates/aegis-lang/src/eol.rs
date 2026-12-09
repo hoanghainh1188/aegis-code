@@ -518,6 +518,8 @@ fn detect_with(reader: &dyn RepoReader, language: Language) -> Vec<DetectedCompo
         Language::Go => detect_go(reader, &mut out),
         Language::Php => detect_php(reader, &mut out),
         Language::Kotlin => detect_kotlin(reader, &mut out),
+        // Provider and chart versions are not runtimes with an EOL date.
+        Language::OpenTofu | Language::Helm => {}
     }
     out
 }

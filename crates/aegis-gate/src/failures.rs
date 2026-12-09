@@ -10,6 +10,7 @@ mod gradle;
 mod js;
 mod phpunit;
 mod surefire;
+mod tofu;
 
 use std::collections::BTreeSet;
 
@@ -76,6 +77,7 @@ pub fn failing_tests_with(
         TestOutput::Gradle => gradle::failing(output),
         TestOutput::Dbt => dbt::failing(output),
         TestOutput::CheckovJson => checkov::failing(output),
+        TestOutput::TofuPlanJson => tofu::failing(output),
     }
 }
 
@@ -106,14 +108,21 @@ pub(crate) fn selection_failed(format: TestOutput, output: &str) -> bool {
 /// files (#746): the gate copies no file onto the base and reads the
 /// failing checks, not the exit code.
 pub(crate) fn is_policy_check(format: Option<TestOutput>) -> bool {
-    format == Some(TestOutput::CheckovJson)
+    matches!(
+        format,
+        Some(TestOutput::CheckovJson | TestOutput::TofuPlanJson)
+    )
 }
 
 /// Whether `output` holds the report of a run in `format`, for the formats
 /// whose report is the whole result (Checkov's JSON): none means the run
 /// stopped before the check.
 pub(crate) fn reported(format: TestOutput, output: &str) -> bool {
-    format != TestOutput::CheckovJson || checkov::reported(output)
+    match format {
+        TestOutput::CheckovJson => checkov::reported(output),
+        TestOutput::TofuPlanJson => tofu::reported(output),
+        _ => true,
+    }
 }
 
 /// Whether `id`, a failing test read in `format`, is the test the repro
@@ -130,6 +139,7 @@ pub(crate) fn names_test(format: TestOutput, id: &str, test: &str) -> bool {
         TestOutput::Gradle => gradle::names(id, test),
         TestOutput::Dbt => dbt::names(id, test),
         TestOutput::CheckovJson => checkov::names(id, test),
+        TestOutput::TofuPlanJson => tofu::names(id, test),
     }
 }
 
@@ -155,6 +165,7 @@ pub(crate) fn selector(format: TestOutput, ids: &BTreeSet<String>) -> Option<Str
         TestOutput::Gradle => gradle::selector(ids),
         TestOutput::Dbt => dbt::selector(ids),
         TestOutput::CheckovJson => checkov::selector(ids),
+        TestOutput::TofuPlanJson => tofu::selector(ids),
     }
 }
 
@@ -173,6 +184,7 @@ pub(crate) fn ran_nothing(format: TestOutput, output: &str) -> bool {
         TestOutput::Phpunit => phpunit::ran_nothing(output),
         TestOutput::Dbt => dbt::ran_nothing(output),
         TestOutput::CheckovJson => checkov::ran_nothing(output),
+        TestOutput::TofuPlanJson => tofu::ran_nothing(output),
         // Gradle fails a `--tests` filter that matches nothing.
         TestOutput::Pytest | TestOutput::Surefire | TestOutput::JestVitest | TestOutput::Gradle => {
             false
@@ -199,7 +211,8 @@ pub(crate) fn stopped_before_tests(format: TestOutput, output: &str) -> bool {
         | TestOutput::Dotnet
         | TestOutput::Phpunit
         | TestOutput::Gradle
-        | TestOutput::CheckovJson => false,
+        | TestOutput::CheckovJson
+        | TestOutput::TofuPlanJson => false,
     }
 }
 
@@ -256,7 +269,8 @@ pub fn ran_tests(format: TestOutput, output: &str) -> Option<BTreeSet<String>> {
         | TestOutput::Phpunit
         | TestOutput::Gradle
         | TestOutput::Dbt
-        | TestOutput::CheckovJson => None,
+        | TestOutput::CheckovJson
+        | TestOutput::TofuPlanJson => None,
     }
 }
 

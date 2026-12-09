@@ -52,6 +52,8 @@ impl Grammar {
             }),
             Language::Php => Some(Self::Php),
             Language::Kotlin => Some(Self::Kotlin),
+            // HCL and chart templates: no symbol search or syntax check.
+            Language::OpenTofu | Language::Helm => None,
         }
     }
 
@@ -155,6 +157,7 @@ mod tests {
         assert!(
             Language::ALL
                 .iter()
+                .filter(|l| !l.is_infrastructure())
                 .all(|l| Grammar::for_file(*l, None).is_some())
         );
     }

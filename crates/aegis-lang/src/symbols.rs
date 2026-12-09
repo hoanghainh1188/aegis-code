@@ -703,7 +703,7 @@ record Point(int x, int y) { int sum() { return x + y; } }
 
     #[test]
     fn every_language_has_a_symbol_query() {
-        for language in Language::ALL {
+        for language in Language::ALL.into_iter().filter(|l| !l.is_infrastructure()) {
             assert!(has_symbol_query(language), "{language}");
         }
     }

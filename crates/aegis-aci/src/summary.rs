@@ -84,6 +84,8 @@ fn is_public(language: Language, symbol: &Symbol) -> bool {
         Language::Kotlin => !signature
             .split_whitespace()
             .any(|w| matches!(w, "private" | "internal" | "protected")),
+        // No grammar, so no symbol reaches here.
+        Language::OpenTofu | Language::Helm => true,
     }
 }
 

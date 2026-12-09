@@ -7,7 +7,7 @@ use std::path::Path;
 
 use aegis_lang::{Symbol, glob_match, symbols_in};
 
-use crate::{AciError, Workspace, is_sensitive_path};
+use crate::{AciError, Workspace, is_sensitive_path, third_party};
 
 pub const MAX_RESULTS: usize = 50;
 
@@ -151,15 +151,16 @@ pub fn search_text(
             skipped += 1;
             continue;
         };
+        let shown_path = ws.display(&path);
         hits.extend(
             source
                 .lines()
                 .enumerate()
                 .filter(|(_, l)| l.contains(&query))
                 .map(|(i, l)| TextHit {
-                    path: ws.display(&path),
+                    path: shown_path.clone(),
                     line: i + 1,
-                    text: cut(l),
+                    text: cut(&third_party::shown(ws.root(), &shown_path, l)),
                 }),
         );
     }

@@ -1428,6 +1428,47 @@ language = "go""#,
         assert_eq!(web.gate.test.render(&[]).unwrap(), ["npm", "test"]);
     }
 
+    /// ADR 0021: a repo with code, a stack and a chart gates each with
+    /// its own profile (#758).
+    #[test]
+    fn a_stack_and_a_chart_in_a_repo_of_code_get_the_iac_profiles() {
+        let cfg = with_dirs(
+            r#"[[repo.dirs]]
+path = "deploy/tofu"
+language = "opentofu"
+[repo.dirs.overrides.gate]
+test = ["aegis-tofu-check", "test", "--state", "ci/prod.tfstate"]
+# A command of its own reads no output unless it says how.
+test_output = "tofu_plan_json"
+[[repo.dirs]]
+path = "deploy/chart"
+language = "helm""#,
+        )
+        .unwrap();
+        let profiles = cfg.repo.profiles(&Profiles::builtin().unwrap()).unwrap();
+        let language = |p: &str| profiles.part_of(p).profile.language();
+        assert_eq!(language("deploy/tofu/network.tf"), Language::OpenTofu);
+        assert_eq!(
+            language("deploy/chart/templates/deployment.yaml"),
+            Language::Helm
+        );
+        assert_eq!(language("scrapy/http.py"), cfg.repo.language);
+        let tofu = &profiles.parts()[1].profile;
+        assert_eq!(
+            tofu.gate.test_output,
+            Some(aegis_lang::TestOutput::TofuPlanJson)
+        );
+        assert_eq!(
+            tofu.gate.test.render(&[]).unwrap(),
+            ["aegis-tofu-check", "test", "--state", "ci/prod.tfstate"]
+        );
+        let chart = &profiles.parts()[2].profile;
+        assert_eq!(
+            chart.gate.test_output,
+            Some(aegis_lang::TestOutput::CheckovJson)
+        );
+    }
+
     #[test]
     fn a_monorepo_s_directories_are_checked() {
         for (bad, says) in [

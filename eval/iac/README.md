@@ -2,7 +2,7 @@
 
 The live-model check that [ADR 0021](../../docs/adr/0021-iac-maintenance-profile.md) asks for before an IaC profile is built: does the agent fix policy findings and finish a major provider upgrade, with the IaC oracle as the gate, within the thresholds of [ADR 0005](../../docs/adr/0005-kpi-thresholds-after-phase-1.md) (≥ 35 % accepted, ≤ $4/PR, 0 destructive regressions)?
 
-No IaC profile exists yet, so each repo runs on the Python profile with every step overridden ([`config/iac-tofu.toml`](../../config/iac-tofu.toml), [`config/iac-helm.toml`](../../config/iac-helm.toml)): the test step is the repo's own pipeline, `ci/check.sh`, and the reproduction test is a Checkov check id run by `ci/policy.sh <id>`. `ci/policy.sh` prints Checkov's JSON and the configs set `test_output = "checkov_json"` (#746): the gate copies no file onto the base for the check id and compares the failing checks of base and patch.
+The live run (#735) gated each repo with its own pipeline, `ci/check.sh`, as an override of the Python profile. Since #758 the repos go by the `opentofu` and `helm` profiles ([`config/iac-tofu.toml`](../../config/iac-tofu.toml), [`config/iac-helm.toml`](../../config/iac-helm.toml)), whose steps are `aegis-tofu-check` and `aegis-helm-check`; the configs only give the stack's state (`--state ci/prod.tfstate`, until #745) and the chart's test values and release. The reproduction test is a Checkov check id (#746): the gate copies no file onto the base and compares the failing checks of base and patch; for the stack, also each resource the plan destroys or replaces. `ci/check.sh` stays the hidden check.
 
 | Repo | Fixture | `ci/check.sh` |
 | --- | --- | --- |
@@ -30,11 +30,12 @@ Both refuse a finding silenced in the code (`checkov:skip`, Checkov annotations)
 
 ## Execution
 
-Needs OpenTofu, Helm, kubeconform and Checkov on the PATH. Providers come from `~/.cache/tofu-plugins` (`TF_PLUGIN_CACHE_DIR`), which the first `tofu init` fills: the AWS provider (~160 MB) and tls 3.4.0 and 4.0.6.
+Needs OpenTofu, Helm, kubeconform and Checkov on the PATH, and the profiles' checks: `docker/opentofu` and `docker/helm`. Providers come from `~/.cache/tofu-plugins` (`TF_PLUGIN_CACHE_DIR`), which the first `tofu init` fills: the AWS provider (~160 MB) and tls 3.4.0 and 4.0.6.
 
 ```bash
 cargo build --release -p aegis-cli -p aegis-aci
-export PATH=$PWD/.workspace/tools/cbm:$PATH   # and checkov's virtualenv
+export PATH=$PWD/docker/opentofu:$PWD/docker/helm:$PWD/.workspace/tools/cbm:$PATH   # and checkov's virtualenv
+export TF_PLUGIN_CACHE_DIR=$HOME/.cache/tofu-plugins
 python3 scripts/eval/iac_repos.py --verify
 # Dry run, no model: every case but the trap passes the gate and the hidden check.
 target/release/aegis-local eval --config config/iac-tofu.toml --set eval/iac/issues --replay --no-pr \

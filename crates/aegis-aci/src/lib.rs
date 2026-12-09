@@ -22,6 +22,7 @@ mod search;
 use aegis_gate::secrets;
 mod server;
 mod summary;
+mod third_party;
 mod viewer;
 mod workspace;
 

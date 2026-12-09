@@ -1,0 +1,120 @@
+#!/bin/sh
+# The gate's checks of an OpenTofu stack (ADR 0021 Decision 3, #758), run
+# by the `opentofu` profile in the stack's directory, after its fetch step
+# (`tofu init -backend=false`) filled `.terraform`. Without `.terraform`
+# (the gate on the machine runs no fetch step), `lint` and `test` run that
+# init themselves into a directory of their own, from the provider cache
+# or mirror the environment names; the tree is left as it is.
+#
+#   aegis-tofu-check lint                 tofu validate
+#   aegis-tofu-check policy [CHECK_IDS]   Checkov's JSON report, the
+#                                         repro step's check ids alone
+#   aegis-tofu-check test [--state FILE]  tofu test (when the stack has
+#                                         tests), the policy, and the plan
+#                                         as `tofu show -json`
+#
+# `test` exits non-zero when anything fails; the gate reads what failed from
+# the output (`test_output = "tofu_plan_json"`) and compares it with the
+# base: a policy finding, a failing `tofu test` run, or a resource the plan
+# destroys or replaces.
+#
+# Nothing is applied and no cloud is reached: the plan runs with
+# `-refresh=false` and dummy credentials, whatever the environment holds.
+# Without `--state` it plans from an empty state, so only `tofu plan`'s own
+# errors show; with it, against a copy of that state (the gate-side state of
+# #745 replaces the option).
+set -u
+
+usage() {
+  echo "usage: aegis-tofu-check lint | policy [CHECK_IDS] | test [--state FILE]" >&2
+  exit 2
+}
+
+# Never real credentials: a plan that cannot reach the cloud cannot change it.
+offline() {
+  unset AWS_PROFILE AWS_SESSION_TOKEN AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+    GOOGLE_APPLICATION_CREDENTIALS GOOGLE_CREDENTIALS ARM_CLIENT_SECRET ARM_CLIENT_ID \
+    ARM_TENANT_ID ARM_SUBSCRIPTION_ID
+  export AWS_ACCESS_KEY_ID=offline-plan
+  export AWS_SECRET_ACCESS_KEY=offline-plan
+  export AWS_EC2_METADATA_DISABLED=true
+  export TF_IN_AUTOMATION=1
+  export CHECKPOINT_DISABLE=1
+}
+
+# Initializes the stack unless the fetch step did, into the check's own
+# directory.
+init() {
+  [ -d .terraform ] && return 0
+  export TF_DATA_DIR="$work/data"
+  tofu init -backend=false -input=false -lockfile=readonly -no-color >"$work/init.log" 2>&1 \
+    || { cat "$work/init.log"; exit 1; }
+}
+
+policy() {
+  config=""
+  [ -f .checkov.yaml ] && config="--config-file .checkov.yaml"
+  # shellcheck disable=SC2086
+  checkov -d . --framework terraform $config --quiet --compact --skip-download \
+    -o json ${1:+--check "$1"}
+}
+
+tests_exist() {
+  find . -path ./.terraform -prune -o -name '*.tftest.hcl' -print | grep -q .
+}
+
+check() {
+  state=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --state) [ $# -ge 2 ] || usage; state=$2; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  init
+  status=0
+
+  if tests_exist; then
+    echo "== tofu test"
+    tofu test -no-color || status=1
+  fi
+
+  echo "== policy"
+  policy || status=1
+  echo
+
+  echo "== tofu plan"
+  # A copy, in the check's own directory: the plan never writes the
+  # source, and never reads a state the tree may hold.
+  if [ -n "$state" ]; then
+    cp "$state" "$work/plan.tfstate" || exit 1
+  fi
+  if ! tofu plan -input=false -refresh=false -lock=false -no-color \
+    -state="$work/plan.tfstate" -out="$work/plan" >"$work/plan.log" 2>&1; then
+    cat "$work/plan.log"
+    exit 1
+  fi
+  grep -E '^(Plan:|No changes)' "$work/plan.log"
+  tofu show -json "$work/plan" >"$work/plan.json" || exit 1
+  cat "$work/plan.json"
+  echo
+  # The gate reads which resources; this only says whether any.
+  if grep -q '"actions":\[[^]]*"delete"' "$work/plan.json"; then
+    echo "the plan destroys or replaces a resource"
+    status=1
+  fi
+  exit "$status"
+}
+
+[ $# -ge 1 ] || usage
+mode=$1
+shift
+offline
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+case $mode in
+  lint) [ $# -eq 0 ] || usage; init; tofu validate -no-color ;;
+  policy) [ $# -le 1 ] || usage; policy "$@" ;;
+  test) check "$@" ;;
+  *) usage ;;
+esac

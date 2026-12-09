@@ -121,6 +121,9 @@ pub(super) fn check_lockfile(repo: &RepoConfig, report: &mut PreflightReport) {
         Language::Php => vec!["composer.lock"],
         // Without a lockfile the gate compares the resolved tree (#80).
         Language::Kotlin => vec!["gradle.lockfile", "build.gradle.kts", "build.gradle"],
+        // Provider hashes, and the versions of a chart's dependencies.
+        Language::OpenTofu => vec![".terraform.lock.hcl"],
+        Language::Helm => vec!["Chart.lock", "Chart.yaml"],
     };
 
     let mut found = None;

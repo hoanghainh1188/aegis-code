@@ -9,7 +9,7 @@ use serde::Deserialize;
 use crate::{CommandTemplate, LangError, Language, Placeholder};
 
 /// Profiles shipped with the platform, one per [`Language`].
-const BUILTIN: [(&str, &str); 8] = [
+const BUILTIN: [(&str, &str); 10] = [
     (
         "profiles/rust.toml",
         include_str!("../../../profiles/rust.toml"),
@@ -41,6 +41,14 @@ const BUILTIN: [(&str, &str); 8] = [
     (
         "profiles/kotlin.toml",
         include_str!("../../../profiles/kotlin.toml"),
+    ),
+    (
+        "profiles/opentofu.toml",
+        include_str!("../../../profiles/opentofu.toml"),
+    ),
+    (
+        "profiles/helm.toml",
+        include_str!("../../../profiles/helm.toml"),
     ),
 ];
 
@@ -222,6 +230,12 @@ pub enum TestOutput {
     /// with its resource. The repro step's `{test}` is a check id and copies
     /// no file onto the base: a check runs on the whole repo.
     CheckovJson,
+    /// OpenTofu's check (#758, ADR 0021): Checkov's JSON, the plan as
+    /// `tofu show -json` and `tofu test`'s results in one run. A resource
+    /// the patch's plan destroys or replaces that the base's does not is a
+    /// new failure, per resource address. `{test}` is a check id, as for
+    /// [`Self::CheckovJson`].
+    TofuPlanJson,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -361,7 +375,7 @@ pub struct Prompt {
 
 /// `prompts/conventions/<name>`, the files a profile's `[prompt]
 /// conventions` may name.
-const CONVENTIONS: [(&str, &str); 8] = [
+const CONVENTIONS: [(&str, &str); 10] = [
     (
         "rust.md",
         include_str!("../../../prompts/conventions/rust.md"),
@@ -390,6 +404,14 @@ const CONVENTIONS: [(&str, &str); 8] = [
     (
         "kotlin.md",
         include_str!("../../../prompts/conventions/kotlin.md"),
+    ),
+    (
+        "opentofu.md",
+        include_str!("../../../prompts/conventions/opentofu.md"),
+    ),
+    (
+        "helm.md",
+        include_str!("../../../prompts/conventions/helm.md"),
     ),
 ];
 

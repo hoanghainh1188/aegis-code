@@ -16,6 +16,12 @@ use serde_json::Value;
 /// (a pipeline script's headings, another tool's messages): a JSON object
 /// or array that starts a line.
 fn reports(output: &str) -> Vec<Value> {
+    json_values(output).into_iter().flat_map(flatten).collect()
+}
+
+/// Every JSON object or array in `output` that starts a line, whatever it
+/// holds: OpenTofu's check prints a plan beside Checkov's reports (#758).
+pub(super) fn json_values(output: &str) -> Vec<Value> {
     let mut found = Vec::new();
     let mut at = 0;
     while at < output.len() {
@@ -26,7 +32,7 @@ fn reports(output: &str) -> Vec<Value> {
             let offset = at + (rest.len() - start.len());
             let mut stream = serde_json::Deserializer::from_str(&output[offset..]).into_iter();
             if let Some(Ok(value)) = stream.next() {
-                found.extend(flatten(value));
+                found.push(value);
                 at = offset + stream.byte_offset();
                 continue;
             }
