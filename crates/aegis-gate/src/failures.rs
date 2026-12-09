@@ -163,17 +163,18 @@ pub(crate) fn ran_nothing(format: TestOutput, output: &str) -> bool {
 
 /// Whether a run stopped before it ran any test, so its failures say
 /// nothing about the tests (#765): a dbt project that does not compile, a
-/// pytest suite interrupted at collection. The gate cannot compare such a
-/// base with the patch. The other formats do not tell it apart from a run
-/// that failed.
+/// pytest suite interrupted at collection, a Go run where no package built
+/// (#768). The gate cannot compare such a base with the patch. The other
+/// formats print no failing test for a build error, so the test step fails
+/// on it already; a crash after tests ran is compared as before.
 pub(crate) fn stopped_before_tests(format: TestOutput, output: &str) -> bool {
     match format {
         TestOutput::Dbt => dbt::stopped_before_tests(output),
         TestOutput::Pytest => output
             .lines()
             .any(|l| l.contains("Interrupted: ") && l.contains("during collection")),
+        TestOutput::GoTest => go_test::stopped_before_tests(output),
         TestOutput::Libtest
-        | TestOutput::GoTest
         | TestOutput::Surefire
         | TestOutput::JestVitest
         | TestOutput::Dotnet
@@ -558,12 +559,16 @@ ERROR tests/test_db.py::test_conn - ConnectionError
     }
 
     #[test]
-    fn only_dbt_and_pytest_tell_a_run_that_ran_no_test() {
+    fn a_compile_error_without_a_failing_test_is_not_a_run_that_stopped() {
+        // These print no failing test for a build error, so the test step
+        // fails on it already (#768).
         let no_result = "error[E0425]: cannot find value `x`\n";
         for format in [
             TestOutput::Libtest,
             TestOutput::GoTest,
             TestOutput::Surefire,
+            TestOutput::Gradle,
+            TestOutput::Dotnet,
         ] {
             assert!(!stopped_before_tests(format, no_result));
         }

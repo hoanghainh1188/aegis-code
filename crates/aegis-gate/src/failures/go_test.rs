@@ -39,6 +39,30 @@ pub(super) fn failing(output: &str) -> BTreeSet<String> {
     failed
 }
 
+/// Whether no package built, so no test ran (#768): every package result
+/// is `FAIL <package> [build failed]` or `[setup failed]`. A package that
+/// ran (`ok`, or `FAIL <package>\t<time>`) or a failing test means tests
+/// ran, and failures are compared as before.
+pub(super) fn stopped_before_tests(output: &str) -> bool {
+    let mut unbuilt = false;
+    for line in output.lines() {
+        if line.trim_start().starts_with("--- FAIL: ") || line.starts_with("ok ") {
+            return false;
+        }
+        if let Some(rest) = line.strip_prefix("FAIL\t") {
+            match rest.split_once(" [") {
+                Some((_, why))
+                    if why.starts_with("build failed") || why.starts_with("setup failed") =>
+                {
+                    unbuilt = true;
+                }
+                _ => return false,
+            }
+        }
+    }
+    unbuilt
+}
+
 /// Whether `id` is a test `go test -run <test>` selects: the pattern is cut
 /// at `/`, each piece a regex matched against one level of the name.
 pub(super) fn names(id: &str, test: &str) -> bool {
@@ -112,6 +136,38 @@ FAIL
             ["example.com/m/slow::<did not finish>"]
         );
         assert!(failing("ok  \texample.com/m/a\t0.002s\n").is_empty());
+    }
+
+    /// #768: a run where no package built ran no test; one where another
+    /// package ran is compared as before.
+    #[test]
+    fn a_run_where_no_package_built_ran_no_test() {
+        let none_built = "\
+# example.com/fixture-go [example.com/fixture-go.test]
+./cart.go:54:14: syntax error: unexpected {, expected )
+FAIL\texample.com/fixture-go [build failed]
+FAIL
+";
+        assert!(stopped_before_tests(none_built));
+        let setup = "\
+# example.com/m/a
+go: updates to go.mod needed
+FAIL\texample.com/m/a [setup failed]
+?   \texample.com/m/tools\t[no test files]
+FAIL
+";
+        assert!(stopped_before_tests(setup));
+        // Another package ran its tests, passing or failing.
+        assert!(!stopped_before_tests(&format!(
+            "{none_built}ok  \texample.com/m/b\t0.002s\n"
+        )));
+        assert!(!stopped_before_tests(LOG));
+        // A package that failed after it started ran its tests.
+        assert!(!stopped_before_tests(
+            "--- FAIL: TestX (0.00s)\nFAIL\texample.com/m/a\t0.003s\nFAIL\n"
+        ));
+        assert!(!stopped_before_tests("ok  \texample.com/m/a\t0.002s\n"));
+        assert!(!stopped_before_tests(""));
     }
 
     #[test]

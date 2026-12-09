@@ -197,3 +197,88 @@ fn a_suite_stopped_at_collection_must_run_with_the_patch() {
     let report = fixed.gate(&profile(Language::Python, PYTEST), None);
     assert!(report.passed(), "{report:#?}");
 }
+
+/// #768: Maven, Gradle and .NET print no failing test for a compile
+/// error, so a base that does not build and a patch that leaves it so give
+/// "no failing test" and the test step fails already, without comparing
+/// with the base. (Go needed the base check; see `go_gate`.)
+const BUILD_ONLY: &str = r#"
+[gate]
+format = false
+lint = false
+typecheck = false
+coverage = false
+"#;
+
+/// .NET's tree needs `dotnet restore` first, which the gate's fetch step
+/// runs in a job (#303): without it `dotnet test --no-restore` builds
+/// nothing and exits 0. Here the test command restores from the local
+/// package cache itself.
+const DOTNET_BUILD_ONLY: &str = r#"
+[gate]
+format = false
+lint = false
+typecheck = false
+coverage = false
+test = ["sh", "-c", "dotnet restore --locked-mode >/dev/null && dotnet test --no-restore"]
+test_output = "dotnet"
+"#;
+
+/// A fixture whose base does not build: `(language, fixture, file, line
+/// the bug breaks, tool to check, gate)`.
+type Unbuilt = (
+    Language,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static str,
+);
+
+const UNBUILT: [Unbuilt; 3] = [
+    (
+        Language::Java,
+        "java",
+        "src/main/java/example/cart/Cart.java",
+        "items.size() >= MAX_ITEMS",
+        &["mvn", "-v"],
+        BUILD_ONLY,
+    ),
+    (
+        Language::Kotlin,
+        "kotlin",
+        "src/main/kotlin/example/cart/Cart.kt",
+        "items.size >= MAX_ITEMS",
+        &["gradle", "-v"],
+        BUILD_ONLY,
+    ),
+    (
+        Language::CSharp,
+        "csharp",
+        "src/Cart/Cart.cs",
+        "_items.Count >= MaxItems",
+        &["dotnet", "--version"],
+        DOTNET_BUILD_ONLY,
+    ),
+];
+
+#[test]
+fn a_compile_error_on_both_sides_fails_the_test_step_in_jvm_and_dotnet() {
+    for (language, fixture, file, line, tool, gate) in UNBUILT {
+        if !tools_available(&[tool]) {
+            continue;
+        }
+        let broken = line
+            .replace("MAX_ITEMS", "MAX_ITEM")
+            .replace("MaxItems", "MaxItem");
+        let repo = Repo::new(fixture, &[(file, line, broken.as_str())]);
+        repo.replace(file, &broken, &format!("{broken} /* unrelated */"));
+        let report = repo.gate(&profile(language, gate), None);
+        let (status, detail) = step(&report, StepName::Test);
+        assert_eq!(status, StepStatus::Failed, "{fixture}: {detail}");
+        assert!(
+            detail.contains("without a failing test"),
+            "{fixture}: {detail}"
+        );
+    }
+}
