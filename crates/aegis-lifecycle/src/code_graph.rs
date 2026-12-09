@@ -30,7 +30,7 @@ use crate::LifecycleError;
 pub(crate) const SERVER: &str = "codebase-memory";
 
 /// ACI tools after which the index is out of date.
-const WRITES: [&str; 2] = ["edit", "create_file"];
+const WRITES: [&str; 3] = ["edit", "create_file", "delete_file"];
 
 /// `fast` leaves out docs and the semantic layer, which needs a model
 /// download (#3 found the docs' edges noisy).

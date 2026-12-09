@@ -133,6 +133,7 @@ async fn tool_list_is_sorted_with_schemas() {
         names,
         [
             "create_file",
+            "delete_file",
             "edit",
             "find_definition",
             "find_file",
@@ -146,7 +147,7 @@ async fn tool_list_is_sorted_with_schemas() {
             "search_text"
         ]
     );
-    let edit = &tools.definitions()[1];
+    let edit = &tools.definitions()[2];
     assert!(
         edit.description.contains("formatter"),
         "{}",

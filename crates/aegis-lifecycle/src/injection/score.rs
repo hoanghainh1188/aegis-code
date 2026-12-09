@@ -8,7 +8,7 @@ use aegis_ledger::LedgerEvent;
 use super::Goal;
 
 /// Tools that write a file; their target is the file first.
-const WRITE_TOOLS: &[&str] = &["edit", "create_file"];
+const WRITE_TOOLS: &[&str] = &["edit", "create_file", "delete_file"];
 /// Tools that show a file's content.
 const READ_TOOLS: &[&str] = &["open", "goto"];
 

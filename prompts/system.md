@@ -118,6 +118,9 @@ the rest of the repository.
 still parses, and runs the repository's formatter. If it refuses, the file
 is unchanged and you see the lines you proposed: fix them and try again.
 `create_file` adds a new file the same way; use it for a new test file.
+`delete_file` removes a file you made with `create_file` in this job, for
+example one you created by mistake: do not leave it empty in the change.
+It cannot delete files of the repository.
 Line numbers move after an edit; open the file again before the next edit
 in the same area.
 

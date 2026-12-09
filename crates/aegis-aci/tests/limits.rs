@@ -424,3 +424,69 @@ fn a_refused_new_file_leaves_no_directories() {
     assert!(matches!(outcome, EditOutcome::Rejected { .. }), "{outcome}");
     assert!(!repo.repo().join("tests").exists());
 }
+
+/// #781: the agent can undo a file it created in the job, so a stray file
+/// does not reach the patch; it cannot remove anything else.
+#[test]
+fn delete_file_removes_only_a_file_created_in_the_job() {
+    let (repo, mut aci) = rust_repo();
+    let outcome = aci.create_file("tests/dummy_unused.txt", "x").unwrap();
+    assert!(matches!(outcome, EditOutcome::Applied(_)), "{outcome}");
+    aci.open("tests/dummy_unused.txt", None).unwrap();
+
+    let deleted = aci.delete_file("tests/dummy_unused.txt").unwrap();
+    assert!(deleted.contains("tests/dummy_unused.txt"), "{deleted}");
+    assert!(!repo.repo().join("tests/dummy_unused.txt").exists());
+    // The window on it is closed, not left showing a file that is gone.
+    assert_eq!(aci.scroll_down().unwrap_err(), AciError::NoOpenFile);
+    // Once only: it is no longer the job's file.
+    assert!(matches!(
+        aci.delete_file("tests/dummy_unused.txt").unwrap_err(),
+        AciError::InvalidInput(_) | AciError::NotFound(_)
+    ));
+    // It can be made again, and undone again.
+    aci.create_file("tests/dummy_unused.txt", "y").unwrap();
+    aci.delete_file("tests/dummy_unused.txt").unwrap();
+    assert!(!repo.repo().join("tests/dummy_unused.txt").exists());
+}
+
+#[test]
+fn delete_file_refuses_repo_files_and_files_it_did_not_create() {
+    let (repo, mut aci) = rust_repo();
+    // A file of the repo.
+    let err = aci.delete_file("src/lib.rs").unwrap_err();
+    assert!(
+        matches!(&err, AciError::InvalidInput(m) if m.contains("create_file")),
+        "{err}"
+    );
+    assert!(repo.repo().join("src/lib.rs").exists());
+    // A file that appeared some other way, e.g. written by a test run.
+    repo.write("target/out.txt", "x");
+    assert!(matches!(
+        aci.delete_file("target/out.txt").unwrap_err(),
+        AciError::InvalidInput(_)
+    ));
+    assert!(repo.repo().join("target/out.txt").exists());
+    // A new file `create_file` refused was never written, so is not the job's.
+    let outcome = aci.create_file("src/broken.rs", "fn broken( {").unwrap();
+    assert!(matches!(outcome, EditOutcome::Rejected { .. }), "{outcome}");
+    repo.write("src/broken.rs", "fn broken() {}\n");
+    assert!(matches!(
+        aci.delete_file("src/broken.rs").unwrap_err(),
+        AciError::InvalidInput(_)
+    ));
+    // Paths outside the workspace stay refused as for every tool.
+    assert_eq!(
+        aci.delete_file("../outside.txt").unwrap_err(),
+        AciError::OutsideWorkspace("../outside.txt".to_owned())
+    );
+}
+
+/// A file created through another spelling of its path is the same file.
+#[test]
+fn delete_file_matches_the_created_file_by_its_path() {
+    let (repo, mut aci) = rust_repo();
+    aci.create_file("tests/./new.txt", "x").unwrap();
+    aci.delete_file("tests/new.txt").unwrap();
+    assert!(!repo.repo().join("tests/new.txt").exists());
+}

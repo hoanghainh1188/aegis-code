@@ -72,6 +72,13 @@ pub struct LookupParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteFileParams {
+    /// Path of a file made with `create_file` in this job, relative to the
+    /// repo root.
+    pub file: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CreateFileParams {
     /// Path of the new file, relative to the repo root; missing
     /// directories are created.
@@ -299,6 +306,19 @@ impl AciServer {
             EditOutcome::Applied(_) => Ok(outcome.to_string()),
             EditOutcome::Rejected { .. } => Err(outcome.to_string()),
         })
+    }
+
+    #[tool(
+        description = "Delete a file you made with `create_file` in this job, for \
+                          example one created by mistake, so it is not part of the \
+                          change. Files of the repo, and files written any other way, \
+                          cannot be deleted."
+    )]
+    async fn delete_file(
+        &self,
+        Parameters(p): Parameters<DeleteFileParams>,
+    ) -> Result<String, String> {
+        self.with_aci(move |aci| aci.delete_file(&p.file)).await
     }
 
     #[tool(

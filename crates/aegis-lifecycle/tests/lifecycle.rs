@@ -379,6 +379,47 @@ async fn a_bug_goes_from_issue_to_pr() {
     assert!(body.contains("repro_test ✔ · test ✔ · coverage"), "{body}");
 }
 
+/// #781: a file the agent made by mistake and deleted in the job is not in
+/// the patch the PR holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_agent_created_and_deleted_is_not_in_the_patch() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = github().await;
+    let model = Scripted::new(
+        vec![
+            call(
+                "t1",
+                "create_file",
+                json!({"file": "tests/dummy_unused.txt", "content": "x"}),
+            ),
+            call(
+                "t2",
+                "delete_file",
+                json!({"file": "tests/dummy_unused.txt"}),
+            ),
+            create_repro("t3"),
+            fix("t4"),
+            fixed_answer(),
+        ],
+        vec![],
+    );
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move { run(&p, CancellationToken::new()).await }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::PrOpened, "{report:?}");
+    let diff = &report.patch.as_ref().unwrap().diff;
+    assert!(diff.contains("tests/fourth_item.rs"), "{diff}");
+    assert!(!diff.contains("dummy_unused"), "{diff}");
+}
+
 fn rev_parse(repo: &Path, rev: &str) -> String {
     let out = Command::new("git")
         .arg("-C")
