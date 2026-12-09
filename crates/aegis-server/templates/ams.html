@@ -41,7 +41,9 @@
     {% for c in contracts %}
       <tr>
         <th scope="row">{{ c.tenant }}</th>
-        <td class="num{% if !c.state.is_empty() %} {{ c.state }}{% endif %}">{{ c.spent }}</td>
+        <td class="num{% if !c.state.is_empty() %} {{ c.state }}{% endif %}">{{ c.spent }}
+          {%- if c.state == "warn" %} <span class="hint">{{ crate::t("near cap") }}</span>
+          {%- else if c.state == "spent" %} <span class="hint">{{ crate::t("cap reached") }}</span>{% endif %}</td>
         <td class="num">{{ c.cap }}</td>
       </tr>
     {% endfor %}

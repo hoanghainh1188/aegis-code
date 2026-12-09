@@ -238,8 +238,9 @@ pub async fn guard(State(auth): State<Auth>, request: Request, next: Next) -> Re
     request.extensions_mut().insert(nonce.clone());
     let mut response = next.run(request).await;
     let csp = format!(
-        "default-src 'none'; script-src 'nonce-{}'; style-src 'self'; img-src 'self'; \
-         connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'nonce-{}'; style-src 'self'; font-src 'self'; \
+         img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; \
+         base-uri 'none'",
         nonce.as_str()
     );
     let headers = response.headers_mut();

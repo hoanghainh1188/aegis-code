@@ -1,24 +1,77 @@
-/* aegis dashboard: a ledger read like a printed report. Swiss grid, ink on
-   paper, colour only for meaning (pass / fail against the ADR 0005
-   thresholds). No web fonts: the CSP loads nothing from elsewhere. */
+/* aegis dashboard on the Bright Blue Base design system (#789): its colour
+   tokens, light and dark, under their shadcn names, and its two families,
+   served from /static/fonts because the CSP loads nothing from elsewhere.
+   The older names below are aliases, so each component can move to the
+   design system on its own. Colour only for meaning (pass / fail against
+   the ADR 0005 thresholds), never as the only sign of it. */
+
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-400-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-400-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-400-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 500; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-500-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 500; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-500-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 500; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-500-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-600-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-600-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-600-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-700-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-700-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Be Vietnam Pro"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/be-vietnam-pro-v12-700-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/bricolage-grotesque-v10-700-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/bricolage-grotesque-v10-700-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/bricolage-grotesque-v10-700-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
-  --paper: #f6f4ef;
-  --surface: #fffdf8;
-  --ink: #1b1a17;
-  --ink-soft: #5d5a52;
-  --rule: #d9d4c7;
-  --rule-strong: #1b1a17;
-  --pass: #1f7a4d;
-  --pass-wash: #e3f1e8;
-  --fail: #b3261e;
-  --fail-wash: #f8e4e1;
-  --accent: #2741a8;
-  --track: #e8e3d6;
-  --warn: #8a5a00;
-  --warn-wash: #f6ead0;
+  color-scheme: light dark;
 
-  --font-text: "Avenir Next", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  /* Bright Blue Base, light theme. */
+  --background: #F7F9FF;
+  --foreground: #0F1A33;
+  --card: #FFFFFF;
+  --card-foreground: #0F1A33;
+  --primary: #1D5BFF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EEF3FF;
+  --secondary-foreground: #0F1A33;
+  --muted: #EEF3FF;
+  --muted-foreground: #55607A;
+  --accent-bg: #E3ECFF; /* shadcn's `accent`: the name below is ours */
+  --accent-foreground: #0F1A33;
+  --destructive: #C8262D;
+  --destructive-foreground: #FFFFFF;
+  --border: #E1E7F5;
+  --input: #E1E7F5;
+  --ring: var(--primary);
+  --success: #12805C;
+  --warning: #A65B00;
+  --chart-1: #1D5BFF;
+  --chart-2: #E0245E;
+  --chart-3: #D4F53C;
+  --chart-4: #12805C;
+  --chart-5: #A65B00;
+
+  --font-body: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque", "Be Vietnam Pro", system-ui, sans-serif;
+
+  /* The names the rules still use, as aliases of the design system's. A
+     wash is a pale tint of its colour; text on it is the foreground, as the
+     semantic colours keep 4.5:1 only on the background and on cards. */
+  --paper: var(--background);
+  --surface: var(--card);
+  --ink: var(--foreground);
+  --ink-soft: var(--muted-foreground);
+  --rule: var(--border);
+  --rule-strong: var(--foreground);
+  --pass: var(--success);
+  --pass-wash: color-mix(in srgb, var(--success) 12%, var(--card));
+  --fail: var(--destructive);
+  --fail-wash: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  --warn: var(--warning);
+  --warn-wash: color-mix(in srgb, var(--warning) 12%, var(--card));
+  --accent: var(--primary);
+  --track: var(--muted);
+
+  --font-text: var(--font-body);
   --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --text-base: clamp(0.94rem, 0.9rem + 0.2vw, 1rem);
   --text-small: 0.82rem;
@@ -33,20 +86,30 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #15140f;
-    --surface: #1d1c17;
-    --ink: #ece8dc;
-    --ink-soft: #a7a293;
-    --rule: #34322a;
-    --rule-strong: #ece8dc;
-    --pass: #5cc48d;
-    --pass-wash: #17301f;
-    --fail: #f2867c;
-    --fail-wash: #3a1b18;
-    --accent: #9fb0ff;
-    --track: #2b2a23;
-    --warn: #e3b55a;
-    --warn-wash: #33290f;
+    /* Bright Blue Base, dark theme. */
+    --background: #0B1224;
+    --foreground: #F2F5FF;
+    --card: #131C33;
+    --card-foreground: #F2F5FF;
+    --primary: #6A93FF;
+    --primary-foreground: #0B1224;
+    --secondary: #1B2644;
+    --secondary-foreground: #F2F5FF;
+    --muted: #1B2644;
+    --muted-foreground: #A6B0CC;
+    --accent-bg: #1A2B5C;
+    --accent-foreground: #F2F5FF;
+    --destructive: #FF6B70;
+    --destructive-foreground: #0B1224;
+    --border: #2A3657;
+    --input: #2A3657;
+    --success: #3FD39A;
+    --warning: #FFB547;
+    --chart-1: #6A93FF;
+    --chart-2: #FF6B95;
+    --chart-3: #DDF95E;
+    --chart-4: #3FD39A;
+    --chart-5: #FFB547;
   }
 }
 
@@ -91,10 +154,12 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 .masthead nav.lang a { font-weight: 400; color: var(--ink-soft); }
 .masthead nav.lang a:hover, .masthead nav.lang a:focus-visible { color: var(--accent); }
 .masthead nav.lang [aria-current] { font-weight: 700; color: var(--ink); }
-/* Japanese pages read in a Japanese face where the system has one. */
+/* Japanese pages read in a Japanese face where the system has one: Be
+   Vietnam Pro and Bricolage Grotesque have no kana or kanji. */
 :root:lang(ja) {
   --font-text: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo",
-    "Noto Sans JP", "Avenir Next", "Segoe UI", sans-serif;
+    "Noto Sans JP", var(--font-body);
+  --font-display: var(--font-text);
 }
 
 /* Narrow screens (#365): the nav takes a row of its own so no link is pushed
@@ -106,13 +171,13 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 
 main { padding: var(--space-4) clamp(1rem, 4vw, 3rem) var(--space-section); max-width: 90rem; }
 
-h1 { font-size: 1.9rem; letter-spacing: -0.02em; margin: 0 0 var(--space-3); }
+h1 { font-family: var(--font-display); font-size: 1.9rem; letter-spacing: -0.02em; margin: 0 0 var(--space-3); }
 h2 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 var(--space-3); }
 .eyebrow { color: var(--ink-soft); font-size: var(--text-small); text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 var(--space-2); }
 .note { color: var(--ink-soft); font-size: var(--text-small); max-width: 60ch; }
 
 .hero h1 { font-size: var(--text-hero); font-weight: 300; line-height: 1.05; }
-.hero h1 strong { font-family: var(--font-num); font-weight: 700; display: block; }
+.hero h1 strong { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 700; display: block; }
 .figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
@@ -133,11 +198,21 @@ th, td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom
 thead th { font-weight: 600; color: var(--ink-soft); white-space: nowrap; border-bottom: 2px solid var(--rule-strong); }
 tbody tr:hover { background: var(--paper); }
 .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
-td.ok { color: var(--pass); background: var(--pass-wash); }
-td.bad { color: var(--fail); background: var(--fail-wash); }
-td.warn { color: var(--warn); background: var(--warn-wash); }
+/* On a wash the text stays the foreground: the semantic colours keep
+   4.5:1 on the background and on cards only. The verdict says the rest. */
+td.ok { background: var(--pass-wash); }
+td.bad { background: var(--fail-wash); }
+td.warn { background: var(--warn-wash); }
+td.spent { background: var(--fail-wash); }
+td .hint { font: var(--text-small) var(--font-text); color: var(--ink-soft); }
 dd.ok, strong.ok { color: var(--pass); }
 dd.bad, strong.bad { color: var(--fail); }
+/* A KPI against its threshold (#789): an icon beside the colour, and words
+   for a screen reader, so the verdict never rests on colour alone. */
+.verdict { display: inline-flex; vertical-align: -0.12em; margin-left: var(--space-1); }
+.verdict svg { width: 0.95em; height: 0.95em; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+td.ok .verdict, .ok > .verdict { color: var(--pass); }
+td.bad .verdict, .bad > .verdict { color: var(--fail); }
 /* The issue named on the jobs form (#564), or why it is not. */
 .issue-preview { flex-basis: 100%; margin: 0; font-size: var(--text-small); min-height: 1.4em; }
 .issue-preview .ok { color: var(--pass); }

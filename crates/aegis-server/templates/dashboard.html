@@ -4,11 +4,11 @@
 {% block content %}
 <section class="hero" aria-labelledby="kpi-heading">
   <p class="eyebrow">{{ crate::t("Ledger · all completed runs") }}</p>
-  <h1 id="kpi-heading">{{ crate::t("Accepted PRs") }} <strong class="{{ total.accept_class }}">{{ total.accept }}</strong></h1>
+  <h1 id="kpi-heading">{{ crate::t("Accepted PRs") }} <strong class="{{ total.accept_class }}">{{ total.accept }}{% call m::verdict(total.accept_class) %}{% endcall %}</strong></h1>
   <dl class="figures">
-    <div><dt>{{ crate::t("Cost / issue") }}</dt><dd class="{{ total.cost_class }}">{{ total.cost }}</dd><dd class="threshold">{{ crate::t("target ≤ $4") }}</dd></div>
-    <div><dt>{{ crate::t("Review time / PR") }}</dt><dd class="{{ total.review_class }}">{{ total.review }}</dd><dd class="threshold">{{ crate::t("≤ 15 min") }}</dd></div>
-    <div><dt>{{ crate::t("Cache read") }}</dt><dd class="{{ total.cache_class }}">{{ total.cache }}</dd><dd class="threshold">≥ 70%</dd></div>
+    <div><dt>{{ crate::t("Cost / issue") }}</dt><dd class="{{ total.cost_class }}">{{ total.cost }}{% call m::verdict(total.cost_class) %}{% endcall %}</dd><dd class="threshold">{{ crate::t("target ≤ $4") }}</dd></div>
+    <div><dt>{{ crate::t("Review time / PR") }}</dt><dd class="{{ total.review_class }}">{{ total.review }}{% call m::verdict(total.review_class) %}{% endcall %}</dd><dd class="threshold">{{ crate::t("≤ 15 min") }}</dd></div>
+    <div><dt>{{ crate::t("Cache read") }}</dt><dd class="{{ total.cache_class }}">{{ total.cache }}{% call m::verdict(total.cache_class) %}{% endcall %}</dd><dd class="threshold">≥ 70%</dd></div>
     <div><dt>{{ crate::t("Escalated to Expert") }}</dt><dd>{{ total.expert }}</dd><dd class="threshold">{{ crate::t("tracked") }}</dd></div>
     <div><dt>{{ crate::t("Stopped without PR") }}</dt><dd>{{ total.stopped }}</dd><dd class="threshold">{{ crate::t("investigate > 30%") }}</dd></div>
     <div><dt>{{ crate::t("Diagnosed, no PR") }}</dt><dd>{{ total.diagnosed }}</dd><dd class="threshold">{{ crate::t("triage lane") }}</dd></div>
