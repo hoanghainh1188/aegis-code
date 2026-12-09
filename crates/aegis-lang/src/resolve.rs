@@ -549,8 +549,9 @@ mod tests {
 
     #[test]
     fn every_profile_upgrades_a_named_package_to_a_named_version() {
-        // #501: the CVE job's upgrade.
-        for language in Language::ALL {
+        // #501: the CVE job's upgrade. Provider and chart versions are
+        // not packages with advisories the CVE lane reads.
+        for language in Language::ALL.into_iter().filter(|l| !l.is_infrastructure()) {
             let r = Profiles::builtin()
                 .unwrap()
                 .get(language)

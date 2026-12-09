@@ -279,16 +279,17 @@ Stored as JSONB in `repos.config` (registered via `aegis-server repo add`, `add-
 
 ### 3.2. Language, Monorepo & Policy Settings
 
-Supported `language` values: `python`, `rust`, `go`, `typescript`, `java`, `csharp`, and `kotlin` (`profiles/kotlin.toml`, Gradle-based, #586).
+Supported `language` values: `python`, `rust`, `go`, `typescript`, `java`, `csharp`, `php`, `kotlin` (`profiles/kotlin.toml`, Gradle-based, #586), and the infrastructure-as-code profiles `opentofu` and `helm` ([ADR 0021](adr/0021-iac-maintenance-profile.md), #758).
 
 - **Kotlin & Multi-Project Gradle Builds (#648, #649):** The `kotlin` profile runs `repro_test` (`gradle ... test --tests {test}`) across multi-project Gradle builds without failing on subprojects that do not contain the target test class, and caches `.gradle` and `.kotlin` per-build directories (including `build-logic/`).
+- **OpenTofu and Helm (#758):** the `opentofu` and `helm` profiles run their gate steps through `aegis-tofu-check` and `aegis-helm-check` (in `docker/opentofu` and `docker/helm`, on the `PATH` when the gate runs on the machine). `opentofu` reads `test_output = "tofu_plan_json"`: Checkov's findings, failing `tofu test` runs and every resource the plan destroys or replaces (`plan::<address>::delete|replace`); a patch whose plan destroys or replaces a resource the base's plan does not fails. The plan runs from an empty state unless `gate.test` passes `--state FILE` (until the gate-side state of #745). `helm` renders each chart with its first `ci/*-values.yaml`, released under the chart's directory name in a namespace of that name; `--values`, `--release` and `--namespace` change that. Both take a Checkov check id as the reproduction test. A stack or chart inside a repo of code is a `[[repo.dirs]]` entry with `language = "opentofu"` or `"helm"`. A repo that overrides `gate.test` sets `test_output` again. `*.tfstate*`, `*.tfvars`, `*.tfvars.json`, `*.tfbackend` and `backend.hcl` are hidden from the agent and protected; files under `.terraform/` and a chart's `charts/<subchart>/` are shown with the platform's tags broken.
 - **Custom `gate.repro_ran` (#648):** Any repository overriding `gate.repro_test` with its own command can also set `gate.repro_ran` (a regex pattern matched against test output to verify that at least one test actually ran, e.g. `repro_ran = '(?m)^aegis-gradle RAN '`). Setting `gate.repro_test = false` drops the profile's `repro_ran` pattern.
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `conventions` | `string` | `None` | Repository-specific coding/testing conventions appended to the system prompt. |
 | `image` | `string` | `None` | Override the language profile's sandbox Docker image. |
-| `overrides` | table | `{}` | Override commands/settings from `profiles/<lang>.toml` (`python`, `rust`, `go`, `typescript`, `java`, `csharp`, `kotlin`), e.g. `fetch`, `gate.test`, `gate.repro_test`, `gate.repro_ran`, `coverage`, `dependencies.upgrade`. |
+| `overrides` | table | `{}` | Override commands/settings from `profiles/<lang>.toml` (`python`, `rust`, `go`, `typescript`, `java`, `csharp`, `php`, `kotlin`, `opentofu`, `helm`), e.g. `fetch`, `gate.test`, `gate.repro_test`, `gate.repro_ran`, `coverage`, `dependencies.upgrade`. |
 | `dirs` | `DirConfig[]` | `[]` | Subdirectories using a different language profile (`path`, `language`, `overrides`, `hidden_test`). |
 | `allowed_packages` | `string[]` | `[]` | Additional package names a patch is allowed to add. |
 | `licenses` | `string[]` | `None` | Allowed dependency licenses (replaces `policies/licenses.toml`). |

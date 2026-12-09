@@ -1,0 +1,128 @@
+#!/bin/sh
+# The gate's checks of the Helm charts of a repo (ADR 0021 Decision 3,
+# #758), run by the `helm` profile in the part's directory.
+#
+#   aegis-helm-check lint [OPTIONS]               helm lint
+#   aegis-helm-check policy [OPTIONS] [CHECK_IDS] Checkov's JSON report on
+#                                                 the rendered manifests
+#   aegis-helm-check test [OPTIONS]               helm template piped to
+#                                                 kubeconform -strict, then
+#                                                 the policy
+#
+# OPTIONS: --values FILE, --release NAME, --namespace NAMESPACE.
+#
+# The charts are every `Chart.yaml` below the directory, but not the
+# subcharts under a chart's `charts/`. Each renders with `--values FILE`
+# when given, otherwise with its first `ci/*-values.yaml` (chart-testing's
+# convention) if it has one: a chart with `required` values does not render
+# without test values. The release is named after the chart's directory
+# unless `--release` says otherwise, in the namespace of the release's name
+# unless `--namespace` does: a chart is not deployed to `default`. Nothing
+# is installed and no cluster is reached.
+#
+# `test` exits non-zero when anything fails; the gate reads the failing
+# policy checks from Checkov's report (`test_output = "checkov_json"`) and
+# compares them with the base.
+set -u
+
+usage() {
+  echo "usage: aegis-helm-check lint|policy|test [--values FILE] [--release NAME]" \
+    "[--namespace NAMESPACE] [CHECK_IDS]" >&2
+  exit 2
+}
+
+charts() {
+  find . -path ./.git -prune -o -path '*/charts/*' -prune -o -name Chart.yaml -print \
+    | sed 's|/Chart.yaml$||' | sort
+}
+
+# The values of `chart`, as `-f FILE`, or nothing.
+values_of() {
+  if [ -n "$values" ]; then
+    printf '%s\n' "-f" "$values"
+    return
+  fi
+  for f in "$1"/ci/*-values.yaml; do
+    [ -f "$f" ] && printf '%s\n' "-f" "$f" && return
+  done
+}
+
+# Renders `chart` into `out`.
+render() {
+  chart=$1
+  out=$2
+  name=${release:-$(basename "$(cd "$chart" && pwd)")}
+  # shellcheck disable=SC2046
+  helm template "$name" "$chart" -n "${namespace:-$name}" $(values_of "$chart") >"$out"
+}
+
+lint() {
+  status=0
+  for chart in $(charts); do
+    # shellcheck disable=SC2046
+    helm lint "$chart" $(values_of "$chart") || status=1
+  done
+  return "$status"
+}
+
+# Checkov on every chart's rendered manifests, one report per chart.
+policy() {
+  config=""
+  [ -f .checkov.yaml ] && config="--config-file $PWD/.checkov.yaml"
+  status=0
+  for chart in $(charts); do
+    out="$work/$(echo "$chart" | tr '/.' '__').yaml"
+    render "$chart" "$out" || { status=1; continue; }
+    # shellcheck disable=SC2086
+    checkov -f "$out" --framework kubernetes $config --quiet --compact --skip-download \
+      -o json ${1:+--check "$1"} || status=1
+    echo
+  done
+  return "$status"
+}
+
+check() {
+  status=0
+  cache=${KUBECONFORM_CACHE:-$HOME/.cache/kubeconform}
+  mkdir -p "$cache"
+  echo "== helm template | kubeconform"
+  for chart in $(charts); do
+    out="$work/rendered.yaml"
+    render "$chart" "$out" || { status=1; continue; }
+    kubeconform -strict -summary -cache "$cache" "$out" || status=1
+  done
+  echo "== policy"
+  policy || status=1
+  return "$status"
+}
+
+[ $# -ge 1 ] || usage
+mode=$1
+shift
+values=""
+release=""
+namespace=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --values | --release | --namespace) [ $# -ge 2 ] || usage ;;
+    *) break ;;
+  esac
+  case $1 in
+    --values) values=$2 ;;
+    --release) release=$2 ;;
+    --namespace) namespace=$2 ;;
+  esac
+  shift 2
+done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if [ -z "$(charts)" ]; then
+  echo "no Chart.yaml in $PWD" >&2
+  exit 1
+fi
+case $mode in
+  lint) [ $# -eq 0 ] || usage; lint ;;
+  policy) [ $# -le 1 ] || usage; policy "$@" ;;
+  test) [ $# -eq 0 ] || usage; check ;;
+  *) usage ;;
+esac

@@ -1,0 +1,57 @@
+# Helm profile (ADR 0021, #758). Commands are argv arrays, never run
+# through a shell.
+#
+# The gate's steps are `aegis-helm-check` (docker/helm), on every chart in
+# the part (every `Chart.yaml`, not the subcharts under `charts/`): `lint`
+# is `helm lint`; `test` renders each chart with `helm template`, checks the
+# manifests with `kubeconform -strict` and runs the policy scan (Checkov on
+# the rendered manifests, with the repo's `.checkov.yaml`). The gate reads
+# the failing checks from Checkov's JSON and compares them with the base.
+#
+# A chart renders with its first `ci/*-values.yaml` (chart-testing's
+# convention); a repo whose test values live elsewhere, or that deploys
+# under another release name or namespace, gives the steps
+# `--values FILE`, `--release NAME`, `--namespace NAMESPACE` in its
+# overrides. Nothing is ever installed: no step runs `helm install` or
+# `helm upgrade`, and none reaches a cluster.
+
+language = "helm"
+display_name = "Helm"
+
+[detect]
+markers = ["Chart.yaml"]
+extensions = ["tpl", "yaml", "yml"]
+
+# No language server: helm-ls is not packaged yet.
+[aci]
+
+# No formatter: templates are YAML with Go template actions, which no YAML
+# formatter keeps intact.
+[edit]
+
+[gate]
+lint = ["aegis-helm-check", "lint"]
+# The reproduction is a Checkov check id (#746), on the rendered manifests.
+repro_test = ["aegis-helm-check", "policy", "{test}"]
+test = ["aegis-helm-check", "test"]
+test_output = "checkov_json"
+reruns = 1
+
+[dependencies]
+# A chart's dependencies are declared in `Chart.yaml`, resolved in
+# `Chart.lock` and vendored as archives under `charts/`; the last two are
+# protected below.
+manifests = []
+lockfiles = []
+official_source = "https://charts.helm.sh"
+# A patch to any of these is refused (ADR 0021 Decision 5): the chart's
+# dependencies and the third-party charts it vendors.
+protected = ["Chart.lock", "**/charts/*.tgz", "requirements.lock"]
+
+[sandbox]
+image = "aegis-sandbox-helm"
+cache_dirs = []
+writable = ["/home/aegis"]
+
+[prompt]
+conventions = "helm.md"

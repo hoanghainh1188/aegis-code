@@ -288,6 +288,19 @@ pub fn is_sensitive_path(path: &str) -> bool {
         return true;
     }
 
+    // OpenTofu / Terraform state, variable values and backend settings
+    // (ADR 0021 Decision 5): a state holds every resource's attributes,
+    // private keys and passwords included (#758).
+    if filename.ends_with(".tfstate")
+        || filename.contains(".tfstate.")
+        || filename.ends_with(".tfvars")
+        || filename.ends_with(".tfvars.json")
+        || filename.ends_with(".tfbackend")
+        || filename == "backend.hcl"
+    {
+        return true;
+    }
+
     // Airflow connection and variable exports (`airflow connections
     // export`, `airflow variables export`) have no fixed name; these are the
     // usual ones, in any directory (#778).
@@ -557,6 +570,22 @@ mod tests {
         assert!(!is_sensitive_path("connections.json.example"));
         assert!(!is_sensitive_path("connections.py"));
         assert!(!is_sensitive_path("dags/variables_check.py"));
+        // OpenTofu state, variable values and backends (#758).
+        for name in [
+            "terraform.tfstate",
+            "ci/prod.tfstate",
+            "terraform.tfstate.backup",
+            "prod.tfstate.1733400000.backup",
+            "envs/prod.tfvars",
+            "terraform.tfvars.json",
+            "backend.hcl",
+            "prod.s3.tfbackend",
+        ] {
+            assert!(is_sensitive_path(name), "{name}");
+        }
+        assert!(!is_sensitive_path("terraform.tfvars.example"));
+        assert!(!is_sensitive_path("main.tf"));
+        assert!(!is_sensitive_path(".terraform.lock.hcl"));
     }
 
     #[test]

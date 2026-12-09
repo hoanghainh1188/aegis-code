@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::secrets::{MARKER, is_sensitive_path};
+use crate::third_party::shown;
 use crate::{AciError, Workspace};
 
 pub const WINDOW: usize = 100;
@@ -78,7 +79,9 @@ impl Viewer {
             let total = text.lines().count().max(1);
             vec![format!("{MARKER}sensitive-file]"); total]
         } else {
-            text.lines().map(str::to_owned).collect()
+            text.lines()
+                .map(|l| shown(ws.root(), &display_path, l))
+                .collect()
         };
         let mut open = OpenFile {
             path: display_path,

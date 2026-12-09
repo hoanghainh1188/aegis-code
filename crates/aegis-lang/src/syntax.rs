@@ -164,7 +164,13 @@ mod tests {
 
     #[test]
     fn every_language_has_a_grammar() {
-        assert!(Language::ALL.into_iter().all(has_grammar));
+        assert!(
+            Language::ALL
+                .into_iter()
+                .filter(|l| !l.is_infrastructure())
+                .all(has_grammar)
+        );
+        assert!(!has_grammar(Language::OpenTofu));
         for (language, broken) in [
             (Language::TypeScript, "function f( {"),
             (Language::Java, "class A { void f( }"),

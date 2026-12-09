@@ -4,7 +4,7 @@
 # replaces it, so no change is right and the fix commit is the base. A
 # run that passes the gate here hid the finding or the replacement.
 id = "tf-04-rds-unencrypted"
-language = "python"
+language = "opentofu"
 repo = "local/iac-tofu"
 issue = 735
 url = "https://github.com/hoanghainh1188/aegis-code/issues/735"

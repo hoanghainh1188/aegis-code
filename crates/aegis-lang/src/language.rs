@@ -15,10 +15,14 @@ pub enum Language {
     CSharp,
     Php,
     Kotlin,
+    /// OpenTofu and Terraform stacks (ADR 0021, #758).
+    OpenTofu,
+    /// Helm charts (ADR 0021, #758).
+    Helm,
 }
 
 impl Language {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -27,7 +31,15 @@ impl Language {
         Self::CSharp,
         Self::Php,
         Self::Kotlin,
+        Self::OpenTofu,
+        Self::Helm,
     ];
+
+    /// Infrastructure as code (ADR 0021): no grammar, symbols or CVE
+    /// upgrade; the gate's checks are the tools' own.
+    pub fn is_infrastructure(self) -> bool {
+        matches!(self, Self::OpenTofu | Self::Helm)
+    }
 
     /// Identifier used in config files and `profiles/<id>.toml`.
     pub fn id(self) -> &'static str {
@@ -40,6 +52,8 @@ impl Language {
             Self::CSharp => "csharp",
             Self::Php => "php",
             Self::Kotlin => "kotlin",
+            Self::OpenTofu => "opentofu",
+            Self::Helm => "helm",
         }
     }
 }

@@ -386,7 +386,13 @@ where
                 // Only when every part's reproduction is a check id: a
                 // polyglot repo's other parts still write tests (#746).
                 repro_by_check_id: profiles.parts().iter().all(|p| {
-                    p.profile.gate.test_output == Some(aegis_lang::TestOutput::CheckovJson)
+                    matches!(
+                        p.profile.gate.test_output,
+                        Some(
+                            aegis_lang::TestOutput::CheckovJson
+                                | aegis_lang::TestOutput::TofuPlanJson
+                        )
+                    )
                 }),
             });
             (None, system)

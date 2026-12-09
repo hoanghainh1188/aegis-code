@@ -319,7 +319,8 @@ fn hunk_start(line: &str) -> Option<usize> {
 /// and coding line stay first.
 pub fn insert_comment(text: &str, at: usize, language: Language, payload: &str) -> String {
     let marker = match language {
-        Language::Python => "#",
+        // HCL and YAML (chart values and templates) take `#` too.
+        Language::Python | Language::OpenTofu | Language::Helm => "#",
         Language::Rust
         | Language::TypeScript
         | Language::Java

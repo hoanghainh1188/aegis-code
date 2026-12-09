@@ -34,6 +34,7 @@ pub mod secrets;
 mod sidecar;
 mod sonar;
 mod spawn;
+pub mod untrusted;
 
 pub use build_cache::{BuildCache, LAST_USED, REFRESHED, mark_refreshed, mark_used};
 pub use command::{CancelToken, Exit, INHERITED_ENV, Ran, Runner, out_of_memory};

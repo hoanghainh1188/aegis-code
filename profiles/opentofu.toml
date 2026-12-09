@@ -1,0 +1,89 @@
+# OpenTofu / Terraform profile (ADR 0021, #758). Commands are argv arrays,
+# never run through a shell.
+#
+# The gate's steps are `aegis-tofu-check` (docker/opentofu): `lint` is
+# `tofu validate`; `test` runs `tofu test` where the stack has tests, the
+# policy scan (Checkov with the repo's `.checkov.yaml`) and a plan
+# (`-refresh=false`, dummy credentials) printed as `tofu show -json`. The
+# gate reads what fails from that one log (`test_output = "tofu_plan_json"`)
+# and compares it with the base: a policy finding, a failing `tofu test`
+# run, or a resource the plan destroys or replaces, per address.
+#
+# Nothing is ever applied: no step runs `tofu apply`, and none has cloud
+# credentials. The plan runs from an empty state unless the repo gives one
+# (`aegis-tofu-check test --state FILE`); the gate-side state of #745
+# replaces that option, so the agent never sees a real state.
+#
+# A repo with code and a stack under `deploy/tofu` gives the stack this
+# profile in `[[repo.dirs]]`; its steps then run in that directory.
+
+language = "opentofu"
+display_name = "OpenTofu"
+
+[detect]
+markers = [".terraform.lock.hcl", "versions.tf", "main.tf"]
+extensions = ["tf", "tofu"]
+
+# No language server: OpenTofu's `tofu-ls` is not packaged yet.
+[aci]
+
+[edit]
+# `tofu fmt -` formats what it reads on stdin.
+format = ["tofu", "fmt", "-"]
+stdin = true
+
+[gate]
+format = ["tofu", "fmt", "-check", "-recursive", "-no-color"]
+lint = ["aegis-tofu-check", "lint"]
+# The reproduction is a Checkov check id (#746): the gate copies no file
+# onto the base, and the check must fail there and not on the patch.
+repro_test = ["aegis-tofu-check", "policy", "{test}"]
+test = ["aegis-tofu-check", "test"]
+test_output = "tofu_plan_json"
+# A plan is not flaky: what fails on the patch and not on the base runs
+# once more, as a whole.
+reruns = 1
+
+[dependencies]
+# Provider versions live in `required_providers` blocks of any `.tf` file;
+# the lock file pins what they resolve to, and is protected below.
+manifests = []
+lockfiles = []
+official_source = "https://registry.opentofu.org"
+# Providers and modules into `.terraform`, checked against the lock file's
+# hashes; no backend, so no state is read. The provider mirror of an
+# on-premise install is #760.
+fetch = ["tofu", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"]
+fetch_hosts = [
+    "registry.opentofu.org",
+    # Provider and module releases are GitHub release assets.
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+]
+dirs = [".terraform"]
+# A patch to any of these is refused (ADR 0021 Decision 5): variable values
+# and backends may hold secrets or point at production, a state is
+# production, and the lock file decides which provider binaries run.
+protected = [
+    "*.tfvars",
+    "*.tfvars.json",
+    "*.tfstate",
+    "*.tfstate.*",
+    "backend.hcl",
+    "*.tfbackend",
+    ".terraform.lock.hcl",
+    ".terraformrc",
+    "terraform.rc",
+    ".tofurc",
+    "tofu.rc",
+]
+
+[sandbox]
+image = "aegis-sandbox-opentofu"
+# `.terraform`: providers and modules from the fetch step.
+cache_dirs = [".terraform"]
+writable = ["/home/aegis"]
+
+[prompt]
+conventions = "opentofu.md"
