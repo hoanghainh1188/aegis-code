@@ -743,7 +743,8 @@ impl<T: ToolExecutor> ConflictTools<T> {
         let definitions = inner
             .definitions()
             .iter()
-            .filter(|d| d.name != "create_file")
+            // No new files, so none of the job's own to delete either.
+            .filter(|d| d.name != "create_file" && d.name != "delete_file")
             .cloned()
             .collect();
         Self {
@@ -760,10 +761,12 @@ impl<T: ToolExecutor + Sync> ToolExecutor for ConflictTools<T> {
     }
 
     async fn call(&self, name: &str, input: &Value) -> ToolOutcome {
-        if name == "create_file" {
+        if name == "create_file" || name == "delete_file" {
             return ToolOutcome {
-                content: "creating new files is not allowed during merge conflict resolution"
-                    .into(),
+                content: format!(
+                    "`{name}` is not allowed during merge conflict resolution: \
+                     only the conflicting files may change"
+                ),
                 is_error: true,
             };
         }
@@ -1363,13 +1366,20 @@ mod tests {
                     def("open"),
                     def("edit"),
                     def("create_file"),
+                    def("delete_file"),
                     def("run_tests"),
                 ],
             },
             &["src/lib.rs".into()],
         );
-        // `create_file` is hidden from the model's tool definitions.
-        assert!(tools.definitions().iter().all(|d| d.name != "create_file"));
+        // `create_file` and `delete_file` are hidden from the model's tool
+        // definitions.
+        assert!(
+            tools
+                .definitions()
+                .iter()
+                .all(|d| d.name != "create_file" && d.name != "delete_file")
+        );
 
         // Editing a conflicting file succeeds.
         let ok = tools
@@ -1392,6 +1402,10 @@ mod tests {
             .call("create_file", &serde_json::json!({"file": "src/new.rs"}))
             .await;
         assert!(created.is_error, "{created:?}");
+        let deleted = tools
+            .call("delete_file", &serde_json::json!({"file": "src/lib.rs"}))
+            .await;
+        assert!(deleted.is_error, "{deleted:?}");
 
         // Read tools remain allowed on any file.
         let read = tools

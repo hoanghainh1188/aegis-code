@@ -25,7 +25,7 @@ mod summary;
 mod viewer;
 mod workspace;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use aegis_gate::CancelToken;
@@ -58,6 +58,9 @@ pub struct Aci {
     lsp: BTreeMap<String, Result<lsp::Lsp, String>>,
     /// Files written since their part's language server last saw them.
     changed: lsp::Changed,
+    /// Files `create_file` wrote in this job, by their shown path: the only
+    /// ones `delete_file` removes (#781). One ACI serves one job.
+    created: BTreeSet<String>,
     tests: run_tests::TestRunner,
 }
 
@@ -68,6 +71,7 @@ impl Aci {
             viewer: viewer::Viewer::default(),
             lsp: BTreeMap::new(),
             changed: lsp::Changed::default(),
+            created: BTreeSet::new(),
             tests: run_tests::TestRunner::new(TestSettings::default()),
         })
     }
@@ -250,8 +254,32 @@ impl Aci {
         if let EditOutcome::Applied(snippet) = &outcome {
             self.changed
                 .mark(&self.workspace.root().join(&snippet.path));
+            self.created.insert(snippet.path.clone());
         }
         Ok(outcome)
+    }
+
+    /// Removes a file `create_file` wrote in this job, so a file made by
+    /// mistake does not reach the patch (#781). Any other file, of the repo
+    /// or written some other way, is refused: deleting repo files is not
+    /// the agent's to do.
+    pub fn delete_file(&mut self, file: &str) -> Result<String, AciError> {
+        let path = self.workspace.resolve(file)?;
+        let shown = self.workspace.display(&path);
+        if !self.created.contains(&shown) {
+            return Err(AciError::InvalidInput(format!(
+                "`{shown}` was not made by `create_file` in this job; only such a \
+                 file can be deleted. Change a repo file with `edit` instead."
+            )));
+        }
+        std::fs::remove_file(&path).map_err(|e| AciError::io(&path, &e))?;
+        self.created.remove(&shown);
+        self.changed.mark(&path);
+        // A window on the file closes: it can no longer be read.
+        self.viewer.reload(&self.workspace, &shown);
+        Ok(format!(
+            "Deleted {shown}; it is no longer part of the change."
+        ))
     }
 
     pub fn edit(&mut self, request: EditRequest<'_>) -> Result<EditOutcome, AciError> {

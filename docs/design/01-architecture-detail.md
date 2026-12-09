@@ -73,6 +73,8 @@ All tools return structured outputs with line numbers and file paths, avoiding r
 | `open` | File path, starting line | 100-line window with line numbers | Exactly 100 lines per window |
 | `scroll_up` / `scroll_down` / `goto` | Direction or target line | Shifted 100-line viewing window | — |
 | `edit` | File, line range, replacement text | Surrounding diff context ($\pm 5$ lines) | Pre-validated via Tree-sitter + profile formatters; invalid edits rejected immediately |
+| `create_file` | New file path, full content | First lines of the new file | Same checks as `edit`; refused when the file exists or leaves the repo |
+| `delete_file` | File path | Confirmation | Only a file `create_file` made in this job (#781); repo files and files written any other way are refused |
 | `run_tests` | Test name identifier | Result (PASSED/FAILED), failed test names, trailing output | Sandboxed test execution capped at 240 s timeout (#137) |
 
 The 100-line viewing window and 50-item search limits adhere to SWE-agent empirical findings: bounded windows significantly outperform full-file dumps and micro-slices (30 lines).

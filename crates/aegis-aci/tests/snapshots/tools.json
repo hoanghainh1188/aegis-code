@@ -22,6 +22,23 @@
     "name": "create_file"
   },
   {
+    "description": "Delete a file you made with `create_file` in this job, for example one created by mistake, so it is not part of the change. Files of the repo, and files written any other way, cannot be deleted.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "file": {
+          "description": "Path of a file made with `create_file` in this job, relative to the\nrepo root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "delete_file"
+  },
+  {
     "description": "Replace lines `from` to `to` of a file with `content`. The result must parse and pass the repo's formatter, or the file is left unchanged and the proposed lines are shown. Returns the edited lines with 5 lines of context.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
