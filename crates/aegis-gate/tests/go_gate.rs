@@ -69,3 +69,48 @@ fn the_bare_test_name_runs_and_reproduces_the_issue() {
     let step = report.step(StepName::ReproTest).unwrap();
     assert_eq!(step.status, StepStatus::Passed, "{report}");
 }
+
+/// The base of #768: `Add` does not compile, so `go test ./...` builds no
+/// package and runs no test.
+const BROKEN: (&str, &str, &str) = (
+    "cart.go",
+    "len(c.items) >= MaxItems",
+    "len(c.items) >= MaxItem",
+);
+
+fn unbuilt_base() -> Option<Repo> {
+    if !tools_available(&[&["go", "version"]]) {
+        return None;
+    }
+    Some(Repo::new("go", &[BROKEN]))
+}
+
+/// #768: both runs fail with `[build failed]`, which used to read as the
+/// same failing test on both sides, so a patch that leaves the build
+/// broken passed the test step.
+#[test]
+fn a_patch_that_leaves_the_package_unbuilt_fails_the_test_step() {
+    let Some(repo) = unbuilt_base() else { return };
+    repo.replace(
+        "cart.go",
+        "// MaxItems is the most",
+        "// MaxItems is at most the most",
+    );
+    let report = repo.gate(&profile(Language::Go, ""), None);
+    let step = report.step(StepName::Test).unwrap();
+    assert_eq!(step.status, StepStatus::Failed, "{report}");
+    assert!(
+        step.detail.contains("no test runs on the base revision"),
+        "{}",
+        step.detail
+    );
+}
+
+#[test]
+fn a_fix_that_makes_the_package_build_passes() {
+    let Some(repo) = unbuilt_base() else { return };
+    repo.replace(BROKEN.0, BROKEN.2, BROKEN.1);
+    let report = repo.gate(&profile(Language::Go, ""), None);
+    let step = report.step(StepName::Test).unwrap();
+    assert_eq!(step.status, StepStatus::Passed, "{report}");
+}
