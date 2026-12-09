@@ -110,6 +110,11 @@ jobs:
         name: Python profile tools
         run: python -m pip install ruff==0.17.1 pytest==9.1.1 pytest-cov==7.1.0
       - if: needs.changes.outputs.code == 'true'
+        name: IaC profile tools
+        # Checkov in its own venv: its pins must not move the Python
+        # profile's tools (#746).
+        run: pipx install --python "$(command -v python)" checkov==3.4.3
+      - if: needs.changes.outputs.code == 'true'
         uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -348,6 +353,11 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         name: Python profile tools
         run: python -m pip install ruff==0.17.1 pytest==9.1.1 pytest-cov==7.1.0
+      - if: needs.changes.outputs.code == 'true'
+        name: IaC profile tools
+        # Checkov in its own venv: its pins must not move the Python
+        # profile's tools (#746).
+        run: pipx install --python "$(command -v python)" checkov==3.4.3
       - if: needs.changes.outputs.code == 'true'
         uses: actions/setup-go@v5
         with:
