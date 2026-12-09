@@ -133,7 +133,7 @@ fn build_caches_and_binary_files_are_skipped() {
     assert_eq!(
         result.to_string(),
         "1 matches for \"one\":\nsrc/lib.rs:1: pub fn one() {}\n\
-         (1 files skipped: binary, too large, unreadable or not parsable)"
+         (1 files skipped: binary, too large, unreadable, hidden or not parsable)"
     );
     assert!(matches!(
         aci.search_symbol(" ").unwrap_err(),

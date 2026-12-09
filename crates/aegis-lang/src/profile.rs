@@ -1172,12 +1172,22 @@ mod tests {
             "ci/.dbt/.user.yml",
             "airflow.cfg",
             "dags/airflow_settings.yaml",
+            // Airflow connection and variable exports (#778).
+            "connections.json",
+            "include/connections.yaml",
+            "connections.yml",
+            "airflow/connections.env",
+            "variables.json",
+            "include/variables.yaml",
+            "variables.yml",
+            "variables.env",
             "dbt_project.yml",
             "models/schema.yml",
+            "dags/connections.py",
         ];
         assert_eq!(
             python.protected_changes(&changed),
-            &changed[..6],
+            &changed[..14],
             "the project's own files stay editable"
         );
     }

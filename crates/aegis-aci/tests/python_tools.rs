@@ -103,3 +103,32 @@ fn edit_is_formatted_with_the_profile_formatter() {
     );
     assert!(!repo.repo().join("cart/.aegis-edit-__init__.py").exists());
 }
+
+/// An Airflow connection export (#778) in `tests/fixtures/airflow-dags`:
+/// the agent sees that the file exists, never the password in it.
+#[test]
+fn an_airflow_connection_export_is_redacted() {
+    let repo = Scratch::fixture("airflow-dags");
+    repo.write(
+        "include/connections.json",
+        "{\n  \"warehouse\": {\n    \"conn_type\": \"postgres\",\n    \
+         \"password\": \"hunter-two-warehouse\"\n  }\n}\n",
+    );
+    let mut aci = repo.aci(python());
+
+    let window = aci.open("include/connections.json", None).unwrap();
+    assert_eq!(window.total, 6);
+    assert!(
+        window
+            .lines
+            .iter()
+            .all(|l| l == "[REDACTED:sensitive-file]"),
+        "{:?}",
+        window.lines
+    );
+    let found = aci.search_text("hunter-two-warehouse", None).unwrap();
+    // Not searched at all: a hit, or the lack of one, would tell the
+    // password piece by piece.
+    assert!(found.to_string().starts_with("No matches"), "{found}");
+    assert!(!found.to_string().contains("connections.json"), "{found}");
+}

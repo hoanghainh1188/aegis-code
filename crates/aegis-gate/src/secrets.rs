@@ -288,6 +288,16 @@ pub fn is_sensitive_path(path: &str) -> bool {
         return true;
     }
 
+    // Airflow connection and variable exports (`airflow connections
+    // export`, `airflow variables export`) have no fixed name; these are the
+    // usual ones, in any directory (#778).
+    if let Some((stem, ext)) = filename.rsplit_once('.')
+        && matches!(stem, "connections" | "variables")
+        && matches!(ext, "json" | "yaml" | "yml" | "env")
+    {
+        return true;
+    }
+
     // Common SSH private key file names without extension
     matches!(
         filename.as_str(),
@@ -529,6 +539,24 @@ mod tests {
         assert!(!is_sensitive_path("profiles.yml.example"));
         assert!(!is_sensitive_path("models/schema.yml"));
         assert!(!is_sensitive_path("dbt_project.yml"));
+        // Airflow connection and variable exports, by their usual names in
+        // any directory (#778).
+        for name in [
+            "connections.json",
+            "include/connections.yaml",
+            "airflow/connections.yml",
+            "connections.env",
+            "variables.json",
+            "include/variables.yaml",
+            "variables.yml",
+            "variables.env",
+            "Connections.JSON",
+        ] {
+            assert!(is_sensitive_path(name), "{name}");
+        }
+        assert!(!is_sensitive_path("connections.json.example"));
+        assert!(!is_sensitive_path("connections.py"));
+        assert!(!is_sensitive_path("dags/variables_check.py"));
     }
 
     #[test]
