@@ -55,6 +55,15 @@ protected = [
     "**/.dbt/**",
     "airflow.cfg",
     "airflow_settings.yaml",
+    # Airflow connection and variable exports, by their usual names (#778).
+    "connections.json",
+    "connections.yaml",
+    "connections.yml",
+    "connections.env",
+    "variables.json",
+    "variables.yaml",
+    "variables.yml",
+    "variables.env",
 ]
 
 [sandbox]

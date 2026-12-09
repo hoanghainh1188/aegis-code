@@ -7,7 +7,7 @@ use std::path::Path;
 
 use aegis_lang::{Symbol, glob_match, symbols_in};
 
-use crate::{AciError, Workspace};
+use crate::{AciError, Workspace, is_sensitive_path};
 
 pub const MAX_RESULTS: usize = 50;
 
@@ -140,6 +140,13 @@ pub fn search_text(
     let mut hits = Vec::new();
     let (files, mut skipped) = ws.files_under(&base)?;
     for path in files {
+        // A file `open` hides is not searched either: a hit would show the
+        // line, and hits or none would tell its content piece by piece
+        // (#778).
+        if is_sensitive_path(&ws.display(&path)) {
+            skipped += 1;
+            continue;
+        }
         let Some(source) = ws.read_text(&path) else {
             skipped += 1;
             continue;
@@ -238,7 +245,7 @@ impl<T: fmt::Display> fmt::Display for SearchResult<T> {
         if self.skipped_files > 0 {
             write!(
                 f,
-                "\n({} files skipped: binary, too large, unreadable or not parsable)",
+                "\n({} files skipped: binary, too large, unreadable, hidden or not parsable)",
                 self.skipped_files
             )?;
         }
