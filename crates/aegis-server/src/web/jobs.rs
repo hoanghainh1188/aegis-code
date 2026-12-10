@@ -770,4 +770,39 @@ mod tests {
             );
         }
     }
+
+    /// The "·" sits only between a PR link and a review link (#805).
+    #[test]
+    fn the_pr_cell_separates_only_two_links() {
+        let row = |pr: Option<&str>, review: bool| JobRow {
+            id: 7,
+            repo: "demo".into(),
+            issue_ref: "demo-org/demo#1".into(),
+            status: "done",
+            outcome: "—".into(),
+            tiers: "—".into(),
+            cost: "$0.00".into(),
+            wall_time: "—".into(),
+            created_at: "2026-12-10 03:34".into(),
+            pr_url: pr.map(Into::into),
+            can_review: review,
+            title: String::new(),
+        };
+        let cell = |r: JobRow| {
+            let html = JobsTable {
+                rows: vec![r],
+                next: None,
+                live: None,
+            }
+            .render()
+            .unwrap();
+            let td = html.rfind("<td>").unwrap();
+            html[td + 4..td + html[td..].find("</td>").unwrap()].to_owned()
+        };
+        let pr = Some("https://example.com/pr/1");
+        assert!(cell(row(pr, true)).contains("</a> · <a"));
+        assert!(!cell(row(None, true)).contains('·'));
+        assert!(!cell(row(pr, false)).contains('·'));
+        assert!(cell(row(None, false)).trim().is_empty());
+    }
 }

@@ -22,7 +22,7 @@
       <td class="when">{{ r.created_at }}</td>
       <td>
         {%- if let Some(url) = r.pr_url %}<a href="{{ url }}" rel="noopener noreferrer" target="_blank">PR</a>{% endif -%}
-        {%- if r.can_review %} · <a href="/jobs/{{ r.id }}/review">{{ crate::t("review") }}</a>{% endif -%}
+        {%- if r.can_review %}{% if r.pr_url.is_some() %} · {% endif %}<a href="/jobs/{{ r.id }}/review">{{ crate::t("review") }}</a>{% endif -%}
       </td>
     </tr>
   {% else %}
