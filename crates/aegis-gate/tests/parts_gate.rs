@@ -141,6 +141,7 @@ impl Repo {
         let allowed: BTreeSet<String> = allowed.iter().map(|a| (*a).to_owned()).collect();
         let (dir, work) = (self.dir(), self.0.join("work"));
         run_gate(&GateRequest {
+            tofu_state: None,
             repo: &dir,
             base: "main",
             profile: &root,

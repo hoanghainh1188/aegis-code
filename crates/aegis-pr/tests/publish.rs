@@ -93,6 +93,7 @@ fn gated(scratch: &Scratch, test_command: &str) -> (PathBuf, PathBuf, GateReport
     let allowed = BTreeSet::new();
     let work = scratch.0.join("work");
     let report = run_gate(&GateRequest {
+        tofu_state: None,
         repo: &repo,
         base: "main",
         profile: &profile,

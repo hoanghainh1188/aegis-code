@@ -141,6 +141,10 @@ pub struct GateRequest<'a> {
     /// How `repro` is judged: a bug's reproduction, or a feature's
     /// acceptance tests (#676).
     pub test_mode: TestMode,
+    /// The state an OpenTofu plan runs against (#745): a file on the
+    /// gate's host, outside the repo. The gate's steps read a copy of it;
+    /// the agent never does.
+    pub tofu_state: Option<&'a Path>,
 }
 
 /// A repo's licenses and ignored advisories, on top of `policies/`.
@@ -346,6 +350,17 @@ fn check_parts(parts: &[GatePart<'_>]) -> Result<(), GateError> {
 }
 
 pub fn run_gate(req: &GateRequest<'_>) -> Result<GateReport, GateError> {
+    let with_state = crate::tofu_state::supply(req)?;
+    let report = run_supplied(with_state.as_ref().unwrap_or(req));
+    if with_state.is_some() {
+        // The gate's error, when there is one, says more than this one.
+        let removed = crate::tofu_state::remove(req.work_dir);
+        return report.and_then(|r| removed.map(|()| r));
+    }
+    report
+}
+
+fn run_supplied(req: &GateRequest<'_>) -> Result<GateReport, GateError> {
     match crate::dbt_profile::supply(req)? {
         Some(dbt) => run_checked(&dbt),
         None => run_checked(req),

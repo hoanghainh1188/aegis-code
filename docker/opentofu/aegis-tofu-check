@@ -11,7 +11,10 @@
 #                                         repro step's check ids alone
 #   aegis-tofu-check test [--state FILE]  tofu test (when the stack has
 #                                         tests), the policy, and the plan
-#                                         as `tofu show -json`
+#                                         as `tofu show -json`, cut to
+#                                         each resource's address, actions
+#                                         and the attributes that force a
+#                                         replacement
 #
 # `test` exits non-zero when anything fails; the gate reads what failed from
 # the output (`test_output = "tofu_plan_json"`) and compares it with the
@@ -20,9 +23,15 @@
 #
 # Nothing is applied and no cloud is reached: the plan runs with
 # `-refresh=false` and dummy credentials, whatever the environment holds.
-# Without `--state` it plans from an empty state, so only `tofu plan`'s own
-# errors show; with it, against a copy of that state (the gate-side state of
-# #745 replaces the option).
+# The plan runs against a copy of the state `--state` names, or else the
+# one in `AEGIS_TOFU_STATE`: the gate-side state of #745, a file outside the
+# tree that the gate mounts for its own steps alone. Without either it plans
+# from an empty state, so only `tofu plan`'s own errors show.
+#
+# The printed plan holds no attribute value (#745): `tofu show -json` has
+# the whole prior state and every value before and after the change,
+# private keys and passwords included, and this output reaches the gate's
+# report and the agent's test runs.
 set -u
 
 usage() {
@@ -48,7 +57,39 @@ init() {
   [ -d .terraform ] && return 0
   export TF_DATA_DIR="$work/data"
   tofu init -backend=false -input=false -lockfile=readonly -no-color >"$work/init.log" 2>&1 \
-    || { cat "$work/init.log"; exit 1; }
+    || { outcome "$work/init.log"; exit 1; }
+}
+
+# `tofu show -json` on stdin, cut to what the gate reads: per resource,
+# its address, the actions and the attribute paths that force a
+# replacement. Python comes with Checkov.
+redact_plan() {
+  python3 -I -c '
+import json, sys
+plan = json.load(sys.stdin)
+changes = []
+for rc in plan.get("resource_changes") or []:
+    change = rc.get("change") or {}
+    kept = {"actions": change.get("actions") or []}
+    if change.get("replace_paths"):
+        kept["replace_paths"] = change["replace_paths"]
+    changes.append({"address": rc.get("address"), "change": kept})
+out = {"format_version": plan.get("format_version"), "resource_changes": changes}
+print(json.dumps(out, separators=(",", ":")))
+'
+}
+
+# With a state, the free text of `tofu test` and of a failed plan stays in
+# the check: the patch's own code runs here, and could read the mounted
+# state with `file()` or `fileset()` and put it in an error message or an
+# assertion. Only the lines the gate reads pass: each test file and run
+# with its status, the summary, and each error's title.
+outcome() {
+  if [ -n "${state:-}" ]; then
+    grep -E '^(Error: |Success!|Failure!|[^ ].*\.tftest\.hcl\.\.\. |  run ".*"\.\.\. )' "$1" || true
+  else
+    cat "$1"
+  fi
 }
 
 policy() {
@@ -71,12 +112,14 @@ check() {
       *) usage ;;
     esac
   done
+  [ -n "$state" ] || state=${AEGIS_TOFU_STATE:-}
   init
   status=0
 
   if tests_exist; then
     echo "== tofu test"
-    tofu test -no-color || status=1
+    tofu test -no-color >"$work/test.log" 2>&1 || status=1
+    outcome "$work/test.log"
   fi
 
   echo "== policy"
@@ -91,11 +134,13 @@ check() {
   fi
   if ! tofu plan -input=false -refresh=false -lock=false -no-color \
     -state="$work/plan.tfstate" -out="$work/plan" >"$work/plan.log" 2>&1; then
-    cat "$work/plan.log"
+    outcome "$work/plan.log"
     exit 1
   fi
   grep -E '^(Plan:|No changes)' "$work/plan.log"
-  tofu show -json "$work/plan" >"$work/plan.json" || exit 1
+  tofu show -json "$work/plan" >"$work/full.json" || exit 1
+  redact_plan <"$work/full.json" >"$work/plan.json" || exit 1
+  rm -f "$work/full.json"
   cat "$work/plan.json"
   echo
   # The gate reads which resources; this only says whether any.

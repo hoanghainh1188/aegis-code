@@ -477,6 +477,12 @@ pub struct RepoConfig {
     /// kind, each with its reason: `[[repo.secrets.allow]]`.
     #[serde(default)]
     pub secrets: aegis_gate::SecretPolicy,
+    /// The state the gate's OpenTofu plan runs against (#745, ADR 0021
+    /// Decision 5): a file on the gate's host, outside `path`, such as one
+    /// `tofu state pull` took from a read-only backend. The gate's steps
+    /// read a copy through `AEGIS_TOFU_STATE`; the agent never sees it.
+    #[serde(default)]
+    pub tofu_state: Option<PathBuf>,
     /// Which triaged tickets get a read-only diagnosis instead of the fix
     /// loop (#451): `[repo.triage_lane]`; off by default.
     #[serde(default)]
@@ -805,6 +811,29 @@ impl ExtraServer {
     }
 }
 
+impl RepoConfig {
+    /// A state named in the tree would be the agent's to read and a
+    /// patch's to change.
+    fn check_tofu_state(&self) -> Result<(), LifecycleError> {
+        let Some(state) = &self.tofu_state else {
+            return Ok(());
+        };
+        if state.as_os_str().is_empty() {
+            return Err(LifecycleError::Config(
+                "repo.tofu_state must not be empty when set".into(),
+            ));
+        }
+        if state.starts_with(&self.path) {
+            return Err(LifecycleError::Config(format!(
+                "repo.tofu_state `{}` is inside repo.path: the state must live outside the repo, \
+                 where the agent cannot read it",
+                state.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl SonarConfig {
     fn check(&self) -> Result<(), LifecycleError> {
         let bad = |m: String| Err(LifecycleError::Config(format!("sonar: {m}")));
@@ -1003,6 +1032,7 @@ impl RunConfig {
             .check_ids()
             .map_err(LifecycleError::Config)?;
         self.repo.secrets.check().map_err(LifecycleError::Config)?;
+        self.repo.check_tofu_state()?;
         self.repo
             .triage_lane
             .check()
@@ -1335,6 +1365,27 @@ pull_request = false"#,
 
     fn strings(v: &[&str]) -> toml::Value {
         toml::Value::Array(v.iter().map(|s| (*s).into()).collect())
+    }
+
+    /// #745: the plan's state lives outside the repo.
+    #[test]
+    fn the_tofu_state_lives_outside_the_repo() {
+        let cfg = with_repo("tofu_state", "/srv/aegis/state/prod.tfstate".into()).unwrap();
+        assert_eq!(
+            cfg.repo.tofu_state.as_deref(),
+            Some(Path::new("/srv/aegis/state/prod.tfstate"))
+        );
+        let inside = format!("{}/ci/prod.tfstate", cfg.repo.path.display());
+        let err = with_repo("tofu_state", inside.into()).unwrap_err();
+        assert!(err.to_string().contains("outside the repo"), "{err}");
+        assert!(with_repo("tofu_state", "".into()).is_err());
+        assert_eq!(
+            with_repo("licenses", strings(&["MIT"]))
+                .unwrap()
+                .repo
+                .tofu_state,
+            None
+        );
     }
 
     #[test]

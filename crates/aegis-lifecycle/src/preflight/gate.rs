@@ -76,6 +76,7 @@ pub(super) async fn run_baseline_gate(
     } else {
         None
     };
+    let tofu_state = cfg.repo.tofu_state.clone();
     let declared: Vec<String> = cfg.repo.sidecars.iter().map(|s| s.name.clone()).collect();
     let work_dir = temp_work_dir.clone();
     let timeout = Duration::from_secs(cfg.run.step_timeout_s);
@@ -84,6 +85,7 @@ pub(super) async fn run_baseline_gate(
     let start_gate = Instant::now();
     let gate_result = tokio::task::spawn_blocking(move || {
         let gate_request = GateRequest {
+            tofu_state: tofu_state.as_deref(),
             repo: &repo_path,
             base: &base_rev,
             profile: &root_profile,

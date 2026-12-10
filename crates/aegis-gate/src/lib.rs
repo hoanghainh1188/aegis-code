@@ -34,6 +34,7 @@ pub mod secrets;
 mod sidecar;
 mod sonar;
 mod spawn;
+mod tofu_state;
 pub mod untrusted;
 
 pub use build_cache::{BuildCache, LAST_USED, REFRESHED, mark_refreshed, mark_used};

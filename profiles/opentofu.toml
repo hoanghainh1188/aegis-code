@@ -10,9 +10,11 @@
 # run, or a resource the plan destroys or replaces, per address.
 #
 # Nothing is ever applied: no step runs `tofu apply`, and none has cloud
-# credentials. The plan runs from an empty state unless the repo gives one
-# (`aegis-tofu-check test --state FILE`); the gate-side state of #745
-# replaces that option, so the agent never sees a real state.
+# credentials. The plan runs against the gate-side state of #745: the file
+# `[repo] tofu_state` names, outside the tree, which the gate's steps alone
+# read through `AEGIS_TOFU_STATE`. Without it, from an empty state (or the
+# file `aegis-tofu-check test --state FILE` names). The printed plan keeps
+# addresses, actions and `replace_paths`, never a value.
 #
 # A repo with code and a stack under `deploy/tofu` gives the stack this
 # profile in `[[repo.dirs]]`; its steps then run in that directory.
