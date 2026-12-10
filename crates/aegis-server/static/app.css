@@ -75,13 +75,19 @@
   --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --text-base: clamp(0.94rem, 0.9rem + 0.2vw, 1rem);
   --text-small: 0.82rem;
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 1rem;
-  --space-4: 1.75rem;
-  --space-5: 1.25rem; /* Bright Blue Base card padding (#793) */
-  --space-section: clamp(2rem, 1.5rem + 2.5vw, 3.5rem);
-  --duration-fast: 150ms;
+  /* Bright Blue Base spacing (#795): only these steps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-section: var(--space-10);
+  --duration-fast: 120ms;
 
   /* Bright Blue Base controls (#791). */
   --radius-sm: 8px;
@@ -151,13 +157,13 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
   align-items: baseline;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) clamp(1rem, 4vw, 3rem);
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4) clamp(1rem, 4vw, 3rem);
   border-bottom: 1px solid var(--border);
 }
 .brand { color: var(--ink); font-weight: 800; letter-spacing: -0.02em; text-decoration: none; font-size: 1.2rem; }
 .brand span { color: var(--ink-soft); font-weight: 400; margin-left: 0.15em; }
-.masthead nav { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.masthead nav { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 .masthead nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
 .masthead nav a:hover { color: var(--accent); }
 .masthead .session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; }
@@ -165,6 +171,7 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 /* The language switch (#590): quiet, each language in its own name; the
    current one is plain text, the others links. */
 .masthead nav.lang { gap: var(--space-1) var(--space-2); font-size: var(--text-small); }
+.masthead nav.lang a, .masthead nav.lang [aria-current] { display: inline-flex; align-items: center; min-height: 44px; }
 .masthead nav.lang a { font-weight: 400; color: var(--ink-soft); }
 .masthead nav.lang a:hover, .masthead nav.lang a:focus-visible { color: var(--accent); }
 .masthead nav.lang [aria-current] { font-weight: 700; color: var(--ink); }
@@ -179,15 +186,16 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 /* Narrow screens (#365): the nav takes a row of its own so no link is pushed
    off the edge; rows keep the source order, so Tab order matches the eye. */
 @media (max-width: 40rem) {
-  .masthead nav { flex-basis: 100%; gap: var(--space-2) var(--space-3); }
-  .masthead nav a { padding-block: var(--space-1); }
+  .masthead nav { flex-basis: 100%; gap: var(--space-2) var(--space-4); }
+  /* A link a thumb can hit (#795): 44px tall. */
+  .masthead nav a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
-main { padding: var(--space-4) clamp(1rem, 4vw, 3rem) var(--space-section); max-width: 90rem; }
+main { padding: var(--space-6) clamp(1rem, 4vw, 3rem) var(--space-section); max-width: 90rem; }
 
 /* Bright Blue Base type (#793): headings in the display face, sentence
    case as written; the eyebrow is a caption. */
-h1 { font: 700 28px/34px var(--font-display); letter-spacing: -0.01em; margin: 0 0 var(--space-3); }
+h1 { font: 700 28px/34px var(--font-display); letter-spacing: -0.01em; margin: 0 0 var(--space-4); }
 h2 { font: 700 22px/28px var(--font-display); margin: 0 0 var(--space-2); }
 .eyebrow { color: var(--ink-soft); font: 500 12px/16px var(--font-text); margin: 0 0 var(--space-2); }
 .note { color: var(--ink-soft); font-size: var(--text-small); max-width: 60ch; }
@@ -198,19 +206,19 @@ h2 { font: 700 22px/28px var(--font-display); margin: 0 0 var(--space-2); }
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   border-top: 1px solid var(--border);
-  margin: var(--space-4) 0 var(--space-3);
+  margin: var(--space-6) 0 var(--space-4);
 }
-.figures div { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--rule); }
+.figures div { padding: var(--space-4) var(--space-4) var(--space-4) 0; border-bottom: 1px solid var(--rule); }
 .figures dt { font-size: var(--text-small); color: var(--ink-soft); }
 .figures dd { margin: 0; font: 600 1.6rem/1.2 var(--font-num); }
 .figures dd.threshold { font: var(--text-small) var(--font-text); color: var(--ink-soft); }
 
-.band { margin-top: var(--space-section); padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.band-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.band { margin-top: var(--space-section); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.band-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
 
 .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 table { border-collapse: collapse; width: 100%; font-size: var(--text-small); }
-th, td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th, td { padding: var(--space-2) var(--space-4); text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
 thead th { font-weight: 600; color: var(--ink-soft); white-space: nowrap; border-bottom: 1px solid var(--border); }
 tbody tr:last-child > * { border-bottom: 0; }
 tbody tr:hover { background: var(--paper); }
@@ -237,20 +245,30 @@ td.bad .verdict, .bad > .verdict { color: var(--fail); }
 dd.warn { color: var(--warn); }
 /* The link to change a repo's cap, beside its name (#372). */
 .budget a.change { display: block; font-size: var(--text-small); font-weight: 400; }
-.empty { color: var(--ink-soft); font-style: italic; }
+/* Bright Blue Base EmptyState (#795): centred, roomy, quiet. */
+.empty {
+  color: var(--muted-foreground);
+  text-align: center;
+}
+td.empty { padding: var(--space-8) var(--space-6); }
+td.empty p { max-width: 280px; margin: 0 auto; }
+.empty .button { margin-top: var(--space-3); }
+li.empty { padding: var(--space-8) var(--space-6); display: block; }
 
 .bars { width: min(100%, 26rem); height: auto; }
-.bars .label, .bars .tick { font: 11px var(--font-num); fill: var(--ink-soft); }
+.bars .label, .bars .tick { font: 500 12px var(--font-text); font-variant-numeric: tabular-nums; fill: var(--muted-foreground); }
 .bars .tick { text-anchor: middle; }
 .bars .track { fill: var(--track); }
-.bars .bar { fill: var(--ink-soft); }
+/* A bar with no verdict is chart-1 (#795); pass and fail keep their
+   meaning colours. */
+.bars .bar { fill: var(--chart-1); }
 .bars .bar.ok { fill: var(--pass); }
 .bars .bar.bad { fill: var(--fail); }
 .bars .threshold { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 2; }
 
 .spend { width: 8rem; height: 0.9rem; display: block; }
 .spend .track { fill: var(--track); }
-.spend .bar { fill: var(--ink-soft); }
+.spend .bar { fill: var(--chart-1); }
 .spend .bar.ok { fill: var(--pass); }
 .spend .bar.warn { fill: var(--warn); }
 .spend .bar.bad { fill: var(--fail); }
@@ -276,18 +294,18 @@ dd.warn { color: var(--warn); }
 .s-running { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
 .s-queued, .check.skip { color: var(--muted-foreground); }
 
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0; margin: 0 0 var(--space-3); border-top: 1px solid var(--rule); }
-.facts div { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--rule); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0; margin: 0 0 var(--space-4); border-top: 1px solid var(--rule); }
+.facts div { padding: var(--space-2) var(--space-4) var(--space-2) 0; border-bottom: 1px solid var(--rule); }
 .facts dt { font-size: var(--text-small); color: var(--ink-soft); }
 .facts dd { margin: 0; font-family: var(--font-num); overflow-wrap: anywhere; }
 
 .timeline { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--border); }
-.timeline li { display: grid; grid-template-columns: 9rem 1fr auto; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--rule); font-size: var(--text-small); }
+.timeline li { display: grid; grid-template-columns: 9rem 1fr auto; gap: var(--space-4); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--rule); font-size: var(--text-small); }
 .timeline .kind { font-weight: 600; }
 .timeline .detail { font-family: var(--font-num); overflow-wrap: anywhere; }
 .timeline .cost { font-family: var(--font-num); color: var(--ink-soft); }
 
-.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-4); }
 /* Bright Blue Base Input and Label (#791): the label above the field, the
    field 44px with 16px text so a phone does not zoom in. */
 label { display: grid; gap: 6px; font: 600 14px/20px var(--font-text); color: var(--foreground); }
@@ -334,7 +352,7 @@ button:active, .button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 td button, td .button, .masthead button { min-height: var(--control-height-sm); padding: 0 var(--control-pad-sm); }
 
-.review form { display: grid; gap: var(--space-4); max-width: 32rem; margin-top: var(--space-4); }
+.review form { display: grid; gap: var(--space-6); max-width: 32rem; margin-top: var(--space-6); }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); margin: 0; display: grid; gap: var(--space-2); }
 legend { font-weight: 700; padding: 0 var(--space-2); }
 label.choice { display: flex; gap: var(--space-2); align-items: center; font-weight: 400; font-size: var(--text-base); }
@@ -343,38 +361,44 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); width
 .notice { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); }
 .notice.bad { border-color: var(--destructive); background: var(--fail-wash); }
 /* Every agent paused (#510): on every page, under the masthead. */
-.halted { border-bottom: 1px solid var(--destructive); background: var(--fail-wash); color: var(--foreground); padding: var(--space-3) clamp(1rem, 4vw, 3rem); }
+.halted { border-bottom: 1px solid var(--destructive); background: var(--fail-wash); color: var(--foreground); padding: var(--space-4) clamp(1rem, 4vw, 3rem); }
 .halted p { margin: 0; max-width: 90rem; }
 .halted a { color: inherit; font-weight: 600; }
-.pager { margin-top: var(--space-3); }
+.pager { margin-top: var(--space-4); }
 
 @media (max-width: 40rem) {
   .timeline li { grid-template-columns: 1fr; gap: var(--space-1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Bright Blue Base Skeleton (#795): while a filter or the next page
+   reloads the jobs table, its rows pulse; the live poll does not. */
+#jobs-table.htmx-request tbody { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+#jobs-table.htmx-request { cursor: progress; }
+@keyframes skeleton-pulse { 50% { opacity: 0.55; } }
 
 /* Personal tokens (#231). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-form.inline { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+form.inline { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-end; }
 /* A long option never widens the page (#376). */
 form.inline label { min-width: 0; max-width: 100%; }
 form.inline select { max-width: 100%; }
 pre.token { overflow-x: auto; user-select: all; }
 
 /* Job actions (#309): a disclosure opens each form, no script. */
-details.create, details.confirm { margin: var(--space-3) 0; }
+details.create, details.confirm { margin: var(--space-4) 0; }
 details.create > summary, details.confirm > summary { list-style: none; }
 details.create > summary::-webkit-details-marker, details.confirm > summary::-webkit-details-marker { display: none; }
-details[open] > summary { margin-bottom: var(--space-3); }
+details[open] > summary { margin-bottom: var(--space-4); }
 details.create form, details.confirm form { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); }
 button.danger { background: var(--destructive); color: var(--destructive-foreground); }
 button.danger:hover { background: color-mix(in srgb, var(--destructive) 88%, var(--foreground)); }
 
 /* What a job works on and what the agent did (#316). */
-.job-title { font-size: 1.1rem; margin: 0 0 var(--space-3); max-width: 70ch; }
+.job-title { font-size: 1.1rem; margin: 0 0 var(--space-4); max-width: 70ch; }
 td .job-title { display: block; font-size: var(--text-small); color: var(--ink-soft); margin: var(--space-1) 0 0; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .answer .cause { max-width: 70ch; }
 .answer .changes { padding-left: 1.2rem; max-width: 70ch; }
@@ -382,43 +406,43 @@ td .job-title { display: block; font-size: var(--text-small); color: var(--ink-s
 
 /* The PR's patch (#312): one disclosure per file, lines coloured by kind. */
 .patch details.file { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); margin: var(--space-2) 0; overflow: hidden; }
-.patch details.file > summary { cursor: pointer; padding: var(--space-2) var(--space-3); display: flex; justify-content: space-between; gap: var(--space-3); }
+.patch details.file > summary { cursor: pointer; padding: var(--space-2) var(--space-4); display: flex; justify-content: space-between; gap: var(--space-4); }
 .patch .counts { font-family: var(--font-num); font-size: var(--text-small); }
 .patch .plus { color: var(--pass); }
 .patch .minus { color: var(--fail); }
 pre.diff { margin: 0; padding: var(--space-2) 0; overflow-x: auto; font: 0.8rem/1.45 var(--font-num); border-top: 1px solid var(--rule); }
-pre.diff > span { display: block; padding: 0 var(--space-3); white-space: pre; }
+pre.diff > span { display: block; padding: 0 var(--space-4); white-space: pre; }
 pre.diff .add { background: var(--pass-wash); }
 pre.diff .del { background: var(--fail-wash); }
 pre.diff .hunk { color: var(--accent); }
 pre.diff .meta { color: var(--ink-soft); }
 
 /* Admin pages (#329). */
-.band form.inline { margin-bottom: var(--space-3); }
+.band form.inline { margin-bottom: var(--space-4); }
 
 /* Adding and changing repos (#330). */
-.repo-form form { display: grid; gap: var(--space-4); max-width: 48rem; margin-top: var(--space-4); }
-.repo-form .row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.repo-form form { display: grid; gap: var(--space-6); max-width: 48rem; margin-top: var(--space-6); }
+.repo-form .row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .repo-form .row label { flex: 1 1 10rem; }
 .repo-form label .note { font-weight: 400; }
 textarea { width: 100%; }
 textarea.code, pre.log { font: 0.85rem/1.45 var(--font-num); }
-pre.log { margin: 0; padding: var(--space-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.log { margin: 0; padding: var(--space-4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .clone-state { margin: 0 0 var(--space-2); }
 .clone-state.failed strong { color: var(--fail); }
 .clone-state.cloning strong { color: var(--accent); }
 
 /* A repo's connection to its forge (#331). */
-.row-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
-h3 { font-size: var(--text-base); margin: var(--space-3) 0 var(--space-2); }
+.row-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-6); }
+h3 { font-size: var(--text-base); margin: var(--space-4) 0 var(--space-2); }
 /* What to do about a webhook that made no job (#373). */
 .webhooks .hint { display: block; margin-top: var(--space-1); color: var(--ink-soft); font-size: var(--text-small); }
 /* #388: a row reads across: times, IDs and the outcome keep to one line,
    and the reason keeps a readable width, the table scrolling instead. */
 .webhooks .when, .webhooks .ref, .webhooks .outcome { white-space: nowrap; }
 .webhooks .why { min-width: 22rem; }
-ul.checks { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: grid; gap: var(--space-2); }
-ul.checks li { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); background: var(--card); overflow-wrap: anywhere; }
+ul.checks { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: grid; gap: var(--space-2); }
+ul.checks li { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-4); background: var(--card); overflow-wrap: anywhere; }
 ul.checks li.fail { border-color: var(--destructive); background: var(--fail-wash); }
 
 /* The audit log (#368). */
@@ -426,7 +450,7 @@ table.audit td.detail { font: 0.8rem/1.4 var(--font-num); color: var(--ink-soft)
 table.audit td.num { white-space: nowrap; }
 
 /* Signing a person out everywhere (#370). */
-form.stack { display: grid; gap: var(--space-3); justify-items: start; max-width: 40rem; }
+form.stack { display: grid; gap: var(--space-4); justify-items: start; max-width: 40rem; }
 details.confirm form.stack .note { margin: 0; }
 /* The diagnosis lane's report (#451): Markdown as written, wrapped. */
 pre.diagnosis { white-space: pre-wrap; overflow-wrap: anywhere; }
