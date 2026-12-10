@@ -4,7 +4,7 @@
   <p class="eyebrow">{{ head.repo }} ·
     {%- if let Some(url) = head.issue_url %} <a class="ref" href="{{ url }}" rel="noopener noreferrer" target="_blank">{{ head.issue_ref }}</a>
     {%- else %} <span class="ref">{{ head.issue_ref }}</span>{% endif %}</p>
-  <h1 id="job-heading">{{ crate::t("Job #") }}{{ head.id }} <span class="status s-{{ head.status }}">{{ head.status }}</span></h1>
+  <h1 id="job-heading">{{ crate::t("Job #") }}{{ head.id }} <span class="status s-{{ head.status }}">{{ crate::web::labels::status(head.status) }}</span></h1>
   {% if let Some(t) = head.title %}<p class="job-title">{{ t }}</p>{% endif %}
   <dl class="facts">
     <div><dt>{{ crate::t("Outcome") }}</dt><dd>{{ head.outcome }}</dd></div>

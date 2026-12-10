@@ -42,6 +42,8 @@ struct PilotPage<'a> {
     until: String,
     error: Option<String>,
     report: Option<PilotReport>,
+    /// The report's repo, or every repo in the page's language (#797).
+    scope: String,
     /// The query string of the downloads.
     query: String,
 }
@@ -102,32 +104,39 @@ pub async fn page(
             slug: r.slug,
         })
         .collect();
-    let (report, error, since, until, query) = match report_of(&store, &access, &form).await? {
-        Ok((q, report)) => {
-            let last = q.until - Duration::days(1);
-            let query = format!(
-                "since={}&until={}{}",
-                q.since,
-                last,
-                q.repo
-                    .map_or(String::new(), |r| format!("&repo_id={}", r.0))
-            );
-            (
-                Some(report),
+    let (report, error, since, until, query, scope) =
+        match report_of(&store, &access, &form).await? {
+            Ok((q, report)) => {
+                let last = q.until - Duration::days(1);
+                let query = format!(
+                    "since={}&until={}{}",
+                    q.since,
+                    last,
+                    q.repo
+                        .map_or(String::new(), |r| format!("&repo_id={}", r.0))
+                );
+                let scope = match q.repo {
+                    Some(_) => report.scope.clone(),
+                    None => crate::t("All repos").to_owned(),
+                };
+                (
+                    Some(report),
+                    None,
+                    q.since.to_string(),
+                    last.to_string(),
+                    query,
+                    scope,
+                )
+            }
+            Err(why) => (
                 None,
-                q.since.to_string(),
-                last.to_string(),
-                query,
-            )
-        }
-        Err(why) => (
-            None,
-            Some(why),
-            form.since.clone(),
-            form.until.clone(),
-            String::new(),
-        ),
-    };
+                Some(why),
+                form.since.clone(),
+                form.until.clone(),
+                String::new(),
+                String::new(),
+            ),
+        };
     let status = if error.is_some() {
         StatusCode::UNPROCESSABLE_ENTITY
     } else {
@@ -141,6 +150,7 @@ pub async fn page(
         until,
         error,
         report,
+        scope,
         query,
     })?;
     Ok((status, html).into_response())

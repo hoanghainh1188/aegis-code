@@ -165,10 +165,10 @@ impl BudgetRow {
             }
         });
         let (state, class) = match budget.state(rules) {
-            BudgetState::Unlimited => ("Unlimited", "na"),
-            BudgetState::Ok => ("OK", "ok"),
-            BudgetState::Warn => ("Near cap", "warn"),
-            BudgetState::Spent => ("Exhausted: no new jobs", "bad"),
+            BudgetState::Unlimited => (crate::t("Unlimited"), "na"),
+            BudgetState::Ok => (crate::t("OK"), "ok"),
+            BudgetState::Warn => (crate::t("Near cap"), "warn"),
+            BudgetState::Spent => (crate::t("Exhausted: no new jobs"), "bad"),
         };
         Self {
             id: budget.repo_id.0,
@@ -227,5 +227,30 @@ mod tests {
         assert_eq!(seconds(Some(90.0)), "1.5 min");
         let row = KpiRow::new("rust", &Kpi::from_records(&[]), 0.35);
         assert_eq!((row.accept.as_str(), row.accept_class), ("—", "na"));
+    }
+
+    /// The KPI page's words that come from code (#797): budget states, and
+    /// the bias table's sections and flags, as `aegis_ledger::bias` names them.
+    #[test]
+    fn budget_states_and_bias_words_have_a_japanese_and_a_vietnamese_entry() {
+        let bias = include_str!("../../../aegis-ledger/src/bias.rs");
+        let mut words: Vec<&str> = vec!["Unlimited", "OK", "Near cap", "Exhausted: no new jobs"];
+        for opener in ["build(\"", "alerts.push(\""] {
+            let mut rest = bias;
+            while let Some(at) = rest.find(opener) {
+                rest = &rest[at + opener.len()..];
+                words.push(&rest[..rest.find('"').unwrap()]);
+            }
+        }
+        assert!(words.contains(&"By programming language") && words.contains(&"low-accept"));
+        for en in words {
+            for l in [aegis_pr::Locale::Ja, aegis_pr::Locale::Vi] {
+                assert!(
+                    crate::web::i18n::translate(l, en).is_some(),
+                    "{}: {en:?}",
+                    l.as_str()
+                );
+            }
+        }
     }
 }

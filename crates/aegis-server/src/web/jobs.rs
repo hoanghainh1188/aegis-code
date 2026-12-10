@@ -41,7 +41,8 @@ fn issue_link(record: &IssueRecord) -> Option<String> {
 }
 
 fn outcome(job: &Job) -> String {
-    job.outcome.map_or("—".into(), |o| format!("{o:?}"))
+    job.outcome
+        .map_or("—".into(), |o| super::labels::outcome(o).to_owned())
 }
 
 pub(super) async fn record(store: &Store, job: &Job) -> Result<IssueRecord, WebError> {
@@ -212,7 +213,7 @@ pub async fn list(
         .into_iter()
         .map(|s| Choice {
             value: s.into(),
-            label: s.into(),
+            label: super::labels::status(s).into(),
             selected: status.map(JobStatus::as_str) == Some(s),
         })
         .collect();
@@ -238,20 +239,22 @@ struct EventRow {
 /// One ledger event as a line of the history; `None` for what the
 /// reviewer must not see.
 fn event_row(event: &LedgerEvent) -> Option<EventRow> {
-    let row = |kind, detail: String| EventRow {
-        kind,
+    let row = |kind: &'static str, detail: String| EventRow {
+        kind: crate::t(kind),
         detail,
         cost: String::new(),
     };
     Some(match event {
-        LedgerEvent::Classified { kind } => row("classify", format!("{kind:?}")),
+        LedgerEvent::Classified { kind } => {
+            row("classify", super::labels::issue_kind(*kind).to_owned())
+        }
         LedgerEvent::ModelCall {
             tier,
             model,
             tokens,
             cost_usd,
         } => EventRow {
-            kind: "model call",
+            kind: crate::t("model call"),
             detail: format!(
                 "{tier:?} · {model} · input {} · output {} · cache read {}",
                 tokens.input, tokens.output, tokens.cache_read
@@ -339,13 +342,19 @@ fn event_row(event: &LedgerEvent) -> Option<EventRow> {
             wall_time_s,
         } => row(
             "finished",
-            format!("{outcome:?} · {}", seconds(Some(*wall_time_s))),
+            format!(
+                "{} · {}",
+                super::labels::outcome(*outcome),
+                seconds(Some(*wall_time_s))
+            ),
         ),
         LedgerEvent::Reviewed(r) => row(
             "review",
             format!(
-                "{:?} · {} lines edited · {:.1} min",
-                r.verdict, r.lines_edited, r.review_minutes
+                "{} · {} lines edited · {:.1} min",
+                super::labels::verdict(r.verdict),
+                r.lines_edited,
+                r.review_minutes
             ),
         ),
         LedgerEvent::IssueRead { title, .. } => row("issue", title.clone()),
@@ -694,6 +703,71 @@ mod tests {
             outcome: Outcome::PrOpened,
             wall_time_s: 90.0,
         };
-        assert_eq!(event_row(&finished).unwrap().detail, "PrOpened · 1.5 min");
+        assert_eq!(event_row(&finished).unwrap().detail, "PR opened · 1.5 min");
+    }
+
+    /// The history's line names (#797), each of [`event_row`]'s kinds.
+    const EVENT_KINDS: [&str; 18] = [
+        "classify",
+        "model call",
+        "tools",
+        "test reminder",
+        "call graph",
+        "escalate to Expert",
+        "gate",
+        "redact secrets",
+        "take deprecations",
+        "diagnose",
+        "check sources",
+        "block secrets",
+        "resolve conflict",
+        "finished",
+        "review",
+        "issue",
+        "embedded instruction",
+        "answer",
+    ];
+
+    #[test]
+    fn every_history_line_name_has_a_japanese_and_a_vietnamese_entry() {
+        use aegis_pr::Locale;
+        let missing: Vec<String> = EVENT_KINDS
+            .into_iter()
+            .flat_map(|en| {
+                [Locale::Ja, Locale::Vi]
+                    .into_iter()
+                    .filter(move |l| super::super::i18n::translate(*l, en).is_none())
+                    .map(move |l| format!("{}: {en:?}", l.as_str()))
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "no translation:\n{}",
+            missing.join("\n")
+        );
+    }
+
+    #[test]
+    fn every_history_line_name_is_listed() {
+        let src = include_str!("jobs.rs");
+        let start = src.find("fn event_row").unwrap();
+        let body = &src[start..start + src[start..].find("\n}\n").unwrap()];
+        let mut named = Vec::new();
+        for opener in ["row(\"", "row(\n", "crate::t(\""] {
+            let mut rest = body;
+            while let Some(at) = rest.find(opener) {
+                rest = &rest[at + opener.len()..];
+                let text = rest.trim_start().trim_start_matches('"');
+                if let Some(end) = text.find('"') {
+                    named.push(text[..end].to_owned());
+                }
+            }
+        }
+        for name in named.iter().filter(|n| !n.is_empty() && !n.contains('{')) {
+            assert!(
+                EVENT_KINDS.contains(&name.as_str()),
+                "{name:?} is not in EVENT_KINDS"
+            );
+        }
     }
 }

@@ -75,7 +75,7 @@ impl Contract {
             spent: format!("${:.2}", b.spent_usd),
             cap: b
                 .monthly_usd
-                .map_or("no cap".into(), |c| format!("${c:.2}")),
+                .map_or(crate::t("no cap").into(), |c| format!("${c:.2}")),
             state: match state {
                 BudgetState::Spent => "spent",
                 BudgetState::Warn => "warn",

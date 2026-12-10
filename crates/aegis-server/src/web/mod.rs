@@ -20,6 +20,7 @@ pub mod i18n;
 mod installations;
 mod issue_hint;
 mod jobs;
+pub(crate) mod labels;
 mod patch;
 mod pause_all;
 mod pilot;

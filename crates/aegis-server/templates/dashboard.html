@@ -65,30 +65,30 @@
     <h2 id="lang-heading">{{ crate::t("By language") }}</h2>
     {% call m::bars(languages, language_min, "Acceptance rate by language, target 35%") %}{% endcall %}
   </div>
-  {% call m::kpi_table("Language", languages) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Language"), languages) %}{% endcall %}
 </section>
 
 {% if tenants.len() > 1 %}
 <section aria-labelledby="tenant-heading" class="band">
   <h2 id="tenant-heading">{{ crate::t("By tenant") }}</h2>
-  {% call m::kpi_table("Tenant", tenants) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Tenant"), tenants) %}{% endcall %}
 </section>
 {% endif %}
 
 <section aria-labelledby="repo-heading" class="band">
   <h2 id="repo-heading">{{ crate::t("By repo") }}</h2>
-  {% call m::kpi_table("Repo", repos) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Repo"), repos) %}{% endcall %}
 </section>
 
 <section aria-labelledby="source-heading" class="band">
   <h2 id="source-heading">{{ crate::t("By ticket source") }}</h2>
-  {% call m::kpi_table("Source", ticket_sources) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Source"), ticket_sources) %}{% endcall %}
 </section>
 {% if !ticket_languages.is_empty() %}
 
 <section aria-labelledby="ticket-lang-heading" class="band">
   <h2 id="ticket-lang-heading">{{ crate::t("By ticket language") }}</h2>
-  {% call m::kpi_table("Ticket language", ticket_languages) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Ticket language"), ticket_languages) %}{% endcall %}
 </section>
 {% endif %}
 {% if !bias_alerts.is_empty() %}
@@ -134,7 +134,7 @@
     <h2 id="week-heading">{{ crate::t("By job creation week") }}</h2>
     {% call m::bars(weeks, total_min, "Acceptance rate by week, target 40%") %}{% endcall %}
   </div>
-  {% call m::kpi_table("Week", weeks) %}{% endcall %}
+  {% call m::kpi_table(crate::t("Week"), weeks) %}{% endcall %}
 </section>
 {% if let Some(triage) = triage %}
 
