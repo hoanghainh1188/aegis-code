@@ -396,6 +396,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         }
         "No job created this month yet." => "今月作成されたジョブはまだありません。",
         "No jobs match the filter." => "条件に一致するジョブはありません。",
+        "Clear the filters" => "絞り込みを解除",
         "No live session: they are signed out everywhere." => {
             "有効なセッションはありません。すべての場所でサインアウトしています。"
         }

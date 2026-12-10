@@ -390,6 +390,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         }
         "No job created this month yet." => "Tháng này chưa có job nào được tạo.",
         "No jobs match the filter." => "Không job nào khớp bộ lọc.",
+        "Clear the filters" => "Bỏ bộ lọc",
         "No live session: they are signed out everywhere." => {
             "Không có phiên nào còn hiệu lực: người này đã đăng xuất ở mọi nơi."
         }
