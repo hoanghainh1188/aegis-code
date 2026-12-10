@@ -16,7 +16,9 @@ use aegis_lang::{
 };
 
 use crate::GateError;
-use crate::dependency_policy::{DependencyPolicy, ProposedDependency, Upgrade, same_package};
+use crate::dependency_policy::{
+    DependencyPolicy, MajorUpgrade, ProposedDependency, Upgrade, same_package,
+};
 use crate::git::{self, Change};
 
 /// Why a bug-fix cannot change a locked version, after each such change.
@@ -51,7 +53,7 @@ pub(crate) fn lock_problems(
         }
         // What the upgrade pulls in comes with it; only its source is
         // checked here, its licenses and advisories by the audit (#159).
-        DependencyPolicy::Upgrade(_) => {
+        DependencyPolicy::Upgrade(_) | DependencyPolicy::UpgradeMajor(_) => {
             let everything: BTreeSet<String> = after.iter().map(|d| d.name.clone()).collect();
             new_dependency_violations(before, after, &everything, official_source)
                 .into_iter()
@@ -163,6 +165,40 @@ fn upgrade_problems(
     problems
 }
 
+/// The upgrade job's files in this part (paths from the repo root) are as
+/// the pre-pass wrote them, and every changed manifest, lockfile or
+/// protected build file is one of them (#753).
+fn major_upgrade_problems(
+    upgrade: &MajorUpgrade,
+    profile: &Profile,
+    repo: &Path,
+    dir: &str,
+    changed: &[String],
+) -> Vec<String> {
+    let mut problems: Vec<String> = changed
+        .iter()
+        .filter(|path| matters(profile, path))
+        .map(|path| join_dir(dir, path))
+        .filter(|shown| !upgrade.files.contains_key(shown))
+        .map(|shown| {
+            format!(
+                "{shown}: changed beyond the platform's pre-pass (recipe `{}`)",
+                upgrade.recipe
+            )
+        })
+        .collect();
+    for path in upgrade.files.keys().filter(|p| in_dir(dir, p).is_some()) {
+        let now = std::fs::read_to_string(repo.join(path)).ok();
+        if now.as_ref() != upgrade.files.get(path) {
+            problems.push(format!(
+                "{path}: differs from the platform's pre-pass (recipe `{}`); the patch must keep it",
+                upgrade.recipe
+            ));
+        }
+    }
+    problems
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
@@ -265,7 +301,16 @@ pub(crate) fn check(check: &DependencyCheck<'_>) -> Result<Option<Result<(), Str
     }
     let changed: Vec<String> = changes.iter().map(|c| c.path.clone()).collect();
     let changed = changed.as_slice();
-    let protected = profile.protected_changes(changed);
+    // An upgrade job's pre-pass may write protected build files (a
+    // wrapper, a toolchain file); it alone may, and it is checked below.
+    let protected: Vec<String> = profile
+        .protected_changes(changed)
+        .into_iter()
+        .filter(|p| match policy {
+            DependencyPolicy::UpgradeMajor(u) => !u.files.contains_key(&shown(p)),
+            _ => true,
+        })
+        .collect();
     if !protected.is_empty() {
         return Ok(Some(Err(format!(
             "the patch changes protected build configuration: {}",
@@ -288,6 +333,7 @@ pub(crate) fn check(check: &DependencyCheck<'_>) -> Result<Option<Result<(), Str
     // changes no lockfile, and must fail all the same.
     let upgrade = match policy {
         DependencyPolicy::Upgrade(u) => upgrade_problems(u, profile, repo, dir, changed),
+        DependencyPolicy::UpgradeMajor(u) => major_upgrade_problems(u, profile, repo, dir, changed),
         DependencyPolicy::Locked | DependencyPolicy::AllowProposed(_) => vec![],
     };
     if !upgrade.is_empty() {
@@ -304,6 +350,12 @@ pub(crate) fn check(check: &DependencyCheck<'_>) -> Result<Option<Result<(), Str
         .collect();
     if lockfiles.is_empty() && manifests.is_empty() {
         return Ok(None);
+    }
+    // Every build file an upgrade job changed is one its pre-pass wrote,
+    // as it wrote it (checked above): what they declare is the approved
+    // recipe's, sources included. Advisories and licenses are the audit's.
+    if matches!(policy, DependencyPolicy::UpgradeMajor(_)) {
+        return Ok(Some(Ok(())));
     }
     if lockfiles.is_empty() && manifests.iter().all(|p| matches_any(tree, p)) {
         return Ok(Some(Ok(())));

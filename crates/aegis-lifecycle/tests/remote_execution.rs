@@ -317,6 +317,7 @@ fn script() -> Vec<Vec<ContentBlock>> {
 fn issue() -> IssueInput {
     IssueInput {
         cve: None,
+        upgrade: None,
         id: "fixture-py-7".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart_of(1, 2, 3).add(4)` does not raise CartFullError.".into(),

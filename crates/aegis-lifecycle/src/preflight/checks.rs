@@ -336,6 +336,7 @@ mod tests {
             patch_scope: None,
             secrets: Default::default(),
             tofu_state: None,
+            upgrade_recipes: vec![],
             triage_lane: Default::default(),
             feature_lane: Default::default(),
             sidecars: vec![],

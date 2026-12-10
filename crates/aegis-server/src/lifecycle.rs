@@ -945,6 +945,7 @@ fn cve_issue(job: &Job) -> Result<IssueInput, Attempt> {
         hidden: None,
         kind: None,
         cve: Some(target),
+        upgrade: None,
         source: Some("cve".into()),
         memory: String::new(),
     })

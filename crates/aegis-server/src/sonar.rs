@@ -267,6 +267,7 @@ pub async fn sonar_issue(
     );
     Ok(IssueInput {
         cve: None,
+        upgrade: None,
         id: job.ledger_key.as_str().to_owned(),
         title: format!(
             "Sonar: {} new warnings in {}",

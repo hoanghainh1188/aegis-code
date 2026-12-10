@@ -1463,6 +1463,100 @@ fn a_cve_job_keeps_the_platform_s_upgrade_and_nothing_else() {
     );
 }
 
+/// #753 (ADR 0020): an upgrade job keeps what the platform's pre-pass
+/// wrote, a protected toolchain file included, and nothing more; a
+/// bug-fix still may not touch either.
+#[test]
+fn an_upgrade_job_keeps_the_pre_pass_and_nothing_else() {
+    use aegis_gate::{DependencyPolicy, MajorUpgrade};
+    let rust = rust_without_audit();
+    let (repo, lock) = with_locked_left_pad();
+    // The recipe also brings in a package from another source: it is the
+    // approved recipe's, so the patch keeps it as a whole.
+    let upgraded = format!(
+        "{lock}{}\n[[package]]\nname = \"pad-core\"\nversion = \"2.0.0\"\n\
+         source = \"git+https://example.com/pad-core?rev=abc#abc\"\n",
+        left_pad("2.0.0")
+    );
+    let toolchain = "[toolchain]\nchannel = \"1.90\"\n";
+    let policy = DependencyPolicy::UpgradeMajor(MajorUpgrade {
+        recipe: "left-pad-2".into(),
+        version: "1".into(),
+        files: [
+            ("Cargo.lock".to_owned(), upgraded.clone()),
+            ("rust-toolchain.toml".to_owned(), toolchain.to_owned()),
+        ]
+        .into(),
+    });
+    let deps = |policy: &DependencyPolicy| {
+        repo.write("Cargo.lock", &upgraded);
+        repo.write("rust-toolchain.toml", toolchain);
+        let report = repo.gate_under(&rust, policy.clone());
+        report.step(StepName::Dependencies).unwrap().clone()
+    };
+
+    // The pre-pass's own change passes under its policy...
+    let ok = deps(&policy);
+    assert_ne!(ok.status, StepStatus::Failed, "{}", ok.detail);
+    // ...and a bug-fix job still may not make it.
+    let locked = deps(&DependencyPolicy::Locked);
+    assert_eq!(locked.status, StepStatus::Failed, "{}", locked.detail);
+    assert!(
+        locked.detail.contains("protected build configuration"),
+        "{}",
+        locked.detail
+    );
+
+    // The agent edits the manifest the pre-pass wrote.
+    let edited = {
+        let report = {
+            repo.write("Cargo.lock", &format!("{lock}{}", left_pad("2.0.1")));
+            repo.write("rust-toolchain.toml", toolchain);
+            repo.gate_under(&rust, policy.clone())
+        };
+        report.step(StepName::Dependencies).unwrap().clone()
+    };
+    assert_eq!(edited.status, StepStatus::Failed, "{}", edited.detail);
+    assert!(
+        edited
+            .detail
+            .contains("Cargo.lock: differs from the platform's pre-pass (recipe `left-pad-2`)"),
+        "{}",
+        edited.detail
+    );
+
+    // A manifest beyond the pre-pass.
+    repo.replace(
+        "Cargo.toml",
+        "[dependencies]\n",
+        "[dependencies]\nleft-pad = \"2\"\n",
+    );
+    let beyond = deps(&policy);
+    assert!(
+        beyond
+            .detail
+            .contains("Cargo.toml: changed beyond the platform's pre-pass"),
+        "{}",
+        beyond.detail
+    );
+    repo.replace(
+        "Cargo.toml",
+        "[dependencies]\nleft-pad = \"2\"\n",
+        "[dependencies]\n",
+    );
+
+    // A protected file the pre-pass did not write.
+    repo.write(".cargo/config.toml", "[build]\nrustflags = []\n");
+    let protected = deps(&policy);
+    assert!(
+        protected
+            .detail
+            .contains("protected build configuration: .cargo/config.toml"),
+        "{}",
+        protected.detail
+    );
+}
+
 /// #509: a patch that adds a secret fails the `secrets` step, which names
 /// the file, the line and the kind but never the value; the steps after it
 /// do not run. A repo exception for a fixture lets it through.

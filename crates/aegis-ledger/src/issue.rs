@@ -210,6 +210,22 @@ impl<'a, S: LedgerStore> IssueLedger<'a, S> {
         .await
     }
 
+    /// Records an upgrade job's pre-pass (#753): the recipe, its version
+    /// and the files it changed.
+    pub async fn pre_pass_ran(
+        &mut self,
+        recipe: &str,
+        version: &str,
+        files: Vec<String>,
+    ) -> Result<(), LedgerError> {
+        self.push(LedgerEvent::PrePassRan {
+            recipe: capped(recipe, MAX_TITLE_CHARS),
+            version: capped(version, MAX_TITLE_CHARS),
+            files,
+        })
+        .await
+    }
+
     /// What a shadow job (#699) keeps to open its PR later.
     pub async fn shadow_kept(&mut self, kept: crate::ShadowKept) -> Result<(), LedgerError> {
         self.push(LedgerEvent::ShadowKept(kept)).await

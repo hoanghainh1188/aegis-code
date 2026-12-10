@@ -337,6 +337,14 @@ fn event_row(event: &LedgerEvent) -> Option<EventRow> {
             "resolve conflict",
             format!("{sub_job}: {}", files.join(", ")),
         ),
+        LedgerEvent::PrePassRan {
+            recipe,
+            version,
+            files,
+        } => row(
+            "pre-pass",
+            format!("{recipe} {version}: {}", files.join(", ")),
+        ),
         LedgerEvent::Finished {
             outcome,
             wall_time_s,

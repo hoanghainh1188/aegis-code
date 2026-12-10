@@ -5,7 +5,10 @@
 //! the platform itself raises one package (#501) and the patch must keep
 //! the files it wrote. A feature (#676, ADR 0019) may add the packages its
 //! plan proposed and a person approved, at their exact versions, and
-//! nothing else; it too keeps every locked version.
+//! nothing else; it too keeps every locked version. A major upgrade
+//! (#753, ADR 0020) keeps what the platform's approved recipe wrote to the
+//! manifests, lockfiles and protected build files, exactly, and changes no
+//! other one.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +21,21 @@ pub enum DependencyPolicy {
     Upgrade(Upgrade),
     /// A feature job: the packages its approved plan proposed.
     AllowProposed(Vec<ProposedDependency>),
+    /// An upgrade job: what the platform's pre-pass wrote.
+    UpgradeMajor(MajorUpgrade),
+}
+
+/// The pre-pass of an upgrade job (#753, ADR 0020): a recipe a person
+/// approved, run by the platform before the agent starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MajorUpgrade {
+    /// The recipe's name in the repo's configuration.
+    pub recipe: String,
+    /// The recipe's version, as approved.
+    pub version: String,
+    /// Every manifest, lockfile and protected build file the pre-pass
+    /// wrote, from the repo root, with the exact content it gave them.
+    pub files: BTreeMap<String, String>,
 }
 
 /// A package a feature's plan proposed, approved at the design gate.

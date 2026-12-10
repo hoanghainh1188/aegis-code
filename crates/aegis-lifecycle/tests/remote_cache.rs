@@ -273,6 +273,7 @@ email = "aegis-bot@example.invalid"
 fn issue(id: &str) -> IssueInput {
     IssueInput {
         cve: None,
+        upgrade: None,
         id: id.into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart_of(1, 2, 3).add(4)` does not raise CartFullError.".into(),

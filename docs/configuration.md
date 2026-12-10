@@ -298,6 +298,7 @@ Supported `language` values: `python`, `rust`, `go`, `typescript`, `java`, `csha
 | `issue_trust` | `"any"` \| `"collaborators"` | `"any"` | Restrict who may trigger jobs by labeling an issue (also accepts `{ policy = "collaborators" }`). |
 | `patch_scope` | table | defaults | Patch scope guards (`max_files`, `max_dirs`, `allow_test_deletion`, `allow_test_skips`, `enforce`). |
 | `secrets.allow` | `SecretException[]` | `[]` | Exceptions for the gate's `secrets` step (`path` glob, optional `kinds[]`, required `reason` ≤ 200 chars). |
+| `upgrade_recipes` | `UpgradeRecipe[]` | `[]` | Upgrade recipes a person approved (#753, ADR 0020): `name` (plain, unique), `version` and `command` (argv). An upgrade job names one; the platform runs it in the root part's directory of the job's tree before the agent starts (through the fetch step's egress proxy when sandboxed), records the recipe, its version and the files it changed in the ledger (`pre_pass_ran`), and the gate holds the patch to the manifests, lockfiles and protected build files it wrote, byte for byte (`DependencyPolicy::UpgradeMajor`). Only a mode configuration sets it; an eval issue names its recipe with `upgrade = "<name>"`. |
 
 ### 3.3. Ephemeral Database Sidecars (`[[settings.sidecars]]`)
 

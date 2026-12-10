@@ -370,6 +370,7 @@ async fn before_vs_after_incident_memory_improves_acceptance_and_reduces_model_c
     );
     let issue_no_1 = IssueInput {
         cve: None,
+        upgrade: None,
         id: "no-mem-1".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart![1, 2, 3].add(4)` returns Ok(()), expected Err(CartError::Full).".into(),
@@ -401,6 +402,7 @@ async fn before_vs_after_incident_memory_improves_acceptance_and_reduces_model_c
     );
     let issue_no_2 = IssueInput {
         cve: None,
+        upgrade: None,
         id: "no-mem-2".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart![1, 2, 3].add(4)` returns Ok(()), expected Err(CartError::Full).".into(),
@@ -433,6 +435,7 @@ async fn before_vs_after_incident_memory_improves_acceptance_and_reduces_model_c
     );
     let issue_mem_1 = IssueInput {
         cve: None,
+        upgrade: None,
         id: "with-mem-1".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart![1, 2, 3].add(4)` returns Ok(()), expected Err(CartError::Full).".into(),
@@ -466,6 +469,7 @@ async fn before_vs_after_incident_memory_improves_acceptance_and_reduces_model_c
     );
     let issue_mem_2 = IssueInput {
         cve: None,
+        upgrade: None,
         id: "with-mem-2".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart![1, 2, 3].add(4)` returns Ok(()), expected Err(CartError::Full).".into(),

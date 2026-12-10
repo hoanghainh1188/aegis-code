@@ -205,6 +205,7 @@ async fn two_deprecated_calls_in_two_functions_become_one_pr() {
     });
     let issue = IssueInput {
         cve: None,
+        upgrade: None,
         id: "fixture-9".into(),
         title: "Deprecation warnings in fixture".into(),
         body: "The scheduled deprecation cleanup.".into(),
@@ -312,6 +313,7 @@ async fn a_repo_without_deprecations_stops_with_nothing_to_fix() {
     });
     let issue = IssueInput {
         cve: None,
+        upgrade: None,
         id: "fixture-10".into(),
         title: "Deprecation warnings in fixture".into(),
         body: String::new(),
@@ -380,6 +382,7 @@ async fn warnings_earlier_batches_took_are_skipped() {
     });
     let issue = IssueInput {
         cve: None,
+        upgrade: None,
         id: "fixture-11".into(),
         title: "Deprecation warnings in fixture".into(),
         body: format!(

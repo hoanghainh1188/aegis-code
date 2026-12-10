@@ -43,6 +43,7 @@ use crate::job;
 use crate::light;
 use crate::publish::{PublishContext, fork_remote, publish, publish_round};
 use crate::review::{MAX_DIFF_CHARS, ReviewRound};
+use crate::upgrade;
 use crate::{IssueInput, LifecycleError, RunConfig};
 
 mod checkpoint;
@@ -483,6 +484,7 @@ fn ticket_meta(cfg: &RunConfig, issue: &IssueInput) -> aegis_ledger::TicketMeta 
         .source
         .clone()
         .or_else(|| issue.cve.as_ref().map(|_| "cve".to_owned()))
+        .or_else(|| issue.upgrade.as_ref().map(|_| "upgrade".to_owned()))
         .or_else(|| match issue.kind {
             Some(IssueKind::Sonar) => Some("sonar".to_owned()),
             Some(IssueKind::CiFailure) => Some("ci".to_owned()),

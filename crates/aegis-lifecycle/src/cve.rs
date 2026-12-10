@@ -101,7 +101,7 @@ impl CveTarget {
 
 /// The paths `git status` reports changed or added in `tree`, ignored
 /// files left out.
-fn changed_paths(tree: &Path) -> Result<Vec<String>, LifecycleError> {
+pub(crate) fn changed_paths(tree: &Path) -> Result<Vec<String>, LifecycleError> {
     let out = Command::new("git")
         .arg("-C")
         .arg(tree)
@@ -211,8 +211,30 @@ pub(crate) async fn upgrade(
         (Placeholder::Package, &target.package),
         (Placeholder::Version, &target.version),
     ])?;
-    let dir = tree.join(&part.dir);
     let log = job_dir.join("upgrade.log");
+    if let Err(tail) =
+        run_platform_command(cfg, part, argv, &tree.join(&part.dir), &log, cancel).await?
+    {
+        return Ok(Err(format!(
+            "raising `{}` to {} failed:\n{tail}",
+            target.package, target.version
+        )));
+    }
+    collect(part, tree, target)
+}
+
+/// Runs a command of the platform's own (an upgrade, a pre-pass recipe)
+/// in `dir`: through the egress proxy in a container when the gate is
+/// sandboxed, as the fetch step does, on the machine otherwise.
+/// `Ok(Err(tail))` with the end of its log when it failed.
+pub(crate) async fn run_platform_command(
+    cfg: &RunConfig,
+    part: &ProfilePart,
+    argv: Vec<String>,
+    dir: &Path,
+    log: &Path,
+    cancel: &CancellationToken,
+) -> Result<Result<(), String>, LifecycleError> {
     let timeout = Duration::from_secs(cfg.run.step_timeout_s);
     let inner = CancelToken::new();
     let _stop = CancelOnDrop(inner.clone());
@@ -225,7 +247,7 @@ pub(crate) async fn upgrade(
     }));
     let fetch = fetch_step(cfg, &part.profile);
     let sandbox = sandbox(cfg, part)?;
-    let (log_path, run_dir) = (log.clone(), dir.clone());
+    let (log_path, run_dir) = (log.to_path_buf(), dir.to_path_buf());
     let ran = tokio::task::spawn_blocking(move || -> Result<_, aegis_gate::GateError> {
         match (fetch, sandbox) {
             (Some(fetch), Some(sandbox)) => {
@@ -245,24 +267,19 @@ pub(crate) async fn upgrade(
         }
     })
     .await
-    .map_err(|e| LifecycleError::Config(format!("the upgrade did not finish: {e}")))??;
+    .map_err(|e| LifecycleError::Config(format!("the command did not finish: {e}")))??;
     let (ran, proxy) = ran;
-    if !ran.exit.success() {
-        let text = std::fs::read_to_string(&ran.log).unwrap_or_default();
-        let tail: Vec<&str> = text.lines().rev().take(20).collect();
-        let tail: Vec<&str> = tail.into_iter().rev().collect();
-        let mut why = format!(
-            "raising `{}` to {} failed:\n{}",
-            target.package,
-            target.version,
-            tail.join("\n")
-        );
-        if !proxy.is_empty() {
-            why.push_str(&format!("\n\nproxy:\n{proxy}"));
-        }
-        return Ok(Err(why));
+    if ran.exit.success() {
+        return Ok(Ok(()));
     }
-    collect(part, tree, target)
+    let text = std::fs::read_to_string(&ran.log).unwrap_or_default();
+    let tail: Vec<&str> = text.lines().rev().take(20).collect();
+    let tail: Vec<&str> = tail.into_iter().rev().collect();
+    let mut why = tail.join("\n");
+    if !proxy.is_empty() {
+        why.push_str(&format!("\n\nproxy:\n{proxy}"));
+    }
+    Ok(Err(why))
 }
 
 /// The answer the gate checks first: the upgrade, no reproduction test
