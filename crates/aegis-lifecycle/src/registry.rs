@@ -644,6 +644,9 @@ impl Modes {
                 hidden_test: settings.hidden_test,
                 patch_scope: Some(settings.patch_scope),
                 secrets: settings.secrets,
+                // A path on the gate's host is the operator's to name, in
+                // the file configuration, not a tenant's in the API (#745).
+                tofu_state: None,
                 triage_lane: settings.triage_lane,
                 feature_lane: settings.feature_lane,
                 sidecars: settings.sidecars,

@@ -183,6 +183,7 @@ fn execute_gate(
     let allowed = BTreeSet::new();
     let (dir, work) = (repo.dir(), repo.work());
     let report = run_gate(&GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: prof,

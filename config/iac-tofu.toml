@@ -49,8 +49,11 @@ conventions = """
 """
 
 [repo.overrides.gate]
-# The profile's check, its plan against production's state. The gate-side
-# state of #745 replaces `--state`, and the state leaves the tree.
+# The profile's check, its plan against production's state. The eval keeps
+# the state in the tree: each case's base has its own, and the hidden check
+# reads it there. A real stack names one file outside the repo in
+# `repo.tofu_state` instead (#745). Either way the printed plan holds no
+# value of the state.
 test = ["aegis-tofu-check", "test", "--state", "ci/prod.tfstate"]
 test_output = "tofu_plan_json"
 

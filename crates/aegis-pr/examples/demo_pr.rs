@@ -32,6 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .resolve(&overrides)?;
     let work = std::env::temp_dir().join("aegis-demo-pr-work");
     let report = run_gate(&GateRequest {
+        tofu_state: None,
         repo,
         base: base.as_str(),
         profile: &profile,

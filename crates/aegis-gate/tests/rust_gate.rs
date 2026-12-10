@@ -424,6 +424,7 @@ fn work_dir_inside_the_repo_is_refused() {
     let dir = repo.dir();
     let inside = dir.join("work");
     let err = aegis_gate::run_gate(&aegis_gate::GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &rust,
@@ -613,6 +614,7 @@ fn repro_files_must_be_regular_files_in_the_repo() {
     let work = repo.work();
     let run = |files: Vec<String>| {
         aegis_gate::run_gate(&aegis_gate::GateRequest {
+            tofu_state: None,
             repo: &dir,
             base: "main",
             profile: &rust,
@@ -1137,6 +1139,7 @@ fn scope_enforcement_blocks_deleted_test_files_when_configured() {
 
     // 1. When enforce = false, passes with warning
     let report = aegis_gate::run_gate(&aegis_gate::GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &rust,
@@ -1178,6 +1181,7 @@ fn scope_enforcement_blocks_deleted_test_files_when_configured() {
 
     // 2. When enforce = true, fails the gate
     let report = aegis_gate::run_gate(&aegis_gate::GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &rust,
@@ -1235,6 +1239,7 @@ fn scope_enforcement_blocks_added_test_skips_when_configured() {
     let work = repo.work();
 
     let report = aegis_gate::run_gate(&aegis_gate::GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &rust,
@@ -1289,6 +1294,7 @@ fn scope_enforcement_blocks_excessive_file_count() {
     let work = repo.work();
 
     let report = aegis_gate::run_gate(&aegis_gate::GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &rust,
@@ -1478,6 +1484,7 @@ fn a_patch_adding_a_secret_fails_unless_the_repo_allows_it() {
     let work = repo.work();
     let gate = |sub: &str, secrets: aegis_gate::SecretPolicy| {
         aegis_gate::run_gate(&aegis_gate::GateRequest {
+            tofu_state: None,
             repo: &dir,
             base: "main",
             profile: &rust,

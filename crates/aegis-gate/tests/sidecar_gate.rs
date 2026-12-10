@@ -82,6 +82,7 @@ fn only_the_test_steps_reach_fresh_sidecars() {
     let (dir, work) = (repo.dir(), repo.work());
     let allowed = BTreeSet::new();
     let request = GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &profile,
@@ -161,6 +162,7 @@ fn sidecars_without_the_sandbox_are_refused() {
     let (dir, work) = (repo.dir(), repo.work());
     let allowed = BTreeSet::new();
     let err = run_gate(&GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile: &profile,
@@ -255,6 +257,7 @@ fn db_gate(root: &Path, sidecars: Option<Vec<SidecarSpec>>) -> aegis_gate::StepS
     };
     let allowed = BTreeSet::new();
     let report = run_gate(&GateRequest {
+        tofu_state: None,
         repo: &repo,
         base: "main",
         profile: &profile,

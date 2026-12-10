@@ -335,6 +335,7 @@ mod tests {
             hidden_test: None,
             patch_scope: None,
             secrets: Default::default(),
+            tofu_state: None,
             triage_lane: Default::default(),
             feature_lane: Default::default(),
             sidecars: vec![],

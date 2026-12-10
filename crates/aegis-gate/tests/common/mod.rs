@@ -144,6 +144,30 @@ impl Repo {
         )
     }
 
+    /// A file next to the repo and the work directory, outside both.
+    pub fn outside(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.root.join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// The gate with the state an OpenTofu plan runs against (#745).
+    pub fn gate_with_state(
+        &self,
+        profile: &ResolvedProfile,
+        repro: Option<&Repro>,
+        state: &Path,
+    ) -> GateReport {
+        self.gate_full(
+            profile,
+            GateOptions {
+                repro,
+                tofu_state: Some(state),
+                ..GateOptions::default()
+            },
+        )
+    }
+
     /// The gate with the repo's own audit policy (#159).
     pub fn gate_auditing(&self, profile: &ResolvedProfile, audit: AuditPolicy) -> GateReport {
         self.gate_full(
@@ -285,11 +309,13 @@ impl Repo {
             audit,
             dependency_policy,
             test_mode,
+            tofu_state,
         } = options;
         let allowed = BTreeSet::new();
         let dir = self.dir();
         let work = self.work();
         run_gate(&GateRequest {
+            tofu_state,
             repo: &dir,
             base: "main",
             profile,
@@ -330,6 +356,7 @@ struct GateOptions<'a> {
     audit: AuditPolicy,
     dependency_policy: aegis_gate::DependencyPolicy,
     test_mode: aegis_gate::TestMode,
+    tofu_state: Option<&'a Path>,
 }
 
 impl Default for GateOptions<'_> {
@@ -345,6 +372,7 @@ impl Default for GateOptions<'_> {
             audit: AuditPolicy::default(),
             dependency_policy: Default::default(),
             test_mode: Default::default(),
+            tofu_state: None,
         }
     }
 }

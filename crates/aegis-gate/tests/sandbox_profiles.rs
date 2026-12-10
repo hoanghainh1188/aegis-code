@@ -123,6 +123,7 @@ fn gate_in_container(
     let allowed = BTreeSet::new();
     let (dir, work) = (repo.dir(), repo.work());
     run_gate(&GateRequest {
+        tofu_state: None,
         repo: &dir,
         base: "main",
         profile,

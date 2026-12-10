@@ -289,6 +289,7 @@ pub(crate) async fn gate(
     );
     let sidecars = cfg.repo.gate_sidecars(&cfg.run);
     let secrets = cfg.repo.secrets.clone();
+    let tofu_state = cfg.repo.tofu_state.clone();
     let report = tokio::task::spawn_blocking(move || {
         let (
             repo,
@@ -320,6 +321,7 @@ pub(crate) async fn gate(
             })
             .collect();
         run_gate(&GateRequest {
+            tofu_state: tofu_state.as_deref(),
             repo: &repo,
             base: &base,
             profile: profiles.root(),
