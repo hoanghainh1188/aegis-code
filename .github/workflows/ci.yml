@@ -115,6 +115,13 @@ jobs:
         # profile's tools (#746).
         run: pipx install --python "$(command -v python)" checkov==3.4.3
       - if: needs.changes.outputs.code == 'true'
+        # `aegis-tofu-check` itself runs in the OpenTofu profile's tests
+        # (#745). No wrapper: the tests read tofu's own output.
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.7
+          tofu_wrapper: false
+      - if: needs.changes.outputs.code == 'true'
         uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -358,6 +365,13 @@ jobs:
         # Checkov in its own venv: its pins must not move the Python
         # profile's tools (#746).
         run: pipx install --python "$(command -v python)" checkov==3.4.3
+      - if: needs.changes.outputs.code == 'true'
+        # `aegis-tofu-check` itself runs in the OpenTofu profile's tests
+        # (#745). No wrapper: the tests read tofu's own output.
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.7
+          tofu_wrapper: false
       - if: needs.changes.outputs.code == 'true'
         uses: actions/setup-go@v5
         with:
