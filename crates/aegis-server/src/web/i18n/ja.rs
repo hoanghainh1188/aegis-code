@@ -692,7 +692,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "the server's AWS role" => "サーバーの AWS ロール",
         "the value of" => "次の値:",
         "time zone. A job may spend up to" => "のタイムゾーンで行います。1 つのジョブは最大",
-        "timezone. Warning threshold at" => "のタイムゾーンで行います。警告のしきい値は上限の",
+        " timezone. Warning threshold at" => "のタイムゾーンで行います。警告のしきい値は上限の",
         "to" => "として次に送信します:",
         "too many PRs at once" => "PR が一度に多すぎる",
         "tracked" => "記録のみ",

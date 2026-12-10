@@ -682,7 +682,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "the server's AWS role" => "AWS role của server",
         "the value of" => "giá trị của",
         "time zone. A job may spend up to" => ". Một job có thể tiêu tới",
-        "timezone. Warning threshold at" => ". Ngưỡng cảnh báo ở",
+        " timezone. Warning threshold at" => ". Ngưỡng cảnh báo ở",
         "to" => "tới",
         "too many PRs at once" => "quá nhiều PR cùng lúc",
         "tracked" => "theo dõi",
