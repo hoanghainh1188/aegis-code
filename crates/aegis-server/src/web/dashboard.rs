@@ -282,14 +282,19 @@ pub async fn page(
                 .iter()
                 .filter(|r| !r.alerts.is_empty())
                 .map(|r| BiasAlertRow {
-                    dimension: s.heading,
+                    dimension: crate::t(s.heading),
                     group: r.label.clone(),
                     runs: r.kpi.runs,
                     accept: pct(r.kpi.accepted, r.fix_attempts()),
                     stopped: pct(r.kpi.stopped(), r.fix_attempts()),
                     cost: r.kpi.mean_cost_usd.map_or("—".into(), dollars),
                     triage_miss: pct(r.non_code_accepted, r.non_code_reviewed),
-                    flags: r.alerts.join(", "),
+                    flags: r
+                        .alerts
+                        .iter()
+                        .map(|a| crate::t(a))
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 })
         })
         .collect();

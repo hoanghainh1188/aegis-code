@@ -50,7 +50,7 @@
     <thead><tr><th scope="col">{{ crate::t("Round") }}</th><th scope="col">{{ crate::t("Job") }}</th><th scope="col">{{ crate::t("Status") }}</th><th scope="col">{{ crate::t("Outcome") }}</th><th scope="col" class="num">{{ crate::t("Calls") }}</th><th scope="col" class="num">{{ crate::t("Cost") }}</th><th scope="col">{{ crate::t("Created at") }}</th></tr></thead>
     <tbody>
     {% for r in rounds %}
-      <tr{% if r.current %} aria-current="true"{% endif %}><td>{% if r.round == 0 %}PR{% else %}{{ r.round }}{% endif %}</td><td><a href="/jobs/{{ r.id }}">#{{ r.id }}</a></td><td><span class="status s-{{ r.status }}">{{ r.status }}</span></td><td>{{ r.outcome }}</td><td class="num">{{ r.model_calls }}</td><td class="num">{{ r.cost }}</td><td>{{ r.created_at }}</td></tr>
+      <tr{% if r.current %} aria-current="true"{% endif %}><td>{% if r.round == 0 %}PR{% else %}{{ r.round }}{% endif %}</td><td><a href="/jobs/{{ r.id }}">#{{ r.id }}</a></td><td><span class="status s-{{ r.status }}">{{ crate::web::labels::status(r.status) }}</span></td><td>{{ r.outcome }}</td><td class="num">{{ r.model_calls }}</td><td class="num">{{ r.cost }}</td><td>{{ r.created_at }}</td></tr>
     {% endfor %}
     </tbody>
     <tfoot><tr><th scope="row" colspan="5">{{ crate::t("Total PR") }}</th><td class="num">{{ rounds_cost }}</td><td></td></tr></tfoot>
@@ -111,7 +111,7 @@
     <thead><tr><th scope="col">{{ crate::t("Attempt") }}</th><th scope="col">{{ crate::t("Status") }}</th><th scope="col">{{ crate::t("Started") }}</th><th scope="col">{{ crate::t("Ended") }}</th><th scope="col">{{ crate::t("Error") }}</th></tr></thead>
     <tbody>
     {% for r in runs %}
-      <tr><td>{{ r.attempt }}</td><td>{{ r.status }}</td><td>{{ r.started_at }}</td><td>{{ r.ended_at }}</td><td>{{ r.error }}</td></tr>
+      <tr><td>{{ r.attempt }}</td><td>{{ crate::web::labels::status(r.status) }}</td><td>{{ r.started_at }}</td><td>{{ r.ended_at }}</td><td>{{ r.error }}</td></tr>
     {% else %}
       <tr><td colspan="5" class="empty">{{ crate::t("No attempts yet.") }}</td></tr>
     {% endfor %}

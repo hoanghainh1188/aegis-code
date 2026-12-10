@@ -548,4 +548,28 @@ mod tests {
         assert_eq!(of("Cost of the period"), "$0.00");
         assert_eq!(of("MTTR"), "—");
     }
+
+    /// The page shows each line's name and threshold in its language (#797).
+    #[test]
+    fn every_line_and_threshold_has_a_japanese_and_a_vietnamese_entry() {
+        use aegis_pr::Locale;
+        let q = PilotQuery::parse(None, Some("2026-11-19"), None, date!(2026 - 11 - 26)).unwrap();
+        let empty = period(&[], &q);
+        let mut missing = Vec::new();
+        for m in metrics(&empty, &empty) {
+            for text in [m.name, m.threshold] {
+                for l in [Locale::Ja, Locale::Vi] {
+                    if crate::web::i18n::translate(l, text).is_none() {
+                        missing.push(format!("{}: {text:?}", l.as_str()));
+                    }
+                }
+            }
+        }
+        missing.dedup();
+        assert!(
+            missing.is_empty(),
+            "no translation:\n{}",
+            missing.join("\n")
+        );
+    }
 }

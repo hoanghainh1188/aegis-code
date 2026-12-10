@@ -179,7 +179,8 @@ struct LoginPage<'a> {
     retry: bool,
 }
 
-fn login_page(status: StatusCode, message: &str, retry: bool) -> Response {
+fn login_page(status: StatusCode, message: &'static str, retry: bool) -> Response {
+    let message = crate::t(message);
     match (LoginPage { message, retry }).render() {
         Ok(html) => (status, Html(html)).into_response(),
         Err(_) => (status, message.to_owned()).into_response(),
@@ -254,7 +255,7 @@ pub struct CallbackQuery {
     error: Option<String>,
 }
 
-fn refused(message: &str) -> Response {
+fn refused(message: &'static str) -> Response {
     login_page(StatusCode::FORBIDDEN, message, true)
 }
 
@@ -396,6 +397,48 @@ pub async fn signed_out() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the sign-in page can say (#797), each in its language.
+    const MESSAGES: [&str; 9] = [
+        "Could not sign in via SSO; try again later.",
+        "SSO is not configured ([auth.oidc] in server.toml); cannot sign in.",
+        "SSO refused sign-in.",
+        "Login session expired or invalid.",
+        "Login session mismatch.",
+        "SSO returned invalid credentials.",
+        "SSO account has no email.",
+        "This email is already associated with another account, or SSO has not verified it.",
+        "Signed out.",
+    ];
+
+    #[test]
+    fn every_sign_in_message_is_listed_and_translated() {
+        let src = include_str!("oidc.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        for opener in ["refused(", "login_page("] {
+            let mut rest = src;
+            while let Some(at) = rest.find(opener) {
+                rest = &rest[at + opener.len()..];
+                let call = &rest[..rest.find(';').unwrap_or(rest.len())];
+                if let Some(q) = call.find('"') {
+                    let text = &call[q + 1..];
+                    if let Some(end) = text.find('"') {
+                        let text = &text[..end];
+                        assert!(MESSAGES.contains(&text), "{text:?} is not in MESSAGES");
+                    }
+                }
+            }
+        }
+        for en in MESSAGES {
+            for l in [aegis_pr::Locale::Ja, aegis_pr::Locale::Vi] {
+                assert!(
+                    crate::web::i18n::translate(l, en).is_some(),
+                    "{}: {en:?}",
+                    l.as_str()
+                );
+            }
+        }
+    }
 
     #[test]
     fn only_local_paths_are_followed_after_sign_in() {
