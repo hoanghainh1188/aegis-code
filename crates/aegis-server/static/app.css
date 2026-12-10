@@ -186,9 +186,15 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 /* Narrow screens (#365): the nav takes a row of its own so no link is pushed
    off the edge; rows keep the source order, so Tab order matches the eye. */
 @media (max-width: 40rem) {
-  .masthead nav { flex-basis: 100%; gap: var(--space-2) var(--space-4); }
+  .masthead { padding-block: var(--space-2); gap: 0 var(--space-4); align-items: center; }
+  .masthead nav { flex-basis: 100%; gap: 0 var(--space-4); }
   /* A link a thumb can hit (#795): 44px tall. */
   .masthead nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* Language and account share the last row (#799); the e-mail, which the
+     sign-out button already belongs to, gives way. */
+  .masthead nav.lang { flex-basis: auto; }
+  .masthead .session { margin-left: auto; flex-wrap: nowrap; }
+  .masthead .who { display: none; }
 }
 
 main { padding: var(--space-6) clamp(1rem, 4vw, 3rem) var(--space-section); max-width: 90rem; }
@@ -390,6 +396,11 @@ pre.token { overflow-x: auto; user-select: all; }
 
 /* Job actions (#309): a disclosure opens each form, no script. */
 details.create, details.confirm { margin: var(--space-4) 0; }
+/* One primary action per view (#799): the job buttons share a row, the
+   first primary, the rest ghost. An open form takes the whole row. */
+.actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); margin: var(--space-4) 0; }
+.actions > details.create { margin: 0; }
+.actions > details.create[open] { flex-basis: 100%; }
 details.create > summary, details.confirm > summary { list-style: none; }
 details.create > summary::-webkit-details-marker, details.confirm > summary::-webkit-details-marker { display: none; }
 details[open] > summary { margin-bottom: var(--space-4); }
