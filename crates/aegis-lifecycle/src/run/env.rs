@@ -215,14 +215,43 @@ fn remote_docker(
     );
     std::fs::create_dir_all(job_dir).map_err(|e| LifecycleError::io(job_dir, &e))?;
     let path = job_dir.join("docker-remote");
-    std::fs::write(&path, script).map_err(|e| LifecycleError::io(&path, &e))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| LifecycleError::io(&path, &e))?;
-    }
+    write_owner_executable(&path, &script).map_err(|e| LifecycleError::io(&path, &e))?;
     Ok(path)
+}
+
+/// Writes `text` to `path` as a script only its owner may run (`0700`),
+/// from a `sh` child (#803, as `tests/exec_script.rs` does for #742).
+///
+/// This process runs many jobs at once. Had it opened the script for
+/// writing itself, a thread forking in that window would hand the child
+/// the write descriptor until it execs, and an `execve` of the script then
+/// fails with `ETXTBSY`. Written by a child, no write descriptor of it is
+/// ever open here; the final `mv` swaps in a new inode, so a script
+/// written again is never the one a command is running.
+fn write_owner_executable(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            r#"umask 077 && cat > "$1.tmp" && chmod 700 "$1.tmp" && mv -f "$1.tmp" "$1""#,
+            "sh",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("sh has no stdin"))?
+        .write_all(text.as_bytes());
+    let status = child.wait()?;
+    written?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("sh exited with {status}")))
+    }
 }
 
 /// The job's tree on this host, its containers on a remote execution
