@@ -223,6 +223,15 @@ thead th { font-weight: 600; color: var(--ink-soft); white-space: nowrap; border
 tbody tr:last-child > * { border-bottom: 0; }
 tbody tr:hover { background: var(--paper); }
 .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Headers are words, in the text face even over a number column (#798).
+   From a laptop's width up they wrap, so a wide KPI table fits its card;
+   below it the table scrolls and they stay on one line. What a row is
+   named by, a repo slug, a week or a time, never breaks. */
+thead th.num { font-family: var(--font-text); }
+@media (min-width: 1024px) {
+  thead th, thead th.num { white-space: normal; vertical-align: bottom; }
+}
+table.kpi tbody th, td.slug, td.when { white-space: nowrap; }
 /* On a wash the text stays the foreground: the semantic colours keep
    4.5:1 on the background and on cards only. The verdict says the rest. */
 td.ok { background: var(--pass-wash); }
