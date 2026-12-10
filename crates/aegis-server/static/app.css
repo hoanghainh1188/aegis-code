@@ -82,6 +82,17 @@
   --space-4: 1.75rem;
   --space-section: clamp(2rem, 1.5rem + 2.5vw, 3.5rem);
   --duration-fast: 150ms;
+
+  /* Bright Blue Base controls (#791). */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --control-height: 44px;
+  --control-height-sm: 36px;
+  --control-pad: 1.25rem;
+  --control-pad-sm: 1rem;
+  --press: 120ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -124,8 +135,10 @@ body {
 
 a { color: var(--accent); text-underline-offset: 0.2em; }
 a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible {
-  outline: 3px solid var(--accent);
+/* One focus ring for whatever takes the keyboard (#791): links, buttons,
+   fields, textareas, summaries, anything with a tabindex. */
+:focus-visible {
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -146,7 +159,7 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 .masthead nav { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .masthead nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
 .masthead nav a:hover { color: var(--accent); }
-.masthead .session { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; min-width: 0; }
+.masthead .session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; }
 .masthead .who { color: var(--ink-soft); font-size: var(--text-small); overflow-wrap: anywhere; }
 /* The language switch (#590): quiet, each language in its own name; the
    current one is plain text, the others links. */
@@ -257,24 +270,51 @@ dd.warn { color: var(--warn); }
 .timeline .cost { font-family: var(--font-num); color: var(--ink-soft); }
 
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); }
-label { display: grid; gap: var(--space-1); font-size: var(--text-small); font-weight: 600; }
-select, input[type="number"], input[type="text"] { font: inherit; padding: var(--space-2); border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); border-radius: 0; }
+/* Bright Blue Base Input and Label (#791): the label above the field, the
+   field 44px with 16px text so a phone does not zoom in. */
+label { display: grid; gap: 6px; font: 600 14px/20px var(--font-text); color: var(--foreground); }
+select, textarea,
+input:is([type="text"], [type="number"], [type="date"], [type="password"], [type="email"], [type="url"], [type="search"]) {
+  font: 400 16px/24px var(--font-text);
+  color: var(--card-foreground);
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  padding: 0 0.75rem;
+  box-sizing: border-box;
+}
+select, input:not([type="checkbox"], [type="radio"], [type="hidden"]) { min-height: var(--control-height); }
+textarea { padding: 0.625rem 0.75rem; }
+::placeholder { color: var(--muted-foreground); opacity: 1; }
+:is(select, textarea, input):focus-visible { border-color: var(--ring); }
+:is(select, textarea, input)[aria-invalid="true"] { border-color: var(--destructive); }
+:is(select, textarea, input):disabled { opacity: 0.6; cursor: not-allowed; }
 
+/* Bright Blue Base Button (#791). A plain button is the default variant,
+   `.ghost` the outline one, `.danger` the destructive one; in a table cell
+   or the masthead a button takes the small size. */
 button, .button {
-  font: 600 var(--text-small) var(--font-text);
-  padding: 0.6em 1.2em;
-  border: 2px solid var(--ink);
-  background: var(--ink);
-  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--control-height);
+  padding: 0 var(--control-pad);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 600 14px/20px var(--font-text);
   text-decoration: none;
   cursor: pointer;
-  display: inline-block;
-  transition: transform var(--duration-fast) ease-out, background-color var(--duration-fast) ease-out;
+  transition: transform var(--press) ease, background-color var(--press) ease;
 }
-button:hover, .button:hover { background: var(--accent); border-color: var(--accent); }
-button:active, .button:active { transform: translateY(1px); }
-.button.ghost, button.ghost { background: transparent; color: var(--ink); }
-.button.ghost:hover, button.ghost:hover { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+button:hover, .button:hover { background: color-mix(in srgb, var(--primary) 88%, var(--foreground)); }
+button:active, .button:active { transform: scale(0.97); }
+.button.ghost, button.ghost { background: var(--card); color: var(--foreground); border-color: var(--border); }
+.button.ghost:hover, button.ghost:hover { background: var(--accent-bg); color: var(--accent-foreground); }
+button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+td button, td .button, .masthead button { min-height: var(--control-height-sm); padding: 0 var(--control-pad-sm); }
 
 .review form { display: grid; gap: var(--space-4); max-width: 32rem; margin-top: var(--space-4); }
 fieldset { border: 1px solid var(--rule-strong); padding: var(--space-3); margin: 0; display: grid; gap: var(--space-2); }
@@ -312,8 +352,8 @@ details.create > summary, details.confirm > summary { list-style: none; }
 details.create > summary::-webkit-details-marker, details.confirm > summary::-webkit-details-marker { display: none; }
 details[open] > summary { margin-bottom: var(--space-3); }
 details.create form, details.confirm form { border-left: 4px solid var(--rule-strong); padding-left: var(--space-3); }
-button.danger { background: var(--fail); border-color: var(--fail); }
-button.danger:hover { background: var(--ink); border-color: var(--ink); }
+button.danger { background: var(--destructive); color: var(--destructive-foreground); }
+button.danger:hover { background: color-mix(in srgb, var(--destructive) 88%, var(--foreground)); }
 
 /* What a job works on and what the agent did (#316). */
 .job-title { font-size: 1.1rem; margin: 0 0 var(--space-3); max-width: 70ch; }
@@ -343,7 +383,7 @@ pre.diff .meta { color: var(--ink-soft); }
 .repo-form .row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .repo-form .row label { flex: 1 1 10rem; }
 .repo-form label .note { font-weight: 400; }
-textarea { font: inherit; padding: var(--space-2); border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); border-radius: 0; width: 100%; box-sizing: border-box; }
+textarea { width: 100%; }
 textarea.code, pre.log { font: 0.85rem/1.45 var(--font-num); }
 pre.log { margin: 0; padding: var(--space-3); background: var(--surface); border-left: 4px solid var(--rule-strong); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .clone-state { margin: 0 0 var(--space-2); }
