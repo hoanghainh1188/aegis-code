@@ -75,11 +75,11 @@
   --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --text-base: clamp(0.94rem, 0.9rem + 0.2vw, 1rem);
   --text-small: 0.82rem;
-  --text-hero: clamp(2rem, 1.2rem + 3.6vw, 3.6rem);
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 1rem;
   --space-4: 1.75rem;
+  --space-5: 1.25rem; /* Bright Blue Base card padding (#793) */
   --space-section: clamp(2rem, 1.5rem + 2.5vw, 3.5rem);
   --duration-fast: 150ms;
 
@@ -87,6 +87,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 20px;
+  --radius-xl: 28px;
   --radius-pill: 999px;
   --control-height: 44px;
   --control-height-sm: 36px;
@@ -152,7 +153,7 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3) clamp(1rem, 4vw, 3rem);
-  border-bottom: 3px solid var(--rule-strong);
+  border-bottom: 1px solid var(--border);
 }
 .brand { color: var(--ink); font-weight: 800; letter-spacing: -0.02em; text-decoration: none; font-size: 1.2rem; }
 .brand span { color: var(--ink-soft); font-weight: 400; margin-left: 0.15em; }
@@ -184,17 +185,19 @@ code, .ref { font-family: var(--font-num); font-size: 0.92em; }
 
 main { padding: var(--space-4) clamp(1rem, 4vw, 3rem) var(--space-section); max-width: 90rem; }
 
-h1 { font-family: var(--font-display); font-size: 1.9rem; letter-spacing: -0.02em; margin: 0 0 var(--space-3); }
-h2 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 var(--space-3); }
-.eyebrow { color: var(--ink-soft); font-size: var(--text-small); text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 var(--space-2); }
+/* Bright Blue Base type (#793): headings in the display face, sentence
+   case as written; the eyebrow is a caption. */
+h1 { font: 700 28px/34px var(--font-display); letter-spacing: -0.01em; margin: 0 0 var(--space-3); }
+h2 { font: 700 22px/28px var(--font-display); margin: 0 0 var(--space-2); }
+.eyebrow { color: var(--ink-soft); font: 500 12px/16px var(--font-text); margin: 0 0 var(--space-2); }
 .note { color: var(--ink-soft); font-size: var(--text-small); max-width: 60ch; }
 
-.hero h1 { font-size: var(--text-hero); font-weight: 300; line-height: 1.05; }
-.hero h1 strong { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 700; display: block; }
+/* The screen's one display-xl: the hero's number. */
+.hero h1 strong { font: 700 48px/52px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; display: block; }
 .figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  border-top: 1px solid var(--rule-strong);
+  border-top: 1px solid var(--border);
   margin: var(--space-4) 0 var(--space-3);
 }
 .figures div { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--rule); }
@@ -202,13 +205,14 @@ h2 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.08em; marg
 .figures dd { margin: 0; font: 600 1.6rem/1.2 var(--font-num); }
 .figures dd.threshold { font: var(--text-small) var(--font-text); color: var(--ink-soft); }
 
-.band { margin-top: var(--space-section); padding-top: var(--space-3); border-top: 1px solid var(--rule-strong); }
+.band { margin-top: var(--space-section); padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .band-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
 
-.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); }
+.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 table { border-collapse: collapse; width: 100%; font-size: var(--text-small); }
 th, td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
-thead th { font-weight: 600; color: var(--ink-soft); white-space: nowrap; border-bottom: 2px solid var(--rule-strong); }
+thead th { font-weight: 600; color: var(--ink-soft); white-space: nowrap; border-bottom: 1px solid var(--border); }
+tbody tr:last-child > * { border-bottom: 0; }
 tbody tr:hover { background: var(--paper); }
 .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* On a wash the text stays the foreground: the semantic colours keep
@@ -252,18 +256,32 @@ dd.warn { color: var(--warn); }
 .spend .bar.bad { fill: var(--fail); }
 .spend .threshold { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 2; }
 
-.status { font: 600 0.75rem var(--font-num); padding: 0.1em 0.5em; border: 1px solid currentColor; white-space: nowrap; }
-.s-done { color: var(--pass); }
-.s-failed, .s-cancelled { color: var(--fail); }
-.s-running { color: var(--accent); }
-.s-queued { color: var(--ink-soft); }
+/* Bright Blue Base Badge (#793): a pill whose word is the signal; the
+   colour of a finished job's word repeats it. */
+.status, .check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--foreground);
+  font: 600 12px/16px var(--font-text);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.s-done, .check.pass { color: var(--success); }
+.s-failed, .s-cancelled, .check.fail { color: var(--destructive); }
+.s-running { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.s-queued, .check.skip { color: var(--muted-foreground); }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0; margin: 0 0 var(--space-3); border-top: 1px solid var(--rule); }
 .facts div { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--rule); }
 .facts dt { font-size: var(--text-small); color: var(--ink-soft); }
 .facts dd { margin: 0; font-family: var(--font-num); overflow-wrap: anywhere; }
 
-.timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--rule-strong); }
+.timeline { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--border); }
 .timeline li { display: grid; grid-template-columns: 9rem 1fr auto; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--rule); font-size: var(--text-small); }
 .timeline .kind { font-weight: 600; }
 .timeline .detail { font-family: var(--font-num); overflow-wrap: anywhere; }
@@ -317,15 +335,15 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 td button, td .button, .masthead button { min-height: var(--control-height-sm); padding: 0 var(--control-pad-sm); }
 
 .review form { display: grid; gap: var(--space-4); max-width: 32rem; margin-top: var(--space-4); }
-fieldset { border: 1px solid var(--rule-strong); padding: var(--space-3); margin: 0; display: grid; gap: var(--space-2); }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); margin: 0; display: grid; gap: var(--space-2); }
 legend { font-weight: 700; padding: 0 var(--space-2); }
 label.choice { display: flex; gap: var(--space-2); align-items: center; font-weight: 400; font-size: var(--text-base); }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; }
 
-.notice { border-left: 4px solid var(--accent); background: var(--surface); padding: var(--space-3); }
-.notice.bad { border-color: var(--fail); background: var(--fail-wash); }
+.notice { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); }
+.notice.bad { border-color: var(--destructive); background: var(--fail-wash); }
 /* Every agent paused (#510): on every page, under the masthead. */
-.halted { border-bottom: 4px solid var(--fail); background: var(--fail-wash); color: var(--fail); padding: var(--space-3) clamp(1rem, 4vw, 3rem); }
+.halted { border-bottom: 1px solid var(--destructive); background: var(--fail-wash); color: var(--foreground); padding: var(--space-3) clamp(1rem, 4vw, 3rem); }
 .halted p { margin: 0; max-width: 90rem; }
 .halted a { color: inherit; font-weight: 600; }
 .pager { margin-top: var(--space-3); }
@@ -351,7 +369,7 @@ details.create, details.confirm { margin: var(--space-3) 0; }
 details.create > summary, details.confirm > summary { list-style: none; }
 details.create > summary::-webkit-details-marker, details.confirm > summary::-webkit-details-marker { display: none; }
 details[open] > summary { margin-bottom: var(--space-3); }
-details.create form, details.confirm form { border-left: 4px solid var(--rule-strong); padding-left: var(--space-3); }
+details.create form, details.confirm form { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); }
 button.danger { background: var(--destructive); color: var(--destructive-foreground); }
 button.danger:hover { background: color-mix(in srgb, var(--destructive) 88%, var(--foreground)); }
 
@@ -363,7 +381,7 @@ td .job-title { display: block; font-size: var(--text-small); color: var(--ink-s
 .answer .changes li { margin-bottom: var(--space-2); }
 
 /* The PR's patch (#312): one disclosure per file, lines coloured by kind. */
-.patch details.file { border: 1px solid var(--rule); background: var(--surface); margin: var(--space-2) 0; }
+.patch details.file { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); margin: var(--space-2) 0; overflow: hidden; }
 .patch details.file > summary { cursor: pointer; padding: var(--space-2) var(--space-3); display: flex; justify-content: space-between; gap: var(--space-3); }
 .patch .counts { font-family: var(--font-num); font-size: var(--text-small); }
 .patch .plus { color: var(--pass); }
@@ -385,7 +403,7 @@ pre.diff .meta { color: var(--ink-soft); }
 .repo-form label .note { font-weight: 400; }
 textarea { width: 100%; }
 textarea.code, pre.log { font: 0.85rem/1.45 var(--font-num); }
-pre.log { margin: 0; padding: var(--space-3); background: var(--surface); border-left: 4px solid var(--rule-strong); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.log { margin: 0; padding: var(--space-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .clone-state { margin: 0 0 var(--space-2); }
 .clone-state.failed strong { color: var(--fail); }
 .clone-state.cloning strong { color: var(--accent); }
@@ -393,10 +411,6 @@ pre.log { margin: 0; padding: var(--space-3); background: var(--surface); border
 /* A repo's connection to its forge (#331). */
 .row-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
 h3 { font-size: var(--text-base); margin: var(--space-3) 0 var(--space-2); }
-.check { display: inline-block; font: 600 var(--text-small) var(--font-num); text-transform: uppercase; letter-spacing: 0.05em; padding: 0 var(--space-1); }
-.check.pass { color: var(--pass); }
-.check.fail { color: var(--fail); }
-.check.skip { color: var(--ink-soft); }
 /* What to do about a webhook that made no job (#373). */
 .webhooks .hint { display: block; margin-top: var(--space-1); color: var(--ink-soft); font-size: var(--text-small); }
 /* #388: a row reads across: times, IDs and the outcome keep to one line,
@@ -404,9 +418,8 @@ h3 { font-size: var(--text-base); margin: var(--space-3) 0 var(--space-2); }
 .webhooks .when, .webhooks .ref, .webhooks .outcome { white-space: nowrap; }
 .webhooks .why { min-width: 22rem; }
 ul.checks { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: grid; gap: var(--space-2); }
-ul.checks li { border-left: 4px solid var(--rule-strong); padding: var(--space-2) var(--space-3); background: var(--surface); overflow-wrap: anywhere; }
-ul.checks li.pass { border-color: var(--pass); }
-ul.checks li.fail { border-color: var(--fail); background: var(--fail-wash); }
+ul.checks li { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); background: var(--card); overflow-wrap: anywhere; }
+ul.checks li.fail { border-color: var(--destructive); background: var(--fail-wash); }
 
 /* The audit log (#368). */
 table.audit td.detail { font: 0.8rem/1.4 var(--font-num); color: var(--ink-soft); overflow-wrap: anywhere; min-width: 16rem; max-width: 32rem; }
@@ -419,4 +432,4 @@ details.confirm form.stack .note { margin: 0; }
 pre.diagnosis { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The AMS report (#526): a contract's total under its levels. */
-tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--rule-strong); }
+tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--border); }
