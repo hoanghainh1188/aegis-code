@@ -60,7 +60,7 @@ impl ModelProvider for Scripted {
     }
 }
 
-const TOOLCHAIN: &str = "[toolchain]\nchannel = \"1.90\"\n";
+const TOOLCHAIN: &str = "[toolchain]\nchannel = \"stable\"\n";
 
 /// A configuration whose recipe `left-pad-2` writes a lockfile prepared
 /// beside the clone and a toolchain file (a protected path), and whose test

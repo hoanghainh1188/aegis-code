@@ -1478,7 +1478,7 @@ fn an_upgrade_job_keeps_the_pre_pass_and_nothing_else() {
          source = \"git+https://example.com/pad-core?rev=abc#abc\"\n",
         left_pad("2.0.0")
     );
-    let toolchain = "[toolchain]\nchannel = \"1.90\"\n";
+    let toolchain = "[toolchain]\nchannel = \"stable\"\n";
     let policy = DependencyPolicy::UpgradeMajor(MajorUpgrade {
         recipe: "left-pad-2".into(),
         version: "1".into(),
