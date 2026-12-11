@@ -5,7 +5,7 @@
 //! (which has `.git`, the base copy has not) the whole suite fails
 //! `load_sensitive`, as a test does that times out under the suite's load.
 
-mod common;
+use crate::common;
 
 use aegis_gate::{StepName, StepStatus};
 use aegis_lang::{Language, ResolvedProfile};

@@ -22,7 +22,7 @@ Controlled benchmark suite evaluating:
 Requires Docker daemon with `aegis-sandbox-python:latest` and `postgres:16-alpine` loaded (Docker cases skip cleanly otherwise unless `AEGIS_REQUIRE_DOCKER=1`), plus Rust `cargo` on `$PATH`:
 
 ```bash
-cargo test -p aegis-gate --test golden_master_sidecar_eval -- --nocapture
+cargo test -p aegis-gate --test it -- golden_master_sidecar_eval:: --nocapture
 ```
 
 Measured findings are recorded in [docs/measurements/2026-11-15-sidecar-golden-master.md](../../docs/measurements/2026-11-15-sidecar-golden-master.md).

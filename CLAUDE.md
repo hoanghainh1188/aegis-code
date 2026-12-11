@@ -25,6 +25,7 @@ Every unit of work must trace back to a GitHub issue.
 
 ```bash
 cargo fmt --check
+scripts/check-test-targets.sh
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p aegis-provider --all-targets --features bedrock -- -D warnings
 cargo test --workspace
@@ -33,5 +34,7 @@ cargo deny check
 ```
 
 Integration tests in `aegis-store` and end-to-end issue runner tests require a live PostgreSQL instance: set `AEGIS_TEST_DATABASE_URL` (e.g. `postgres://postgres:aegis@localhost:5432/postgres`), otherwise database tests will skip. When updating database queries or migrations in `aegis-store`, re-run `cargo sqlx prepare --workspace` against a migrated test database and commit the updated `.sqlx/` artifacts; CI enforces freshness via `--check`.
+
+Each crate's integration tests are one test binary (#812): `tests/it.rs` declares every file under `tests/` as a module, and `autotests = false` in the crate's `Cargo.toml`. A new test file needs its `mod <file>;` line in `tests/it.rs`, or it is never compiled (`scripts/check-test-targets.sh` catches it). Run one file's tests with `cargo test -p <crate> --test it -- <file>::`. A test that changes process-wide state (environment variables, the global tracing subscriber) keeps its own `[[test]]` target.
 
 Commits must strictly adhere to the Conventional Commits specification (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).

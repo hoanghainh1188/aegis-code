@@ -3,7 +3,7 @@
 //! pause|resume` does, audited as the admin. The list of repos says which
 //! are paused. Not for anyone else.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

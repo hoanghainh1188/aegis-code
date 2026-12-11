@@ -9,7 +9,7 @@
 //! does not map it.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{GateReport, StepName, StepStatus};
 use aegis_lang::Language;

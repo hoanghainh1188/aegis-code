@@ -2,7 +2,7 @@
 //! issue's title, linked) and what the agent did or why it stopped, from
 //! the ledger, escaped like everything else.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::{
     AnswerChange, AnswerSummary, AnswerSuspicious, InputFlag, IssueId, LedgerEvent, LedgerStore,

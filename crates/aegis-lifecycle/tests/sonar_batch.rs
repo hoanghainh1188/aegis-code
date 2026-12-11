@@ -4,7 +4,7 @@
 //! merge, and one PR. The model is scripted per group; the ACI server,
 //! the gate, git and the ledger are real.
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 use std::sync::{Arc, Mutex};

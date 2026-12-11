@@ -3,7 +3,7 @@
 Ngày đo: 2026-10-22. Gọi `https://api.anthropic.com/v1/messages` với `anthropic-version: 2023-06-01`, qua `aegis-provider` (`ClaudeApi`). Test: `crates/aegis-provider/tests/live_api.rs`. Test chỉ chạy khi đặt `AEGIS_LIVE_API=1` và có `ANTHROPIC_API_KEY`, nên CI và `cargo test` thường không tốn tiền:
 
 ```bash
-AEGIS_LIVE_API=1 cargo test -p aegis-provider --test live_api -- --nocapture --test-threads 1
+AEGIS_LIVE_API=1 cargo test -p aegis-provider --test it -- live_api:: --nocapture --test-threads 1
 ```
 
 ## Kết quả

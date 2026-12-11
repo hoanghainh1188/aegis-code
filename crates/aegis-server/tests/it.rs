@@ -1,0 +1,57 @@
+//! All integration tests of this crate, one test binary (#812): one link
+//! instead of one per file. Each file below is a module.
+
+mod common;
+
+mod api;
+mod apm_anomaly;
+mod apm_spike_fix;
+mod app_tenants;
+mod auth;
+mod azure_notifier;
+mod budget;
+mod cache_sweeper;
+mod chatops;
+mod client;
+mod dashboard_load;
+mod deprecation_schedule;
+mod eol;
+mod feature_approval;
+mod feature_restack;
+mod github_app_webhook;
+mod locale;
+mod memory_learn;
+mod memory_sync;
+mod memory_vector;
+mod modes;
+mod pause_all;
+mod pilot_report;
+mod repo_cli;
+mod repos;
+mod secrets;
+mod shadow_publish;
+mod sonar_poll;
+mod tenants;
+mod trackers;
+mod web;
+mod web_admin;
+mod web_ai;
+mod web_ams;
+mod web_audit;
+mod web_budget;
+mod web_connection;
+mod web_i18n;
+mod web_issue_hint;
+mod web_jobs;
+mod web_live;
+mod web_make_webhooks;
+mod web_memory;
+mod web_patch;
+mod web_pause;
+mod web_service_tokens;
+mod web_sign_out;
+mod web_summary;
+mod web_users;
+mod web_webhooks;
+mod webhook;
+mod worker;

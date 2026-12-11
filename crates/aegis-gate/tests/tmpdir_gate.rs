@@ -3,7 +3,7 @@
 //! stays under the platform's limit (104 bytes on macOS, 108 on Linux).
 //! It lasts for the whole gate run and is removed after it.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

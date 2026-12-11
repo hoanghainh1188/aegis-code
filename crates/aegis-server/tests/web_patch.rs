@@ -2,7 +2,7 @@
 //! on the PR's review page, where the reviewer reads the PR as it is now:
 //! the latest review round's patch when the PR had rounds.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::{IssueId, LedgerEvent, LedgerStore, Outcome};
 use aegis_server::api::router;

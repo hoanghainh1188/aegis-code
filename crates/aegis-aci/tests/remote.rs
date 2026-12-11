@@ -4,7 +4,7 @@
 //! worker of another CA, a plain-HTTP client, and an `http://` URL are
 //! refused. The binary refuses to listen without TLS.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

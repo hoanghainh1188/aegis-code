@@ -1,7 +1,7 @@
 //! #510: an admin pauses every agent from the API or the dashboard, and
 //! resumes them; every page says so while paused. Not for anyone else.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

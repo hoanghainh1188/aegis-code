@@ -4,7 +4,7 @@
 //! the admin. The last admin keeps the right, and an admin does not take
 //! their own. It does not exist for anyone else.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

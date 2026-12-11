@@ -3,7 +3,7 @@
 //! the time it took, and pages that stay on known hosts and behind the CSP.
 //! Here as an admin; who may see what is in `auth.rs`.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::{
     IssueId, Kpi, LedgerEvent, LedgerStore, Outcome, Report, Review, ReviewVerdict, Tier,

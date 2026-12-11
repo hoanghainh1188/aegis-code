@@ -2,7 +2,7 @@
 //! filtered by repo, by who and by action, a page at a time. It does not
 //! exist for anyone else.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

@@ -2,7 +2,7 @@
 //! (Design §6.2) and ephemeral PostgreSQL sidecars (ADR 0013, #490).
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

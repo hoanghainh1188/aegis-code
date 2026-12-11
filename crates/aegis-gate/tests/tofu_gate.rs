@@ -10,7 +10,7 @@
 //! in place. `CKV_AWS_16` fails while the storage is not encrypted.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{GateReport, Repro, StepName, StepStatus};
 use aegis_lang::Language;

@@ -7,7 +7,7 @@
 //! upgrade.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{GateReport, Repro, Skip, StepName, StepStatus};
 use aegis_lang::Language;

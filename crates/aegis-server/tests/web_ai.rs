@@ -4,7 +4,7 @@
 //! use, played here by a mock server. Never the key; audited; once a
 //! minute per mode.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

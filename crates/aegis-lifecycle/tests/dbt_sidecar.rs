@@ -12,11 +12,11 @@
 //! docker build -t aegis-sandbox-python docker/python
 //! docker build -t aegis-sandbox-dbt docker/dbt
 //! docker pull postgres:16-alpine
-//! cargo test -p aegis-lifecycle --test dbt_sidecar -- --test-threads=1
+//! cargo test -p aegis-lifecycle --test it -- dbt_sidecar:: --test-threads=1
 //! ```
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::path::Path;

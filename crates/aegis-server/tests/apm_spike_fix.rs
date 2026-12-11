@@ -5,7 +5,7 @@
 //! the spike with its diagnosis and whose end is told on that issue. On
 //! the dashboard, a maintainer asks for the same fix from the job's page.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

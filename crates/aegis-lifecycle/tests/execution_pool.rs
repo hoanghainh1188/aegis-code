@@ -10,9 +10,8 @@
 //! (`docker/python`) and is skipped otherwise, unless
 //! `AEGIS_REQUIRE_DOCKER=1`; the others need neither.
 
-mod common;
-#[path = "../../../tests/exec_script.rs"]
-mod exec_script;
+use crate::common;
+use crate::exec_script;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

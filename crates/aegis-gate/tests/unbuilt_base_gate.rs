@@ -8,7 +8,7 @@
 //! summary lines, so CI needs no dbt; `data_pipeline_eval` runs real dbt.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{GateReport, Repro, StepName, StepStatus};
 use aegis_lang::Language;

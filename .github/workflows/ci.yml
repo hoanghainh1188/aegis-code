@@ -45,6 +45,9 @@ jobs:
           components: rustfmt
       - if: needs.changes.outputs.code == 'true'
         run: cargo fmt --all --check
+      - if: needs.changes.outputs.code == 'true'
+        name: every integration test file is compiled
+        run: scripts/check-test-targets.sh
       - if: needs.changes.outputs.code != 'true'
         run: echo "Skipping fmt for documentation-only changes"
 
@@ -224,8 +227,8 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         name: memory recall with pgvector
         run: |
-          cargo test -p aegis-store --test memory
-          cargo test -p aegis-server --test memory_vector
+          cargo test -p aegis-store --test it -- memory::
+          cargo test -p aegis-server --test it -- memory_vector::
       - if: needs.changes.outputs.code != 'true'
         run: echo "Skipping pgvector tests for documentation-only changes"
 

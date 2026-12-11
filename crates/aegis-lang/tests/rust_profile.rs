@@ -2,7 +2,7 @@
 //! profile alone. Runs the resolved gate commands with the local toolchain
 //! (rustfmt and clippy must be installed) on a copy of the fixture.
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::path::Path;

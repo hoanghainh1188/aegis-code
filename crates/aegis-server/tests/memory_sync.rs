@@ -3,7 +3,7 @@
 //! API, and on a push to that branch (GitHub, GitLab); never from another
 //! branch.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -2,7 +2,7 @@
 //! every answer in the `{data, error, meta}` envelope. Here by an admin
 //! service; who may do what is in `auth.rs`.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

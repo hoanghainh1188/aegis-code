@@ -4,7 +4,7 @@
 //! from `PATH`; skipped when they are missing unless
 //! `AEGIS_REQUIRE_PROFILE_TOOLS=1` (CI).
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 

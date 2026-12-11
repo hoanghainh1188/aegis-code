@@ -2,7 +2,7 @@
 //! dashboard and API, major-runtime upgrade approval guard, and one-click
 //! CVE-lane upgrade job creation.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

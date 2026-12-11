@@ -31,7 +31,7 @@ Needs `dbt` with the DuckDB adapter, a `python` that imports Airflow 3 and pytes
 uv venv .venv-726 && uv pip install -p .venv-726/bin/python dbt-core dbt-duckdb "apache-airflow>=3.3,<4" pytest ruff
 git clone --depth 1 https://github.com/dbt-labs/jaffle_shop_duckdb /tmp/jaffle
 PATH=$PWD/.venv-726/bin:$PATH AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1 AEGIS_EVAL_DBT_REPO=/tmp/jaffle \
-  cargo test -p aegis-gate --test data_pipeline_eval -- --nocapture --test-threads=1
+  cargo test -p aegis-gate --test it -- data_pipeline_eval:: --nocapture --test-threads=1
 ```
 
 Each gate run prints a `| case | variant | pass/FAIL | failed steps | test ms | total ms |` row. Results: [docs/measurements/2026-12-05-data-pipeline-research.md](../../docs/measurements/2026-12-05-data-pipeline-research.md).
@@ -44,7 +44,7 @@ Each gate run prints a `| case | variant | pass/FAIL | failed steps | test ms | 
 docker build -t aegis-sandbox-python docker/python
 docker build -t aegis-sandbox-dbt docker/dbt
 docker pull postgres:16-alpine
-AEGIS_REQUIRE_DOCKER=1 cargo test -p aegis-gate --test dbt_sandbox_eval -- --nocapture --test-threads=1
+AEGIS_REQUIRE_DOCKER=1 cargo test -p aegis-gate --test it -- dbt_sandbox_eval:: --nocapture --test-threads=1
 ```
 
 Three runs on an Apple M-series machine (Docker Desktop 29.10, arm64), in ms:

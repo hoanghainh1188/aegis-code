@@ -2,7 +2,7 @@
 //! byte-identical for two different issues on the same repo, and the
 //! module map is built once and then read back.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

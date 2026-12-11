@@ -33,9 +33,7 @@ pub fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-#[path = "../../../../tests/fixture_copy.rs"]
-mod fixture_copy;
-use fixture_copy::copy_fixture as copy_dir;
+use crate::fixture_copy::copy_fixture as copy_dir;
 
 impl Repo {
     /// `tests/fixtures/<name>` with `base_edits` committed as the base.

@@ -35,7 +35,7 @@ Lệnh chạy lại:
 
 ```bash
 AEGIS_REQUIRE_DATA_PIPELINE_TOOLS=1 AEGIS_EVAL_DBT_REPO=<clone jaffle_shop_duckdb> \
-  cargo test -p aegis-gate --test data_pipeline_eval -- --nocapture --test-threads=1
+  cargo test -p aegis-gate --test it -- data_pipeline_eval:: --nocapture --test-threads=1
 ```
 
 ---

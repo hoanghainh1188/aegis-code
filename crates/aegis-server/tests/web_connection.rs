@@ -3,7 +3,7 @@
 //! webhooks, and a check of its tokens and URL against the forge's API,
 //! played here by a mock server.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

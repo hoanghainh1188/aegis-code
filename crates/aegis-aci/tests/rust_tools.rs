@@ -1,7 +1,7 @@
 //! ACI tools on the Rust fixture repo, through the Rust profile alone
 //! (rustfmt must be installed for the formatting tests).
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 

@@ -1,7 +1,7 @@
 //! ACI tools on the Python fixture repo, through the Python profile alone
 //! (ruff must be installed for the formatting test).
 
-mod common;
+use crate::common;
 
 use aegis_aci::{EditOutcome, EditRequest, Hits, Rejection};
 use aegis_lang::{Language, ProfileOverrides};

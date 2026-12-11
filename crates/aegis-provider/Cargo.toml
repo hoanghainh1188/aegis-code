@@ -1,5 +1,6 @@
 [package]
 name = "aegis-provider"
+autotests = false
 description = "ModelProvider trait with Claude API and Bedrock backends, cache_control placement, jp. guard (design §4, §5.1, §7)."
 version.workspace = true
 edition.workspace = true
@@ -30,3 +31,7 @@ aegis-secrets = { path = "../aegis-secrets" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 toml.workspace = true
 wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"

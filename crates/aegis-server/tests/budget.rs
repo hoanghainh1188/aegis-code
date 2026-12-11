@@ -3,7 +3,7 @@
 //! retry), its queued jobs wait with the reason until the month turns,
 //! and only a maintainer or an admin changes the cap, audited.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

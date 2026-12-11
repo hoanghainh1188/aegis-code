@@ -3,9 +3,8 @@
 //! binary, in the gate's container (a fake `docker` that records what it
 //! was asked to run).
 
-mod common;
-#[path = "../../../tests/exec_script.rs"]
-mod exec_script;
+use crate::common;
+use crate::exec_script;
 
 use std::path::Path;
 use std::time::Duration;

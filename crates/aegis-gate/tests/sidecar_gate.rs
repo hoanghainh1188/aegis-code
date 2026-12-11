@@ -2,9 +2,8 @@
 //! steps reach the sidecars, when they start, reset and go away.
 #![cfg(unix)]
 
-mod common;
-#[path = "../../../tests/exec_script.rs"]
-mod exec_script;
+use crate::common;
+use crate::exec_script;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

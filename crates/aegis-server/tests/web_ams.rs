@@ -1,7 +1,7 @@
 //! #526: the AMS report page shows the contracts of the repos a person has
 //! a role in, by SLA level, and their spend; the platform's admins see all.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

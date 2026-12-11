@@ -1,5 +1,6 @@
 [package]
 name = "aegis-gate"
+autotests = false
 description = "Gate runner in Docker: fmt, clippy, repro test, workspace test, coverage, Sonar (design §6.1)."
 version.workspace = true
 edition.workspace = true
@@ -20,3 +21,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 toml.workspace = true
 wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"

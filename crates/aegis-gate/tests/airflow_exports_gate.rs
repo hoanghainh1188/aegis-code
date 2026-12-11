@@ -5,7 +5,7 @@
 //! `airflow variables export` are usually given.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{StepName, StepStatus};
 use aegis_lang::Language;

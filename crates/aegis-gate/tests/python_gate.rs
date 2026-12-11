@@ -1,7 +1,7 @@
 //! "Xong khi" of #11 for Python: the Python profile's steps on the fixture
 //! repo with sample patches (pytest and ruff needed).
 
-mod common;
+use crate::common;
 
 use aegis_gate::{Repro, Skip, StepName, StepStatus};
 use aegis_lang::Language;

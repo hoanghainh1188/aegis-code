@@ -5,7 +5,7 @@
 //! checked as `aegis-server repo add|update` checks them, the clone made
 //! in the background and shown on the repo's page.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

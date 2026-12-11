@@ -1,5 +1,6 @@
 [package]
 name = "aegis-lifecycle"
+autotests = false
 description = "Lifecycle of one issue: classify, agent loop, gate, escalate, PR or stop, ledger (design §2)."
 version.workspace = true
 edition.workspace = true
@@ -43,3 +44,12 @@ aegis-store = { path = "../aegis-store", features = ["testing"] }
 time = { workspace = true, features = ["formatting"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Its own process: it sets AWS_* variables of the process.
+[[test]]
+name = "remote_cache"
+path = "tests/remote_cache.rs"

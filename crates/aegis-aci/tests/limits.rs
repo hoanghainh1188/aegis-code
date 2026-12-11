@@ -1,7 +1,7 @@
 //! Limits shared by every profile: paths stay in the workspace, at most 50
 //! results, 100-line windows, edit ranges.
 
-mod common;
+use crate::common;
 
 use aegis_aci::{AciError, EditOutcome, EditRequest, Hits, MAX_RESULTS, WINDOW};
 use aegis_lang::{Language, ProfileOverrides, StepOverride};

@@ -3,7 +3,7 @@
 //! before the job is created; GitHub is played by a mock server, read with
 //! the repo's own token.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 
