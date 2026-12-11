@@ -92,7 +92,7 @@ pub use run::{
     run_feature_revision, run_feature_sub_job, run_issue, run_review, run_shadow_publish,
 };
 pub use shadow_publish::ShadowPatch;
-pub use upgrade::UpgradeRecipe;
+pub use upgrade::{Bump as UpgradeBump, UpgradeRecipe};
 
 /// The start of a stop reason when the platform, not the agent, ended a
 /// run on an error (#557): its tools did not start, the store failed. The

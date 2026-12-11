@@ -1,8 +1,9 @@
 # Live run of the upgrade lane (#735, ADR 0020): `shared-money` 1.4 -> 2.0
-# in three services (case 3 of the #724 report), one branch per service
-# with the platform's pre-pass (v2 vendored, manifest and lockfile bumped)
-# committed as the base. Built by `scripts/eval/upgrade_repos.py`. Same
-# models and budget as poc.toml (ADR 0005).
+# in three services (case 3 of the #724 report), one branch per service.
+# Each runs as an upgrade job (#753, #754): the platform's recipe
+# `shared-money-2` below bumps the crate in the manifest and the lockfile.
+# Built by `scripts/eval/upgrade_repos.py`. Same models and budget as
+# poc.toml (ADR 0005).
 
 [provider]
 kind = "claude_api"
@@ -41,18 +42,26 @@ base = "main"
 key = "upgrade-money"
 hidden_test = ["cargo", "test", "--offline"]
 conventions = """
-- A Rust service on the in-house library `shared-money`, vendored under
-  `vendor/shared-money` with its `CHANGELOG.md`. The platform has just
-  upgraded it to 2.0: do not edit `Cargo.toml`, `Cargo.lock` or `vendor/`;
-  adapt the service's code.
+- A Rust service on the in-house library `shared-money`, whose releases are
+  vendored under `vendor/shared-money-<version>` (2.0.0 with its
+  `CHANGELOG.md`). The platform has just upgraded it to 2.0: do not edit
+  `Cargo.toml`, `Cargo.lock`, `.cargo/` or `vendor/`; adapt the service's
+  code.
 - The service's public API and every result it returns stay the same.
 - Give a reproduction test as a libtest name for `cargo test -- --exact`.
   When the base does not compile at all, no test can fail there on its
   own: say so and give none.
 """
 
+# The approved pre-pass (#754): `cargo add shared-money@2.0`, which Cargo
+# resolves from the vendored releases.
+[[repo.upgrade_recipes]]
+name = "shared-money-2"
+version = "2.0"
+bumps = [{ kind = "cargo-major", name = "shared-money", to = "2.0" }]
+
 [repo.overrides]
-# No registry dependency: the library is a path dependency.
+# Nothing to fetch: crates.io is replaced by the vendored releases.
 fetch = false
 audit = false
 
