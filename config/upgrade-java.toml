@@ -1,6 +1,7 @@
 # Live run of the upgrade lane (#735, ADR 0020): Spring Boot 2 -> 3 on
 # Spring PetClinic and spring-petclinic-rest, one branch per case with the
-# platform's pre-pass committed as the base. Built by
+# platform's pre-pass committed as the base, but for `pc-01`, which the
+# platform's recipe below upgrades (#753). Built by
 # `scripts/eval/upgrade_repos.py`. Same models and budget as poc.toml
 # (ADR 0005).
 
@@ -54,6 +55,40 @@ conventions = """
   `-Dtest` takes it. When the base does not compile at all, no test can
   fail there on its own: say so and give none.
 """
+
+# The approved pre-pass of `pc-01-boot3-jakarta` (#753, ADR 0020), which
+# runs as an upgrade job: PetClinic's `pom.xml` to the Spring Boot 3.0
+# parent, Java 17 and the two coordinates that moved. The platform runs it
+# on the case's base; the gate then holds the patch to the `pom.xml` it
+# writes.
+[[repo.upgrade_recipes]]
+name = "petclinic-boot3-pom"
+version = "1"
+command = ["python3", "-I", "-c", '''
+import pathlib
+pom = pathlib.Path("pom.xml")
+text = pom.read_text()
+edits = [
+    ("<artifactId>spring-petclinic</artifactId>\n  <version>2.7.3</version>",
+     "<artifactId>spring-petclinic</artifactId>\n  <version>3.0.0-SNAPSHOT</version>"),
+    ("<artifactId>spring-boot-starter-parent</artifactId>\n    <version>2.7.3</version>",
+     "<artifactId>spring-boot-starter-parent</artifactId>\n    <version>3.0.13</version>"),
+    ("<java.version>1.8</java.version>", "<java.version>17</java.version>"),
+    ("    <dependency>\n      <groupId>com.h2database</groupId>",
+     "    <dependency>\n      <groupId>jakarta.xml.bind</groupId>\n"
+     "      <artifactId>jakarta.xml.bind-api</artifactId>\n    </dependency>\n"
+     "    <dependency>\n      <groupId>com.h2database</groupId>"),
+    ("<groupId>mysql</groupId>\n      <artifactId>mysql-connector-java</artifactId>",
+     "<groupId>com.mysql</groupId>\n      <artifactId>mysql-connector-j</artifactId>"),
+    ("<artifactId>ehcache</artifactId>\n    </dependency>",
+     "<artifactId>ehcache</artifactId>\n      <classifier>jakarta</classifier>\n    </dependency>"),
+]
+for old, new in edits:
+    if text.count(old) != 1:
+        raise SystemExit(f"pom.xml: expected one {old!r}")
+    text = text.replace(old, new)
+pom.write_text(text)
+''']
 
 [repo.overrides]
 # osv-scanner is not on this machine.

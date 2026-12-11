@@ -552,7 +552,11 @@ where
                 // without the agent (#699): the answer and the patch's base.
                 // A bug fix's only: a CVE upgrade or a feature's part is
                 // gated under a policy the kept answer does not hold.
-                if cfg.run.shadow && matches!(finish, Finish::Publish) && issue.cve.is_none() {
+                if cfg.run.shadow
+                    && matches!(finish, Finish::Publish)
+                    && issue.cve.is_none()
+                    && issue.upgrade.is_none()
+                {
                     let kept = aegis_ledger::ShadowKept {
                         answer: redact(&answer.to_reply()).text,
                         base: report.base.clone(),

@@ -483,6 +483,11 @@ pub struct RepoConfig {
     /// read a copy through `AEGIS_TOFU_STATE`; the agent never sees it.
     #[serde(default)]
     pub tofu_state: Option<PathBuf>,
+    /// The upgrade recipes a person approved for this repo (#753, ADR
+    /// 0020): `[[repo.upgrade_recipes]]`. An upgrade job names one; the
+    /// platform runs it before the agent starts.
+    #[serde(default)]
+    pub upgrade_recipes: Vec<crate::UpgradeRecipe>,
     /// Which triaged tickets get a read-only diagnosis instead of the fix
     /// loop (#451): `[repo.triage_lane]`; off by default.
     #[serde(default)]
@@ -1033,6 +1038,7 @@ impl RunConfig {
             .map_err(LifecycleError::Config)?;
         self.repo.secrets.check().map_err(LifecycleError::Config)?;
         self.repo.check_tofu_state()?;
+        crate::upgrade::check_recipes(&self.repo.upgrade_recipes)?;
         self.repo
             .triage_lane
             .check()
@@ -1386,6 +1392,35 @@ pull_request = false"#,
                 .tofu_state,
             None
         );
+    }
+
+    /// #753: recipes have a plain, unique name, a version and a command.
+    #[test]
+    fn upgrade_recipes_are_named_once_with_a_command() {
+        let recipe = |name: &str, command: &[&str]| {
+            let mut t = toml::Table::new();
+            t.insert("name".into(), name.into());
+            t.insert("version".into(), "1".into());
+            t.insert("command".into(), strings(command));
+            toml::Value::Table(t)
+        };
+        let cfg = with_repo(
+            "upgrade_recipes",
+            toml::Value::Array(vec![recipe("boot-3", &["sh", "boot3.sh"])]),
+        )
+        .unwrap();
+        assert_eq!(cfg.repo.upgrade_recipes[0].name, "boot-3");
+        for bad in [
+            vec![recipe("boot-3", &[])],
+            vec![recipe("-x", &["true"])],
+            vec![recipe("a b", &["true"])],
+            vec![recipe("boot-3", &["true"]), recipe("boot-3", &["true"])],
+        ] {
+            assert!(
+                with_repo("upgrade_recipes", toml::Value::Array(bad.clone())).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

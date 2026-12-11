@@ -44,7 +44,9 @@ pub use data_contract::{
     show_command,
 };
 pub use dbt_profile::DbtProfile;
-pub use dependency_policy::{DependencyPolicy, ProposedDependency, Upgrade, same_package};
+pub use dependency_policy::{
+    DependencyPolicy, MajorUpgrade, ProposedDependency, Upgrade, same_package,
+};
 pub use egress::{Egress, EgressSession};
 pub use error::GateError;
 pub use failures::{DID_NOT_FINISH, failing_tests, failing_tests_with};

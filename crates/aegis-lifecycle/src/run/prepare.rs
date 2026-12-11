@@ -20,7 +20,7 @@ where
     // A job that stopped mid-way (a crash, a worker released) goes on
     // from its checkpoint (#662): its issue was read, classified and
     // counted already.
-    if issue.cve.is_none() {
+    if issue.cve.is_none() && issue.upgrade.is_none() {
         let record = ledger.record();
         let (id, calls) = (record.issue_id.clone(), record.model_calls);
         if let Some(resume) = checkpoint::load(&platform.store, &id, &cfg.repo.path, calls).await {
@@ -58,8 +58,11 @@ where
     };
     // A CVE job (#501): nothing for Light to classify; the platform's
     // upgrade comes first, in `work`.
+    // An upgrade job (#753): the same, with the approved recipe first.
     if let Some(target) = &issue.cve {
         target.check().map_err(LifecycleError::Config)?;
+    }
+    if issue.cve.is_some() || issue.upgrade.is_some() {
         let profiles = cfg.repo.profiles(&platform.profiles)?;
         return work(
             platform,
@@ -411,8 +414,40 @@ where
     // A CVE job (#501, ADR 0015): the platform raises the package; the
     // gate checks that first, and the agent works only if it fails. A
     // resumed job's upgrade, if any, is in its tree already.
+    // An upgrade job (#753, ADR 0020): the platform runs the approved
+    // recipe; the gate checks the tree it leaves first, and the agent
+    // works from its failure.
+    let pre_pass = match issue.upgrade.as_deref().filter(|_| resumed.is_none()) {
+        None => None,
+        Some(name) => {
+            let recipe = match upgrade::recipe(cfg, name) {
+                Ok(recipe) => recipe,
+                Err(why) => return Ok(Ending::stop(Outcome::StoppedSteps, why)),
+            };
+            let root = &profiles.parts()[0];
+            match upgrade::pre_pass(cfg, root, env.root(), env.job_dir(), recipe, cancel).await? {
+                Ok(pre_pass) => {
+                    ledger
+                        .pre_pass_ran(&recipe.name, &recipe.version, pre_pass.changed.clone())
+                        .await?;
+                    Some(pre_pass)
+                }
+                Err(why) => return Ok(Ending::stop(Outcome::StoppedSteps, why)),
+            }
+        }
+    };
     let (dependencies, prepared, first_message) =
         match issue.cve.as_ref().filter(|_| resumed.is_none()) {
+            None if pre_pass.is_some() => {
+                let pre_pass = pre_pass.expect("checked just above");
+                let message = upgrade::first_message(issue, &pre_pass);
+                let answer = upgrade::answer(&pre_pass);
+                (
+                    DependencyPolicy::UpgradeMajor(pre_pass.upgrade),
+                    Some(answer),
+                    message,
+                )
+            }
             // A feature's sub-job (#678): the packages its plan proposed, and
             // its acceptance tests.
             None => match finish {
@@ -460,12 +495,14 @@ where
     );
     let issue_id = ledger.record().issue_id.clone();
     // Checkpoints only where a job can go on from one (see `checkpoint`).
-    let saving = (matches!(finish, Finish::Publish | Finish::Feature(_)) && issue.cve.is_none())
-        .then_some(checkpoint::Saving {
-            issue: &issue_id,
-            base,
-            start,
-        });
+    let saving = (matches!(finish, Finish::Publish | Finish::Feature(_))
+        && issue.cve.is_none()
+        && issue.upgrade.is_none())
+    .then_some(checkpoint::Saving {
+        issue: &issue_id,
+        base,
+        start,
+    });
     let context = DriveContext {
         profiles,
         issue,

@@ -38,6 +38,10 @@ pub struct EvalIssue {
     pub changed_tests: Vec<String>,
     #[serde(default)]
     pub body: String,
+    /// An upgrade case run as an upgrade job (#753): the approved recipe of
+    /// the eval config the platform runs on `base_commit` first.
+    #[serde(default)]
+    pub upgrade: Option<String>,
 }
 
 /// Every issue file under `dir`, by id. Files that do not parse are an
@@ -155,6 +159,7 @@ impl EvalIssue {
             }),
             kind: None,
             cve: None,
+            upgrade: self.upgrade.clone(),
             source: Some("eval".into()),
             memory: String::new(),
         })
@@ -229,6 +234,7 @@ mod tests {
             hidden_known_failures: vec![],
             changed_tests: vec![],
             body: String::new(),
+            upgrade: None,
         }
     }
 

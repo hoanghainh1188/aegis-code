@@ -166,6 +166,7 @@ async fn parts_above(
 pub fn restack_issue(job: &Job, repo: &Repo) -> IssueInput {
     IssueInput {
         cve: None,
+        upgrade: None,
         id: job.ledger_key.as_str().to_owned(),
         title: format!("Stacked PRs of {} kept on the part below", repo.slug),
         body: format!(

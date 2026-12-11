@@ -179,6 +179,7 @@ fn cve_issue(args: &Args) -> Result<IssueInput, String> {
         hidden: None,
         kind: None,
         cve: Some(target),
+        upgrade: None,
         source: Some("cve".into()),
         memory: String::new(),
     })

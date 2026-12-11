@@ -733,6 +733,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "issue" => "issue",
         "embedded instruction" => "chỉ dẫn nhúng",
         "answer" => "trả lời",
+        "pre-pass" => "bước nâng cấp trước",
         "Ticket language" => "Ngôn ngữ ticket",
         "Week" => "Tuần",
         "Unlimited" => "Không giới hạn",

@@ -377,6 +377,7 @@ pub async fn apm_issue(job: &Job, repo: &Repo, store: &Store) -> Result<IssueInp
         })?;
     let issue = IssueInput {
         cve: None,
+        upgrade: None,
         id: job.ledger_key.as_str().to_owned(),
         title,
         body,

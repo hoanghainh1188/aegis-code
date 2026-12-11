@@ -247,6 +247,7 @@ fn platform(config: RunConfig, model: Model) -> Arc<Platform<Model, MemoryLedger
 fn ticket(title: &str, body: &str) -> IssueInput {
     IssueInput {
         cve: None,
+        upgrade: None,
         id: "shop-7".into(),
         title: title.into(),
         body: body.into(),

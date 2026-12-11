@@ -681,6 +681,13 @@ pub enum LedgerEvent {
         sub_job: String,
         files: Vec<String>,
     },
+    /// The platform ran an upgrade job's pre-pass (#753, ADR 0020): the
+    /// approved recipe and its version, and the files it changed.
+    PrePassRan {
+        recipe: String,
+        version: String,
+        files: Vec<String>,
+    },
 }
 
 /// [`LedgerEvent::ShadowKept`]: what the PR of a shadow job is opened
@@ -713,7 +720,8 @@ impl LedgerEvent {
             | Self::InputFlagged(_)
             | Self::TicketMeta(_)
             | Self::ShadowKept(_)
-            | Self::ConflictResolved { .. } => &[],
+            | Self::ConflictResolved { .. }
+            | Self::PrePassRan { .. } => &[],
             Self::HiddenTests { duration_s, .. } => &[("duration_s", *duration_s)],
             Self::ModelCall { cost_usd, .. } => &[("cost_usd", *cost_usd)],
             Self::GateRun(run) => &[("duration_s", run.duration_s)],
@@ -873,7 +881,8 @@ impl IssueRecord {
             LedgerEvent::Triaged { triage } => self.triage = Some(triage.clone()),
             LedgerEvent::Diagnosed { .. }
             | LedgerEvent::DeprecationsTaken { .. }
-            | LedgerEvent::ConflictResolved { .. } => {}
+            | LedgerEvent::ConflictResolved { .. }
+            | LedgerEvent::PrePassRan { .. } => {}
             LedgerEvent::ModelCall {
                 tier,
                 model,

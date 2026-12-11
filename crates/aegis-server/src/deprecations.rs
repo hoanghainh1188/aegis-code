@@ -221,6 +221,7 @@ pub async fn deprecation_issue(
     let asked = serde_json::json!({ "skip": taken, "max_groups": max_groups });
     Ok(IssueInput {
         cve: None,
+        upgrade: None,
         id: job.ledger_key.as_str().to_owned(),
         title: format!("Deprecation warnings in {}", repo.slug),
         body: format!(

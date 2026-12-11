@@ -743,6 +743,7 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "issue" => "issue",
         "embedded instruction" => "埋め込まれた指示",
         "answer" => "回答",
+        "pre-pass" => "事前アップグレード",
         "Ticket language" => "チケットの言語",
         "Week" => "週",
         "Unlimited" => "無制限",

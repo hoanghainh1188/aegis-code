@@ -245,6 +245,7 @@ fn fixed_answer() -> Vec<ContentBlock> {
 fn issue() -> IssueInput {
     IssueInput {
         cve: None,
+        upgrade: None,
         id: "fixture-7".into(),
         title: "Cart accepts a fourth item".into(),
         body: "`cart![1, 2, 3].add(4)` returns Ok(()), expected Err(CartError::Full).".into(),
@@ -2012,6 +2013,7 @@ fn eval_issue(scratch: &Scratch) -> aegis_lifecycle::EvalIssue {
         hidden_known_failures: vec![],
         changed_tests: vec![],
         body: issue().body,
+        upgrade: None,
     }
 }
 
