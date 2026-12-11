@@ -471,9 +471,13 @@ where
                 (DependencyPolicy::Upgrade(upgrade), Some(answer), message)
             }
         };
+    // An upgrade's tree fails as the pre-pass left it: that failure stands
+    // for the reproduction (#755).
+    let upgrading = matches!(dependencies, DependencyPolicy::UpgradeMajor(_));
     let policy = GatePolicy {
         dependencies,
         tests: match finish {
+            _ if upgrading => aegis_gate::TestMode::Upgrade,
             Finish::Feature(_) => aegis_gate::TestMode::Acceptance,
             _ => aegis_gate::TestMode::Reproduce,
         },

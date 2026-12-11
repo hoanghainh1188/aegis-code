@@ -49,6 +49,7 @@ mod helpers;
 mod repro;
 mod test_step;
 mod tmp;
+mod upgrade_tests;
 
 use helpers::*;
 pub(crate) use helpers::{glob, is_in};
@@ -85,6 +86,13 @@ pub enum TestMode {
     /// required, every file of theirs is one the patch adds or changes,
     /// and the patch changes more than them.
     Acceptance,
+    /// An upgrade job (#755, ADR 0020 follow-up (d)): the failure the
+    /// platform's pre-pass left in the tree stands for the reproduction,
+    /// so no test has to fail on the base. Tests the patch adds are
+    /// regression tests that must pass with it. In exchange the whole test
+    /// command must pass, with no base run to compare with, and the patch
+    /// may not delete, skip or empty the tests the base has.
+    Upgrade,
 }
 
 #[derive(Debug, Clone)]

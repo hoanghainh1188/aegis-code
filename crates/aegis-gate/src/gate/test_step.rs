@@ -10,6 +10,9 @@ impl<'a> Run<'a> {
         if let Some(step) = self.undeclared_test_changes()? {
             return Ok(step);
         }
+        if self.req.test_mode == TestMode::Upgrade {
+            return self.upgrade_test();
+        }
         let argv = self.part.profile.gate.test.render(&[])?;
         let patched = self.run_in(&argv, false, "test")?;
         let fail = |ran: &[&Ran], why: String| Ok(report(name, StepStatus::Failed, ran, why));

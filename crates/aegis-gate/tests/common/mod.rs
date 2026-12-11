@@ -262,6 +262,18 @@ impl Repo {
         )
     }
 
+    /// The gate of an upgrade job (#755): `repro` as regression tests.
+    pub fn gate_upgrade(&self, profile: &ResolvedProfile, repro: Option<&Repro>) -> GateReport {
+        self.gate_full(
+            profile,
+            GateOptions {
+                repro,
+                test_mode: aegis_gate::TestMode::Upgrade,
+                ..GateOptions::default()
+            },
+        )
+    }
+
     /// [`Repo::gate_feature`] in `sandbox`, under the locked policy.
     pub fn gate_feature_in(
         &self,

@@ -51,9 +51,8 @@ conventions = """
   `javax.servlet`, `javax.annotation`, `javax.transaction` and
   `javax.xml.bind` are `jakarta.*` there. `javax.sql` and other JDK packages
   stay `javax`.
-- Give a reproduction test as `Class#method` or `Class`, as surefire's
-  `-Dtest` takes it. When the base does not compile at all, no test can
-  fail there on its own: say so and give none.
+- A regression test you add is named as `Class#method` or `Class`, as
+  surefire's `-Dtest` takes it.
 """
 
 # The approved pre-passes of the cases that run as upgrade jobs (#753,

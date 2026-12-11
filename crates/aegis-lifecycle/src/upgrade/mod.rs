@@ -245,8 +245,12 @@ pub(crate) fn first_message(issue: &IssueInput, pre_pass: &PrePass) -> String {
          changed {changed}. The upgraded code fails the checks (the failure follows). Change \
          the code, and its tests where the upgrade requires it, so that it builds and every \
          test passes with the behaviour unchanged. Do not edit {kept}: the checks require \
-         them exactly as the recipe wrote them. No reproduction test is needed. Then reply \
-         with the final JSON answer; list the code you changed in `changes`.",
+         them exactly as the recipe wrote them. No reproduction test is needed: the failure \
+         stands for it, and in exchange the whole test command must pass. A test you add is a \
+         regression test and must pass too. Change the existing tests only to follow the \
+         upgrade (imports, renamed APIs): the checks refuse a patch that deletes or skips a \
+         test or drops an assertion. Then reply with the final JSON answer; list the code you \
+         changed in `changes`.",
         url = issue.url,
         title = defang(&issue.title),
         memory = issue.memory,

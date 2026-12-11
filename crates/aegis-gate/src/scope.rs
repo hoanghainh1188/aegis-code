@@ -26,7 +26,7 @@ pub struct ScopePolicy {
 }
 
 /// Known patterns that mark tests as ignored or skipped across supported languages.
-const SKIP_PATTERNS: &[&str] = &[
+pub(crate) const SKIP_PATTERNS: &[&str] = &[
     "#[ignore",          // Rust #[ignore] or #[ignore = "..."]
     "@pytest.mark.skip", // Python pytest skip
     "@unittest.skip",    // Python unittest skip
