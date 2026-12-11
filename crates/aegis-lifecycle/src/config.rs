@@ -1394,9 +1394,10 @@ pull_request = false"#,
         );
     }
 
-    /// #753: recipes have a plain, unique name, a version and a command.
+    /// #753, #754: recipes have a plain, unique name, a version, and bumps or
+    /// a command.
     #[test]
-    fn upgrade_recipes_are_named_once_with_a_command() {
+    fn upgrade_recipes_are_named_once_with_bumps_or_a_command() {
         let recipe = |name: &str, command: &[&str]| {
             let mut t = toml::Table::new();
             t.insert("name".into(), name.into());
@@ -1410,8 +1411,23 @@ pull_request = false"#,
         )
         .unwrap();
         assert_eq!(cfg.repo.upgrade_recipes[0].name, "boot-3");
+        // #754: bumps alone are a recipe; each is checked.
+        let bumped = |to: &str| {
+            let mut r = recipe("boot-3", &[]);
+            let mut bump = toml::Table::new();
+            bump.insert("kind".into(), "maven-parent".into());
+            bump.insert("to".into(), to.into());
+            let t = r.as_table_mut().unwrap();
+            t.remove("command");
+            t.insert("bumps".into(), toml::Value::Array(vec![bump.into()]));
+            r
+        };
+        let cfg = with_repo("upgrade_recipes", toml::Value::Array(vec![bumped("3.0.2")])).unwrap();
+        assert_eq!(cfg.repo.upgrade_recipes[0].bumps.len(), 1);
         for bad in [
+            vec![bumped("-DparentVersion=1")],
             vec![recipe("boot-3", &[])],
+            vec![recipe("boot-3", &[" "])],
             vec![recipe("-x", &["true"])],
             vec![recipe("a b", &["true"])],
             vec![recipe("boot-3", &["true"]), recipe("boot-3", &["true"])],

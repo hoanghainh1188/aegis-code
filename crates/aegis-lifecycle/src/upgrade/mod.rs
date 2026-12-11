@@ -7,6 +7,8 @@
 //! tree fails the checks, the agent finishes the upgrade from that
 //! failure.
 
+mod bump;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -34,9 +36,16 @@ pub struct UpgradeRecipe {
     pub name: String,
     /// The version that was approved, recorded in the ledger with each run.
     pub version: String,
-    /// The argv, run in the root part's directory of the job's tree.
+    /// The version bumps the platform makes first (#754), in order.
+    #[serde(default)]
+    pub bumps: Vec<Bump>,
+    /// The argv run after the bumps, in the root part's directory of the
+    /// job's tree; empty when the bumps are the whole recipe.
+    #[serde(default)]
     pub command: Vec<String>,
 }
+
+pub use bump::Bump;
 
 /// A name a job can carry as one argument or in a ref: no leading `-`,
 /// no space.
@@ -62,8 +71,15 @@ pub(crate) fn check_recipes(recipes: &[UpgradeRecipe]) -> Result<(), LifecycleEr
         if recipe.version.trim().is_empty() {
             return bad(format!("`{}` has no version", recipe.name));
         }
-        if recipe.command.first().is_none_or(|c| c.trim().is_empty()) {
-            return bad(format!("`{}` has no command", recipe.name));
+        if recipe.bumps.is_empty() && recipe.command.is_empty() {
+            return bad(format!("`{}` has neither bumps nor a command", recipe.name));
+        }
+        if recipe.command.first().is_some_and(|c| c.trim().is_empty()) {
+            return bad(format!("`{}` has an empty command", recipe.name));
+        }
+        for b in &recipe.bumps {
+            b.check()
+                .or_else(|why| bad(format!("`{}`: {why}", recipe.name)))?;
         }
     }
     Ok(())
@@ -96,13 +112,22 @@ pub(crate) async fn pre_pass(
 ) -> Result<Result<PrePass, String>, LifecycleError> {
     let log = job_dir.join("pre-pass.log");
     let dir = tree.join(&part.dir);
-    if let Err(tail) =
-        run_platform_command(cfg, part, recipe.command.clone(), &dir, &log, cancel).await?
-    {
-        return Ok(Err(format!(
-            "the upgrade recipe `{}` {} failed:\n{tail}",
+    let failed = |why: String| {
+        Ok(Err(format!(
+            "the upgrade recipe `{}` {} failed:\n{why}",
             recipe.name, recipe.version
-        )));
+        )))
+    };
+    for b in &recipe.bumps {
+        if let Err(why) = b.run(cfg, part, &dir, &log, cancel).await? {
+            return failed(why);
+        }
+    }
+    if !recipe.command.is_empty()
+        && let Err(tail) =
+            run_platform_command(cfg, part, recipe.command.clone(), &dir, &log, cancel).await?
+    {
+        return failed(tail);
     }
     collect(part, tree, recipe)
 }

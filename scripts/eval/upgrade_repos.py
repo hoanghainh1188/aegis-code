@@ -3,9 +3,12 @@
 
 An upgrade job (ADR 0015, ADR 0020) is two parts: the platform's
 deterministic pre-pass (the manifest bump, OpenRewrite or a codemod), then
-the "semantic tail" the agent fixes through the bug-fix lane. This script
-simulates the pre-pass: each case's base commit is the project with the
-bump already committed, its fix commit the reference migration.
+the "semantic tail" the agent fixes. Each case's branch holds the project
+before the upgrade, the pre-pass and the reference migration (the fix).
+The live cases (`pc-01`, `rest-01`, the `money` ones; #753, #754) start
+before the pre-pass, and the platform runs the approved recipe of their
+config; the others simulate it: their base commit is the pre-pass, and the
+agent works them through the bug-fix lane.
 
 - `.workspace/repos/upgrade-java`: one branch `case/<id>` per Spring Boot
   2 → 3 case, cut from the public repos cloned into `.workspace/upstream`
@@ -13,8 +16,9 @@ bump already committed, its fix commit the reference migration.
   before the upgrade, then the pre-pass (base), then the fix.
 - `.workspace/repos/upgrade-money`: one branch per consumer of
   `tests/fixtures/upgrade-money` (`shared-money` v1 → v2, case 3 of the
-  #724 report): the service on v1, then the pre-pass (v2 vendored,
-  `Cargo.toml` and `Cargo.lock` bumped; base), then the fix.
+  #724 report): the service on v1, with both releases vendored as a
+  directory source; then the pre-pass (`cargo add shared-money@2.0`:
+  `Cargo.toml` and `Cargo.lock` bumped); then the fix.
 - `eval/upgrade/issues/<id>.toml`, the eval set.
 
 Commits have a fixed author and date, so the same inputs give the same
@@ -156,15 +160,16 @@ JAVA_CASES = [
         upstream="spring-petclinic-rest",
         before="b3c928e^",
         after="b3c928e",
-        title="petclinic-rest fails after the Spring Boot 3 upgrade and Jakarta rename",
-        body=BOOT3_BODY.format(
+        title="Finish the Spring Boot 3 upgrade of petclinic-rest",
+        body=LIVE_BOOT3_BODY.format(
             boot="3.0",
             prepass=(
-                "moved `pom.xml` to the new parent and Java 17 and renamed the "
+                "moves `pom.xml` to the new parent and Java 17 and renames the "
                 "`javax.*` packages of Jakarta EE to `jakarta.*` (OpenRewrite)"
             ),
         ),
         recipe=jakarta_rename,
+        live_recipe="petclinic-rest-boot3",
     ),
     JavaCase(
         id="rest-02-boot3-full",
@@ -179,20 +184,21 @@ JAVA_CASES = [
 ]
 
 MONEY_BODY = (
-    "The platform upgraded `shared-money` from 1.4 to 2.0 in this service: the "
-    "upgrade commit before this one vendors the new release under "
-    "`vendor/shared-money` and bumps `Cargo.toml` and `Cargo.lock`. Since then "
-    "the service does not build.\n\n"
-    "Adapt the service to `shared-money` 2 (its `CHANGELOG.md` says what "
-    "changed). The service's own API and results must stay exactly as they "
-    "were. Do not change `Cargo.toml`, `Cargo.lock` or `vendor/`."
+    "Upgrade `shared-money` from 1.4 to 2.0 in this service. Before the work "
+    "starts, the platform runs the approved recipe that bumps it in "
+    "`Cargo.toml` and `Cargo.lock` (both releases are vendored under "
+    "`vendor/`); after it the service does not build.\n\n"
+    "Adapt the service to `shared-money` 2 (its "
+    "`vendor/shared-money-2.0.0/CHANGELOG.md` says what changed). The "
+    "service's own API and results must stay exactly as they were. Do not "
+    "change `Cargo.toml`, `Cargo.lock` or `vendor/`."
 )
 
 MONEY_CASES = [
     MoneyCase(
         id=f"money-0{i}-{svc[4:]}",
         service=svc,
-        title=f"{svc} does not build after the shared-money 2.0 upgrade",
+        title=f"Upgrade {svc} to shared-money 2.0",
         body=MONEY_BODY,
     )
     for i, svc in enumerate(["svc-cart", "svc-invoice", "svc-refund"], start=1)
@@ -312,7 +318,7 @@ def build_java(repo: Path, case: JavaCase) -> tuple[str, str, str]:
     return before, base, fix
 
 
-def service_manifest(service: str, major: str) -> str:
+def service_manifest(service: str) -> str:
     return (
         "[package]\n"
         f'name = "{service}"\n'
@@ -320,47 +326,56 @@ def service_manifest(service: str, major: str) -> str:
         'edition = "2021"\n'
         "publish = false\n\n"
         "[dependencies]\n"
-        f'shared-money = {{ path = "vendor/shared-money", version = "{major}" }}\n\n'
+        'shared-money = "1.4"\n\n'
         "# Its own workspace, not the one of a checkout it may sit in.\n"
         "[workspace]\n"
     )
 
 
-def lock(repo: Path) -> None:
-    subprocess.run(
-        ["cargo", "generate-lockfile", "--offline"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
+# Cargo reads the in-house releases from `vendor/` instead of crates.io, as
+# from a mirror: the recipe's `cargo add` then works offline.
+VENDORED_SOURCE = (
+    "[source.crates-io]\n"
+    'replace-with = "vendored"\n\n'
+    "[source.vendored]\n"
+    'directory = "vendor"\n'
+)
 
 
-def vendor(repo: Path, release: str) -> None:
-    target = repo / "vendor" / "shared-money"
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(MONEY / f"shared-money-{release}", target)
+def cargo(repo: Path, *args: str) -> None:
+    subprocess.run(["cargo", *args], cwd=repo, check=True, capture_output=True)
 
 
-def build_money(repo: Path, case: MoneyCase) -> tuple[str, str]:
+def vendor(repo: Path) -> None:
+    """Both releases, as `cargo vendor` lays them out."""
+    for release, version in (("v1", "1.4.0"), ("v2", "2.0.0")):
+        target = repo / "vendor" / f"shared-money-{version}"
+        shutil.copytree(MONEY / f"shared-money-{release}", target)
+        (target / ".cargo-checksum.json").write_text('{"files":{},"package":null}')
+    (repo / ".cargo").mkdir()
+    (repo / ".cargo" / "config.toml").write_text(VENDORED_SOURCE)
+
+
+def build_money(repo: Path, case: MoneyCase) -> tuple[str, str, str]:
+    """The case's branch; its commits on v1, with the pre-pass (what the
+    recipe `shared-money-2` of config/upgrade-money.toml writes), and with
+    the reference fix."""
     svc = MONEY / case.service
     orphan(repo, f"case/{case.id}")
     (repo / ".gitignore").write_text("/target\n")
-    (repo / "Cargo.toml").write_text(service_manifest(case.service, "1"))
+    (repo / "Cargo.toml").write_text(service_manifest(case.service))
     shutil.copytree(svc / "v1" / "src", repo / "src")
     shutil.copytree(svc / "tests", repo / "tests")
-    vendor(repo, "v1")
-    lock(repo)
-    commit_all(repo, f"{case.service} on shared-money 1.4")
-    vendor(repo, "v2")
-    (repo / "Cargo.toml").write_text(service_manifest(case.service, "2"))
-    lock(repo)
+    vendor(repo)
+    cargo(repo, "generate-lockfile", "--offline")
+    before = commit_all(repo, f"{case.service} on shared-money 1.4")
+    cargo(repo, "add", "shared-money@2.0", "--offline")
     base = commit_all(repo, "chore: upgrade shared-money to 2.0 (platform pre-pass)")
     shutil.rmtree(repo / "src")
     shutil.copytree(svc / "v2" / "src", repo / "src")
     fix = commit_all(repo, f"fix: {case.title}")
     git(repo, "checkout", "-q", "main")
-    return base, fix
+    return before, base, fix
 
 
 def changed(repo: Path, base: str, fix: str) -> list[str]:
@@ -447,11 +462,12 @@ def main() -> int:
 
     money = new_repo("upgrade-money")
     for case in MONEY_CASES:
-        base, fix = build_money(money, case)
+        before, base, fix = build_money(money, case)
         hidden = test_files(money, fix)
         (SET_DIR / f"{case.id}.toml").write_text(issue_toml(
             id=case.id, title=case.title, body=case.body, language="rust", repo=money,
-            base=base, fix=fix, hidden=hidden, note="",
+            base=before, fix=fix, hidden=hidden, upgrade="shared-money-2", sources_from=base,
+            note="",
         ))
         built.append((case.id, money, base, fix, CARGO_TEST))
 

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use aegis_lang::Profiles;
 use aegis_ledger::{IssueId, LedgerEvent, LedgerStore, MemoryLedger, Outcome, PriceTable};
-use aegis_lifecycle::{IssueInput, Platform, RunConfig, UpgradeRecipe, run_issue};
+use aegis_lifecycle::{IssueInput, Platform, RunConfig, UpgradeBump, UpgradeRecipe, run_issue};
 use aegis_provider::{
     ContentBlock, ModelProvider, ProviderError, Request, Response, StopReason, Usage,
 };
@@ -91,6 +91,7 @@ path = "lcov.info"
     cfg.repo.upgrade_recipes = vec![UpgradeRecipe {
         name: "left-pad-2".into(),
         version: "3".into(),
+        bumps: vec![],
         command: vec![
             "sh".into(),
             "-c".into(),
@@ -241,4 +242,142 @@ async fn a_recipe_that_is_not_approved_or_fails_stops_the_job() {
         "{reason}"
     );
     assert_eq!(fork_refs(&scratch), "");
+}
+
+/// A crate `pad` in `vendor/pad-<version>`, as `cargo vendor` lays it out.
+fn vendor_pad(clone: &std::path::Path, version: &str) {
+    let dir = clone.join(format!("vendor/pad-{version}"));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!("[package]\nname = \"pad\"\nversion = \"{version}\"\nedition = \"2021\"\n"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    std::fs::write(
+        dir.join(".cargo-checksum.json"),
+        r#"{"files":{},"package":null}"#,
+    )
+    .unwrap();
+}
+
+fn commit(clone: &std::path::Path) {
+    for args in [
+        &["add", "-A"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "pad 1",
+        ],
+    ] {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    }
+}
+
+/// #754: a recipe of bumps alone. `cargo-major` moves a crate to its next
+/// major version in the manifest and the lockfile (from a vendored
+/// directory source, so offline), and the gate takes the pre-pass when the
+/// code still builds: no model call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cargo_major_bump_writes_the_manifest_and_the_lockfile() {
+    let (scratch, mut cfg, _) = setup("true");
+    let clone = scratch.0.join("clone");
+    vendor_pad(&clone, "1.4.0");
+    vendor_pad(&clone, "2.0.0");
+    std::fs::create_dir_all(clone.join(".cargo")).unwrap();
+    std::fs::write(
+        clone.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"vendor\"\n",
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(clone.join("Cargo.toml")).unwrap();
+    std::fs::write(
+        clone.join("Cargo.toml"),
+        manifest.replacen("[dependencies]\n", "[dependencies]\npad = \"1.4\"\n", 1),
+    )
+    .unwrap();
+    let locked = std::process::Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(&clone)
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    commit(&clone);
+
+    let server = github().await;
+    cfg.repo.fork.api = server.uri();
+    cfg.repo.upgrade_recipes = vec![UpgradeRecipe {
+        name: "pad-2".into(),
+        version: "2.0".into(),
+        bumps: vec![UpgradeBump::CargoMajor {
+            name: "pad".into(),
+            to: "2.0".into(),
+        }],
+        command: vec![],
+    }];
+    let p = platform(cfg, vec![]);
+    let report = run_issue(
+        Arc::clone(&p),
+        upgrade_issue("pad-2"),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::PrOpened, "{report:?}");
+    assert!(
+        fork_file(&scratch, "Cargo.toml").contains("pad = \"2.0\""),
+        "{}",
+        fork_file(&scratch, "Cargo.toml")
+    );
+    let lock = fork_file(&scratch, "Cargo.lock");
+    assert!(
+        lock.contains("name = \"pad\"\nversion = \"2.0.0\""),
+        "{lock}"
+    );
+    assert!(!lock.contains("1.4.0"), "{lock}");
+    let id = IssueId::parse("upgrade-left-pad").unwrap();
+    let events = p.store.events(&id).await.unwrap();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            LedgerEvent::PrePassRan { recipe, files, .. }
+                if recipe == "pad-2" && files.len() == 2
+        )),
+        "{events:?}"
+    );
+
+    // A crate the manifest does not declare stops the job with the reason.
+    let (_scratch, mut cfg, _) = setup("true");
+    cfg.repo.upgrade_recipes = vec![UpgradeRecipe {
+        name: "pad-2".into(),
+        version: "2.0".into(),
+        bumps: vec![UpgradeBump::CargoMajor {
+            name: "pad".into(),
+            to: "2.0".into(),
+        }],
+        command: vec![],
+    }];
+    let report = run_issue(
+        platform(cfg, vec![]),
+        upgrade_issue("pad-2"),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, Outcome::StoppedSteps);
+    let reason = report.reason.unwrap_or_default();
+    assert!(
+        reason.contains("`pad` is not in [dependencies]"),
+        "{reason}"
+    );
 }
