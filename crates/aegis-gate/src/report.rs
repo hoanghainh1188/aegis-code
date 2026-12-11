@@ -64,6 +64,9 @@ pub enum Skip {
     DisabledByRepo,
     NoDependencyChange,
     NoReproTest,
+    /// An upgrade job's tree fails until the patch adapts it: that failure
+    /// stands for the reproduction (#755).
+    ByUpgrade,
     /// The profile's command does not run on this repo (#228); the repo
     /// can give its own.
     NotForRepo,
@@ -81,6 +84,7 @@ impl Skip {
             Self::DisabledByRepo => "skipped: turned off by the repo",
             Self::NoDependencyChange => "skipped: no manifest or lockfile changed",
             Self::NoReproTest => "skipped: no reproduction test given",
+            Self::ByUpgrade => "skipped: the upgrade's own failure stands for the reproduction",
             Self::NotForRepo => {
                 "skipped: the profile's command does not run on this repo; the repo can give its own"
             }

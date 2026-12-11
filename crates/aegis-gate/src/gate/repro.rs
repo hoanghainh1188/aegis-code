@@ -1,6 +1,7 @@
 //! The reproduction test step: it passes with the patch and fails on the
 //! base revision. For a feature (#676), the acceptance tests the patch
-//! writes pass with it, with no base run.
+//! writes pass with it, with no base run; for an upgrade (#755), the
+//! regression tests it adds, if any, likewise.
 
 use super::*;
 
@@ -14,7 +15,11 @@ impl<'a> Run<'a> {
             Step::Run(c) => c.clone(),
         };
         let acceptance = self.req.test_mode == TestMode::Acceptance;
+        let upgrade = self.req.test_mode == TestMode::Upgrade;
         let Some(repro) = self.part.repro.clone() else {
+            if upgrade {
+                return Ok(StepReport::skipped(name, Skip::ByUpgrade));
+            }
             if acceptance {
                 let why = "a feature's patch must come with acceptance tests for its plan's \
                            criteria; none were given";
@@ -67,9 +72,10 @@ impl<'a> Run<'a> {
             return Ok(report(name, StepStatus::Failed, &[&patched], detail));
         }
         // A feature adds behavior: there is no base on which it must fail.
-        // With no base run to catch an id that selects nothing, the tests
-        // the runner reports must include it.
-        if acceptance {
+        // Nor for an upgrade, whose base fails as the pre-pass left it: its
+        // tests are regression tests. With no base run to catch an id that
+        // selects nothing, the tests the runner reports must include it.
+        if acceptance || upgrade {
             let ran = self
                 .part
                 .profile

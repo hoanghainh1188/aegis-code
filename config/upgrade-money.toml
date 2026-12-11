@@ -48,9 +48,8 @@ conventions = """
   `Cargo.toml`, `Cargo.lock`, `.cargo/` or `vendor/`; adapt the service's
   code.
 - The service's public API and every result it returns stay the same.
-- Give a reproduction test as a libtest name for `cargo test -- --exact`.
-  When the base does not compile at all, no test can fail there on its
-  own: say so and give none.
+- A regression test you add is named as a libtest name for
+  `cargo test -- --exact`.
 """
 
 # The approved pre-pass (#754): `cargo add shared-money@2.0`, which Cargo

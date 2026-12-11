@@ -189,7 +189,9 @@ async fn the_agent_finishes_an_upgrade_from_the_pre_pass_s_failure() {
         .unwrap();
     assert!(
         first.contains("`left-pad-2` 3")
-            && first.contains("Do not edit Cargo.lock, rust-toolchain.toml"),
+            && first.contains("Do not edit Cargo.lock, rust-toolchain.toml")
+            && first.contains("the whole test command must pass")
+            && first.contains("refuse a patch that deletes or skips a test"),
         "{first}"
     );
     // The recipe's files are on the PR as it wrote them, beside the fix.
