@@ -715,7 +715,7 @@ mod tests {
     }
 
     /// The history's line names (#797), each of [`event_row`]'s kinds.
-    const EVENT_KINDS: [&str; 18] = [
+    const EVENT_KINDS: [&str; 19] = [
         "classify",
         "model call",
         "tools",
@@ -734,6 +734,7 @@ mod tests {
         "issue",
         "embedded instruction",
         "answer",
+        "pre-pass",
     ];
 
     #[test]
