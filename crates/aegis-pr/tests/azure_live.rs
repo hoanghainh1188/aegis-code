@@ -7,7 +7,7 @@
 //! AEGIS_AZURE_LIVE_PROJECT=<project> AEGIS_AZURE_LIVE_REPO=<repo> \
 //! AEGIS_AZURE_LIVE_TOKEN=<PAT: Code (Read), Identity (Read), Security (Manage)> \
 //! AEGIS_AZURE_LIVE_CASES='nested=<guid>:true,denied=<guid>:false,direct=<guid>:true' \
-//! cargo test -p aegis-pr --test azure_live -- --ignored --nocapture
+//! cargo test -p aegis-pr --test it -- azure_live:: --ignored --nocapture
 //! ```
 //!
 //! Each case is `name=<identity GUID>:<whether it may write>`. The usual

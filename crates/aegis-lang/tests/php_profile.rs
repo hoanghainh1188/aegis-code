@@ -1,7 +1,7 @@
 //! PHP profile tests (#37): detection, ACI syntax/symbols, lockfile policy,
 //! and conventions.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 

@@ -3,7 +3,7 @@
 //! never kept, logged or audited, never in a page. The secret is the
 //! server's, never through the browser. The forge is a mock server here.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

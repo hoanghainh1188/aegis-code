@@ -3,7 +3,7 @@
 //! the rejected approach apart, as a pitfall, and the diagnosis with the
 //! repo's other memories.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

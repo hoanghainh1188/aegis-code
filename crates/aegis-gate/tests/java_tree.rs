@@ -5,7 +5,7 @@
 //! `maven` image and the Python sandbox image (the proxy); skipped
 //! otherwise, unless `AEGIS_REQUIRE_DOCKER=1`.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::Path;

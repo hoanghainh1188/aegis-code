@@ -12,7 +12,7 @@
 //! proxy's too (`aegis-sandbox-python`); skipped otherwise, unless
 //! `AEGIS_REQUIRE_DOCKER=1`.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

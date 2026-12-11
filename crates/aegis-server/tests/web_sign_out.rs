@@ -3,7 +3,7 @@
 //! when asked; it takes effect at once, and is audited as the admin. An
 //! admin who signs themself out lands on the signed-out page.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_server::auth::{random_token, token_hash};

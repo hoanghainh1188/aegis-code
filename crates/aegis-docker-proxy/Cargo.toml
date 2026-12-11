@@ -1,5 +1,6 @@
 [package]
 name = "aegis-docker-proxy"
+autotests = false
 description = "Filters the Docker API between aegis and the daemon, so holding its socket is not root of the machine (#321)."
 version.workspace = true
 edition.workspace = true
@@ -20,3 +21,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "json"
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"

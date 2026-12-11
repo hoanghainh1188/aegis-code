@@ -1,7 +1,7 @@
 //! "Xong khi" of #11 for Rust: the gate runs the Rust profile's steps on
 //! the fixture repo with sample patches (rustfmt, clippy and cargo needed).
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 

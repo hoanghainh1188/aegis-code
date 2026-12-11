@@ -2,7 +2,7 @@
 //! fake SSO: no one sees or changes a repo they have no role in, and
 //! every write leaves an audit entry.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::{IssueId, LedgerEvent, LedgerStore, Outcome};
 use aegis_server::api::router;

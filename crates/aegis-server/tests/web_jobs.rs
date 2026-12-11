@@ -2,7 +2,7 @@
 //! the API lets them: the same checks, the same audit, behind the session
 //! and its CSRF token. Who sees which button follows the role.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

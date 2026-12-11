@@ -4,7 +4,7 @@
 //! recipe and the gate's commands are stand-ins: what is tested is the
 //! lifecycle, not cargo.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};

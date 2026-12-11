@@ -2,7 +2,7 @@
 //! job is queued or running, through htmx polling only, and stop once
 //! nothing is left to wait for.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

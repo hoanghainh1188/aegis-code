@@ -1,5 +1,6 @@
 [package]
 name = "aegis-pr"
+autotests = false
 description = "PR writer: branch agent/<issue-id>, PR template, Golden Master allowed-change list (design §6.2, §6.4)."
 version.workspace = true
 edition.workspace = true
@@ -23,3 +24,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock.workspace = true
 aegis-lang = { path = "../aegis-lang" }
 toml.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"

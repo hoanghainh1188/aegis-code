@@ -8,14 +8,14 @@
 //! docker build -t aegis-sandbox-python docker/python
 //! docker build -t aegis-sandbox-dbt docker/dbt
 //! docker pull postgres:16-alpine
-//! cargo test -p aegis-gate --test dbt_sandbox_eval -- --nocapture --test-threads=1
+//! cargo test -p aegis-gate --test it -- dbt_sandbox_eval:: --nocapture --test-threads=1
 //! ```
 //!
 //! The packages cases (#777) also need the network: `dbt deps` reaches the
 //! dbt Hub through the egress proxy, which runs in `aegis-sandbox-python`.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

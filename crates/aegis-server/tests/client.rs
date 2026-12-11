@@ -2,7 +2,7 @@
 //! token on `/me/tokens`, shown once; with it the API acts as them, with
 //! their roles, and audits them by name; revoked, it stops at once.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

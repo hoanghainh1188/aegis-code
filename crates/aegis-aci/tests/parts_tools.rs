@@ -3,7 +3,7 @@
 //! with its part's grammar, `run_tests` runs a test of `py/` there, and
 //! each part's language server answers for its files (#199).
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Command;

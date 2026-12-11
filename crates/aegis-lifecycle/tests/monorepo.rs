@@ -5,7 +5,7 @@
 //! (cargo, rustfmt, clippy at the root; pytest in `py/`), the push and the
 //! ledger are real. GitHub is faked with wiremock.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::path::Path;

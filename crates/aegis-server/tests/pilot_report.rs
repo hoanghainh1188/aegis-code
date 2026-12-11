@@ -2,7 +2,7 @@
 //! data. `aegis report --repo <id> --since <date>` prints it from the API,
 //! with every line, and the dashboard's page shows the same figures.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -1,6 +1,6 @@
 //! How long `/`'s KPIs take on a large ledger (#170). Ignored: run by hand
 //! with `AEGIS_TEST_DATABASE_URL` set and
-//! `cargo test -p aegis-server --test dashboard_load -- --ignored --nocapture`.
+//! `cargo test -p aegis-server --test it -- dashboard_load:: --ignored --nocapture`.
 
 use std::time::Instant;
 

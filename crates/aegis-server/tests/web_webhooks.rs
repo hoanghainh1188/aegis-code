@@ -3,7 +3,7 @@
 //! link, the deliveries received before, and those that made no job with
 //! why and what to do about it. Never a delivery's content.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

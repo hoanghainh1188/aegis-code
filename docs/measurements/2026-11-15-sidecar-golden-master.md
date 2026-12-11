@@ -10,7 +10,7 @@
 Lệnh chạy:
 
 ```bash
-AEGIS_REQUIRE_DOCKER=1 cargo test -p aegis-gate --test golden_master_sidecar_eval -- --nocapture --test-threads=1
+AEGIS_REQUIRE_DOCKER=1 cargo test -p aegis-gate --test it -- golden_master_sidecar_eval:: --nocapture --test-threads=1
 ```
 
 Môi trường chưa cấu hình LLM API key nên lượt đo này không gọi model thật; chi phí token (`$`) khi agent tự sinh test Golden Master trên repo legacy ngoài sẽ được đo trong đợt chạy thử (#158). Bộ benchmark kiểm chứng phần thực thi của `aegis-gate` trên 8 ca thử ở 3 repo mẫu (tất cả đều có 0 unit test trên `base`):

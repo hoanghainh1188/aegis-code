@@ -5,7 +5,7 @@
 //! a conflict leaves the part and the one above as they were, and says why
 //! on its PR. No model is called; git, the gate and the ledger are real.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Command;

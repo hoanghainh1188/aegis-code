@@ -5,7 +5,7 @@
 //! `AEGIS_LIVE_API=1` and `ANTHROPIC_API_KEY` set:
 //!
 //! ```text
-//! AEGIS_LIVE_API=1 cargo test -p aegis-provider --test live_api -- --nocapture --test-threads 1
+//! AEGIS_LIVE_API=1 cargo test -p aegis-provider --test it -- live_api:: --nocapture --test-threads 1
 //! ```
 
 use std::time::{SystemTime, UNIX_EPOCH};

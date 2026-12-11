@@ -1,7 +1,7 @@
 //! #525: a tenant's admin administers its repos (their pages, roles,
 //! pauses, jobs) and no other tenant's, and none of the platform's pages.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

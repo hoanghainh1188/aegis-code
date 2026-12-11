@@ -7,7 +7,7 @@
 //! 3. End-to-end lifecycle comparison of acceptance rate and `Core`/`Expert`
 //!    model calls before vs after enabling Incident & Domain Memory.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};

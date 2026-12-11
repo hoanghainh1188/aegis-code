@@ -4,7 +4,7 @@
 //! is checked and audited the same. A viewer reads it; anyone else does
 //! not find it.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

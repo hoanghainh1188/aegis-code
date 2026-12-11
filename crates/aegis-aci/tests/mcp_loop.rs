@@ -1,7 +1,7 @@
 //! "Xong khi" of #8: the orchestrator runs a real loop whose tools are the
 //! `aegis-aci` binary, reached over MCP on stdio.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::os::unix::fs::PermissionsExt;

@@ -4,7 +4,7 @@
 //! rustfmt, clippy), the push to a bare "fork", the ledger. GitHub is
 //! faked with wiremock.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::future::Future;

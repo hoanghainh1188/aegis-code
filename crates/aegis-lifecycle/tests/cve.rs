@@ -4,7 +4,7 @@
 //! (`cp` of a prepared lockfile) and the gate's commands are too: what is
 //! tested is the lifecycle, not cargo.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};

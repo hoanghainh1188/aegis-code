@@ -9,7 +9,7 @@
 //! `| case | … |` row for the report (`--nocapture`).
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

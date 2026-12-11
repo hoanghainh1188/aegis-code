@@ -1,5 +1,6 @@
 [package]
 name = "aegis-store"
+autotests = false
 description = "Durable platform state in PostgreSQL: repos, jobs, runs and the ledger (ADR 0003, #22)."
 version.workspace = true
 edition.workspace = true
@@ -30,3 +31,7 @@ testing = []
 [dev-dependencies]
 aegis-store = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"

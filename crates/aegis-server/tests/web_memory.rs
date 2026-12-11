@@ -2,7 +2,7 @@
 //! repo's maintainers mark one obsolete there (a memory shared with the
 //! tenant takes the tenant's admin), audited; recall then leaves it out.
 
-mod common;
+use crate::common;
 
 use aegis_ledger::IssueId;
 use aegis_server::api::router;

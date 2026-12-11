@@ -3,7 +3,7 @@
 //! (`docker build -t aegis-sandbox-rust docker/rust`); skipped otherwise,
 //! unless `AEGIS_REQUIRE_DOCKER=1`.
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 use std::time::Duration;

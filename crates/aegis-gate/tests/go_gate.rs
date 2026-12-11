@@ -1,7 +1,7 @@
 //! #235 for Go: `go test -run` exits 0 when the id selects no test, so the
 //! gate tells that apart from a test that passes (Go needed).
 
-mod common;
+use crate::common;
 
 use aegis_gate::{Repro, StepName, StepStatus};
 use aegis_lang::Language;

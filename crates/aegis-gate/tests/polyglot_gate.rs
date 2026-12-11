@@ -20,8 +20,7 @@ use aegis_gate::{
 };
 use aegis_lang::{Language, ProfileOverrides, Profiles, ResolvedProfile};
 
-#[path = "../../../tests/fixture_copy.rs"]
-mod fixture_copy;
+use crate::fixture_copy;
 use fixture_copy::copy_fixture as copy_dir;
 
 fn profile(language: Language, overrides: &str) -> ResolvedProfile {

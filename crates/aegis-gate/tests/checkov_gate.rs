@@ -9,7 +9,7 @@
 //! the PATH.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use aegis_gate::{GateReport, Repro, StepName, StepStatus};
 use aegis_lang::Language;

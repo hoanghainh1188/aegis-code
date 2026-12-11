@@ -1,5 +1,6 @@
 [package]
 name = "aegis-server"
+autotests = false
 description = "The platform as a service: internal HTTP API, webhooks, job queue in PostgreSQL and workers (ADR 0003, #23, #25)."
 version.workspace = true
 edition.workspace = true
@@ -56,3 +57,17 @@ http-body-util.workspace = true
 rsa = { version = "0.9.10", features = ["getrandom"] }
 tower = { version = "0.5.3", features = ["util"] }
 wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Its own process: it installs the global tracing subscriber.
+[[test]]
+name = "observability"
+path = "tests/observability.rs"
+
+# Its own process: it sets variables of the process.
+[[test]]
+name = "sandbox_secrets"
+path = "tests/sandbox_secrets.rs"

@@ -3,7 +3,7 @@
 //! someone who can write to the repo; a reviewer cannot, and a job not
 //! waiting is refused. A feature's own budget is read and set from the API.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -3,7 +3,7 @@
 //! do. A new token is shown once, in the answer to the request that made
 //! it, never again, and the audit log keeps only its ID.
 
-mod common;
+use crate::common;
 
 use aegis_server::api::router;
 use aegis_store::testing::test_db;

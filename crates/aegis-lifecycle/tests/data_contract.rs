@@ -8,9 +8,9 @@
 //! reads, `show` previews the failing rows. Every `build` and `show` needs
 //! the gate's `profiles.yml` (#776): the repo's own one is never read.
 
-mod common;
+use crate::common;
+use crate::exec_script::write_executable;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -140,8 +140,7 @@ fn dbt_repo(edit: impl FnOnce(&Path)) -> Scratch {
     );
     let dbt = root.join("bin/dbt");
     std::fs::create_dir_all(dbt.parent().unwrap()).unwrap();
-    std::fs::write(&dbt, FAKE_DBT).unwrap();
-    std::fs::set_permissions(&dbt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&dbt, FAKE_DBT);
     git(&root, &["init", "-q", "--bare", "fork.git"]);
     Scratch(root)
 }

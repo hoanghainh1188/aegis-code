@@ -3,7 +3,7 @@
 //! once, and not as a shadow job even while the repo still is in shadow
 //! mode.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

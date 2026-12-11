@@ -1,5 +1,6 @@
 [package]
 name = "aegis-sonar-batch"
+autotests = false
 description = "Group Sonar warnings by AST node or data flow, merge into integration branch (design §3.4, §6.3)."
 version.workspace = true
 edition.workspace = true
@@ -17,3 +18,7 @@ thiserror.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
