@@ -46,7 +46,7 @@ All components of a release share an identical version:
 | Component | Identifier |
 | --- | --- |
 | Server | `ghcr.io/hoanghainh1188/aegis-server:X.Y.Z` |
-| Gate Sandboxes | `ghcr.io/hoanghainh1188/aegis-sandbox-<python\|rust\|node\|java\|go\|dotnet>:X.Y.Z`; server calls these locally by bare names `aegis-sandbox-<profile>` |
+| Gate Sandboxes | `ghcr.io/hoanghainh1188/aegis-sandbox-<python\|rust\|node\|java\|go\|dotnet\|kotlin\|php\|dbt\|opentofu\|helm>:X.Y.Z`; server calls these locally by bare names `aegis-sandbox-<profile>` |
 | Client | `aegis-X.Y.Z-<target>.tar.gz`, npm `@hoanghainh/aegis@X.Y.Z` |
 | Database | Final migration included in the release, documented in `versions-<arch>.txt`; server runs migrations automatically on boot |
 
