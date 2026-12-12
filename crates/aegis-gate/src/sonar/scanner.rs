@@ -218,6 +218,7 @@ fn scanner_runner(step: &SonarStep, runner: &Runner) -> (Runner, Option<String>)
         // The scanner runs no code of the patch; it writes its cache, and
         // its image (not one of ours) where it likes.
         read_only_mounts: false,
+        fixed_mounts: vec![],
         hardening: Hardening {
             writable: Vec::new(),
             read_only_rootfs: false,

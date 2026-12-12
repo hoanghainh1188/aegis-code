@@ -298,6 +298,7 @@ fn test_sandbox(container: &FormatContainer) -> Sandbox {
         env: Vec::new(),
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         // `run_tests` takes the part's (#320).
         hardening: container.hardening().clone(),
     }

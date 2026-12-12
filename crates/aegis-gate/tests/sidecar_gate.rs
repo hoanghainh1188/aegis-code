@@ -75,6 +75,7 @@ fn only_the_test_steps_reach_fresh_sidecars() {
         env: vec![],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::default(),
     };
     let profile = profile(Language::Rust, FAKE_COVERAGE);
@@ -252,6 +253,7 @@ fn db_gate(root: &Path, sidecars: Option<Vec<SidecarSpec>>) -> aegis_gate::StepS
         env: vec![],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(Default::default(), &profile.profile.sandbox),
     };
     let allowed = BTreeSet::new();

@@ -72,6 +72,7 @@ async fn a_sandbox_container_gets_no_secret_from_either_source() {
             env: vec![("CARGO_TERM_COLOR".into(), "never".into())],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::default(),
         }),
     };

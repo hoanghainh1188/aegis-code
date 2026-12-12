@@ -140,6 +140,7 @@ fn gate_in_container(
             env: vec![],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::new(Limits::default(), &profile.profile.sandbox),
         }),
         fetch: Some(FetchStep {
