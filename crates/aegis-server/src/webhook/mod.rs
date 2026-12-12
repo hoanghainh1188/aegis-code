@@ -59,6 +59,7 @@
 mod events;
 mod installation;
 mod notify;
+mod upgrade_label;
 mod verify;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -900,7 +901,11 @@ async fn deliver(
         return design_gate(hooks, at, &repo, &wanted.issue_ref, sender, command).await;
     }
     let on_app = (via == Some(Via::App)).then_some(repo.tenant_id);
-    if let Kind::Issue { author } = &wanted.kind {
+    let issue_author = match &wanted.kind {
+        Kind::Issue { author } | Kind::Upgrade { author, .. } => Some(author),
+        _ => None,
+    };
+    if let Some(author) = issue_author {
         let policy = issue_trust_policy(&repo.config);
         if policy == IssueTrustPolicy::Collaborators {
             let allowed = match (source, author.as_deref()) {
@@ -970,7 +975,26 @@ async fn deliver(
             }
         }
     }
+    // The job's ref: the issue's, or the upgrade a label asked for (#815).
+    let job_ref = match &wanted.kind {
+        Kind::Upgrade { recipe, sender, .. } => {
+            let asked = upgrade_label::Asked {
+                source,
+                delivery,
+                issue_ref: &wanted.issue_ref,
+                recipe,
+                sender,
+                on_app,
+            };
+            match upgrade_label::checked(hooks, &repo, asked).await {
+                Ok(job_ref) => job_ref,
+                Err(why) => return upgrade_label::refused(delivery, &why, Some(repo.id)),
+            }
+        }
+        _ => wanted.issue_ref.clone(),
+    };
     let job_source = match (&wanted.kind, source) {
+        (Kind::Upgrade { .. }, _) => JobSource::Upgrade,
         (Kind::CiFailure { branch }, _) if *branch != repo.default_branch => {
             return ignored_in(
                 delivery,
@@ -1012,7 +1036,7 @@ async fn deliver(
             unreachable!("handled above")
         }
     };
-    let ledger_key = match IssueId::parse(default_ledger_key(&wanted.issue_ref)) {
+    let ledger_key = match IssueId::parse(default_ledger_key(&job_ref)) {
         Ok(key) => key,
         Err(e) => return malformed(e.to_string()),
     };
@@ -1026,7 +1050,7 @@ async fn deliver(
             },
             &NewJob {
                 repo_id: repo.id,
-                issue_ref: wanted.issue_ref.clone(),
+                issue_ref: job_ref.clone(),
                 ledger_key,
                 source: job_source,
                 priority: None,
@@ -1034,7 +1058,7 @@ async fn deliver(
             },
         )
         .await;
-    let issue_ref = wanted.issue_ref.as_str();
+    let issue_ref = job_ref.as_str();
     match delivered {
         Ok(Delivered::Queued(job)) => {
             tracing::info!(delivery, job = job.id.0, repo = %repo.slug, issue_ref, "job queued from a webhook");
