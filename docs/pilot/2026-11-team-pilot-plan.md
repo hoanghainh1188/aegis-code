@@ -70,7 +70,8 @@ Làm theo [runbook on-premise §2](../runbook/on-premise.md#2-registering-reposi
 3. Đặt ngân sách tháng $100 ở trang ngân sách mà script in ra (một maintainer làm việc này). Khi hết ngân sách, job bị huỷ và issue nhận được comment giải thích.
 4. Thêm webhook theo hướng dẫn script in ra: trên repo upstream cho sự kiện **Issues** và **Workflow runs**; trên fork cho **Pull request reviews**, **Pull request review comments** và **Issue comments**.
 5. **Job đầu tiên:** gắn nhãn `aegis` cho một bug nhỏ. Webhook phải trả `202`, job phải hiện trên dashboard, và issue phải nhận được comment khi job xong.
-6. Gửi [Hướng dẫn duyệt](../reviewing.md) cho người duyệt và [hướng dẫn client](../client.md) cho developer.
+6. **Nếu repo chạy job nâng cấp** (`upgrade_recipes`, ADR 0020): mode của repo phải có `sandbox = true`, và bước `coverage` của profile phải bật (không đặt `coverage = false` trong `overrides`). PR của job nâng cấp liệt kê các file đã đổi mà không test nào chạy tới (#756). Nếu không có báo cáo coverage, PR chỉ ghi là không biết. `check-repo` ở mục 1 phải chạy được bước coverage trong sandbox.
+7. Gửi [Hướng dẫn duyệt](../reviewing.md) cho người duyệt và [hướng dẫn client](../client.md) cho developer.
 
 ## Bước 3: vận hành 4 tuần
 

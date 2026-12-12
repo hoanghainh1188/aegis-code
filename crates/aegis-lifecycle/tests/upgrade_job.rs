@@ -80,7 +80,8 @@ audit = ["true", "{{lockfile}}"]
 format = false
 lint = false
 test = ["sh", "-c", "{test}"]
-coverage = ["sh", "-c", "echo TN: > lcov.info"]
+# The tests never run `src/lib.rs`'s first line (#756).
+coverage = ["sh", "-c", "printf 'SF:src/lib.rs\\nDA:1,0\\nend_of_record\\n' > lcov.info"]
 [coverage]
 format = "lcov"
 path = "lcov.info"
@@ -193,6 +194,24 @@ async fn the_agent_finishes_an_upgrade_from_the_pre_pass_s_failure() {
             && first.contains("the whole test command must pass")
             && first.contains("refuse a patch that deletes or skips a test"),
         "{first}"
+    );
+    // The PR names the changed file no test runs; the recipe's build files
+    // are not code a test runs (#756).
+    let pulls = server.received_requests().await.unwrap();
+    let body: serde_json::Value = pulls
+        .iter()
+        .find(|r| r.method.as_str() == "POST" && r.url.path().ends_with("/pulls"))
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .unwrap();
+    let body = body["body"].as_str().unwrap();
+    assert!(
+        body.contains("> **Changed files no test reaches:**")
+            && body.contains("> - `src/lib.rs` — changed lines 1 never ran"),
+        "{body}"
+    );
+    assert!(
+        !body.contains("`Cargo.lock` —") && !body.contains("rust-toolchain"),
+        "{body}"
     );
     // The recipe's files are on the PR as it wrote them, beside the fix.
     assert_eq!(fork_file(&scratch, "Cargo.lock"), upgraded);

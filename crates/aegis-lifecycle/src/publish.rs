@@ -8,8 +8,9 @@ use aegis_lang::{CoverageFormat, RepoProfiles};
 use aegis_ledger::{InputFlag, IssueLedger, LedgerStore, Tier};
 use aegis_pr::{
     Bitbucket, CommitInput, Cost, Forge, GitHub, GitLab, Identity, InputFlagNote, PrContent,
-    Remote, TokenSource, abandon, cobertura_lines, cobertura_percent, lcov_lines, lcov_percent,
-    push_eval_base, push_gated, push_gated_onto, render, write_commit_message,
+    Remote, TokenSource, UntestedChanges, abandon, cobertura_files, cobertura_lines,
+    cobertura_percent, jacoco_files, lcov_files, lcov_lines, lcov_percent, push_eval_base,
+    push_gated, push_gated_onto, render, write_commit_message,
 };
 use aegis_provider::ModelProvider;
 
@@ -71,6 +72,66 @@ fn coverage_percent(profiles: &RepoProfiles, tree: &Path, parts: &[String]) -> O
         .iter()
         .fold((0, 0), |(h, f), (hit, found)| (h + hit, f + found));
     (found > 0).then(|| hit as f64 * 100.0 / found as f64)
+}
+
+/// An upgrade job's changed source files no test reaches (#756): the
+/// lines the gated tree changes against its base, matched with the per-line
+/// reports the gate's coverage step left in the parts it checked. Unknown
+/// when no report is read: the coverage step did not run, or its format
+/// gives no lines (Go, OpenCover).
+fn untested_changes(profiles: &RepoProfiles, tree: &Path, gate: &GateReport) -> UntestedChanges {
+    let checked: Vec<_> = profiles
+        .parts()
+        .iter()
+        .filter(|part| gate.parts.contains(&part.dir))
+        .collect();
+    let reports: Vec<_> = checked
+        .iter()
+        .filter_map(|part| {
+            let coverage = part.profile.coverage.as_ref()?;
+            let found = aegis_lang::find_reports(&tree.join(&part.dir), &coverage.path);
+            let [report] = found.as_slice() else {
+                return None;
+            };
+            let text = std::fs::read_to_string(report).ok()?;
+            match coverage.format {
+                CoverageFormat::Lcov => Some(lcov_files(&text)),
+                CoverageFormat::Cobertura => Some(cobertura_files(&text)),
+                CoverageFormat::Jacoco => Some(jacoco_files(&text)),
+                _ => None,
+            }
+        })
+        .collect();
+    if reports.is_empty() {
+        return UntestedChanges::Unknown;
+    }
+    let changed = match aegis_gate::changed_lines(tree, &gate.base, &gate.tree) {
+        Ok(changed) => changed,
+        Err(e) => {
+            tracing::warn!(error = %e, "cannot list the lines the upgrade changed");
+            return UntestedChanges::Unknown;
+        }
+    };
+    // Source files of a part the gate checked; tests and build files are
+    // not code a test runs.
+    let sources = changed
+        .into_iter()
+        .filter(|(path, _)| {
+            let part = profiles.part_of(path);
+            let ext = Path::new(path).extension().and_then(|e| e.to_str());
+            gate.parts.contains(&part.dir)
+                && ext.is_some_and(|ext| {
+                    part.profile
+                        .profile
+                        .detect
+                        .extensions
+                        .iter()
+                        .any(|e| e.eq_ignore_ascii_case(ext))
+                })
+                && !aegis_gate::is_test_file(path)
+        })
+        .collect();
+    UntestedChanges::Known(aegis_pr::untested(&sources, &reports))
 }
 
 pub(crate) struct Published {
@@ -200,6 +261,10 @@ where
         allowed_reference_changes: answer.allowed_reference_changes.clone(),
         gate,
         coverage_percent: coverage_percent(profiles, tree, &gate.parts),
+        untested: issue
+            .upgrade
+            .is_some()
+            .then(|| untested_changes(profiles, tree, gate)),
         cost: Cost {
             models: record.tokens.keys().cloned().collect(),
             model_calls: record.model_calls,
@@ -476,6 +541,122 @@ path = "coverage.xml"
         .unwrap();
         assert_eq!(coverage_percent(&profiles, &tree, &both), None);
         assert_eq!(coverage_percent(&profiles, &tree, &py), Some(90.0));
+        let _ = std::fs::remove_dir_all(&tree);
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    fn gate_of(base: String, tree: String) -> GateReport {
+        GateReport {
+            steps: vec![],
+            tree,
+            base,
+            references: Default::default(),
+            parts: vec![String::new()],
+            scope_warnings: vec![],
+            secrets_found: 0,
+            sidecars: None,
+        }
+    }
+
+    const SECURITY: &str = "src/main/java/org/x/petclinic/security/BasicAuthenticationConfig.java";
+    const VISIT: &str = "src/main/java/org/x/petclinic/model/Visit.java";
+
+    /// The `rest-01` case (#735, #756): petclinic-rest's tests run with
+    /// security off, so the upgraded `SecurityFilterChain` runs in no test.
+    #[test]
+    fn an_upgrade_lists_the_security_configuration_no_test_runs() {
+        let tree = std::env::temp_dir().join(format!("aegis-untested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tree);
+        for dir in [
+            "src/main/java/org/x/petclinic/security",
+            "src/main/java/org/x/petclinic/model",
+            "src/test/java/org/x/petclinic",
+            "target/site/jacoco",
+        ] {
+            std::fs::create_dir_all(tree.join(dir)).unwrap();
+        }
+        let write = |path: &str, text: &str| std::fs::write(tree.join(path), text).unwrap();
+        write(".gitignore", "target/\n");
+        write("pom.xml", "<project>2.7</project>\n");
+        write(
+            SECURITY,
+            "package org.x;\nclass A {\n  void chain() {\n    old();\n  }\n}\n",
+        );
+        write(
+            VISIT,
+            "package org.x;\nclass V {\n  void at() {\n    old();\n  }\n}\n",
+        );
+        write(
+            "src/test/java/org/x/petclinic/VisitTests.java",
+            "class T {}\n",
+        );
+        git(&tree, &["init", "-q"]);
+        git(&tree, &["add", "-A"]);
+        git(&tree, &["commit", "-qm", "base"]);
+        let base = git(&tree, &["rev-parse", "HEAD"]);
+        // The upgrade: the pom, the chain's line, Visit's line, a test.
+        write("pom.xml", "<project>3.0</project>\n");
+        write(
+            SECURITY,
+            "package org.x;\nclass A {\n  void chain() {\n    http.authorizeHttpRequests();\n  }\n}\n",
+        );
+        write(
+            VISIT,
+            "package org.x;\nclass V {\n  void at() {\n    now();\n  }\n}\n",
+        );
+        write(
+            "src/test/java/org/x/petclinic/VisitTests.java",
+            "class T { int x; }\n",
+        );
+        git(&tree, &["add", "-A"]);
+        let gated = git(&tree, &["write-tree"]);
+        // The Java profile's own coverage step and JaCoCo report.
+        let profiles = RepoProfiles::new(profile(Language::Java, ""), vec![]).unwrap();
+        let gate = gate_of(base, gated);
+        // No report yet: the platform cannot tell.
+        assert_eq!(
+            untested_changes(&profiles, &tree, &gate),
+            UntestedChanges::Unknown
+        );
+
+        write(
+            "target/site/jacoco/jacoco.xml",
+            r#"<?xml version="1.0"?><!DOCTYPE report><report name="petclinic">
+            <package name="org/x/petclinic/security"><sourcefile name="BasicAuthenticationConfig.java">
+              <line nr="3" mi="2" ci="0"/><line nr="4" mi="5" ci="0"/></sourcefile></package>
+            <package name="org/x/petclinic/model"><sourcefile name="Visit.java">
+              <line nr="3" mi="0" ci="2"/><line nr="4" mi="0" ci="3"/></sourcefile></package>
+            </report>"#,
+        );
+        assert_eq!(
+            untested_changes(&profiles, &tree, &gate),
+            UntestedChanges::Known(vec![aegis_pr::Untested {
+                path: SECURITY.into(),
+                reach: aegis_pr::Reach::LinesNotRun(vec![4]),
+            }])
+        );
         let _ = std::fs::remove_dir_all(&tree);
     }
 }

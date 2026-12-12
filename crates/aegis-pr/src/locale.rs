@@ -92,6 +92,14 @@ pub struct PrStrings {
     pub tests: &'static str,
     pub scope_warning: &'static str,
     pub scope_review: &'static str,
+    /// An upgrade's changed files no test reaches (#756).
+    pub untested_heading: &'static str,
+    pub untested_not_loaded: &'static str,
+    /// The changed lines, as ranges, none of which ran.
+    pub untested_lines: fn(&str) -> String,
+    pub untested_review: &'static str,
+    pub untested_none: &'static str,
+    pub untested_unknown: &'static str,
     pub flags_warning: &'static str,
     pub flags_review: &'static str,
     pub gate_heading: &'static str,
@@ -458,6 +466,18 @@ fn stopped_vi(request: &str, why: &str) -> String {
     format!("đã dừng mà không mở {request}: {why}.")
 }
 
+fn untested_lines_en(lines: &str) -> String {
+    format!("changed lines {lines} never ran")
+}
+
+fn untested_lines_ja(lines: &str) -> String {
+    format!("変更行 {lines} は一度も実行されていません")
+}
+
+fn untested_lines_vi(lines: &str) -> String {
+    format!("các dòng đã đổi {lines} chưa từng chạy")
+}
+
 static EN: PrStrings = PrStrings {
     issue_heading: "Issue",
     cause_heading: "Root cause",
@@ -474,6 +494,12 @@ static EN: PrStrings = PrStrings {
     tests: "Tests",
     scope_warning: "**Patch scope warning:**",
     scope_review: "Review carefully before approving the merge.",
+    untested_heading: "**Changed files no test reaches:** the tests passing says nothing of these.",
+    untested_not_loaded: "no test loaded it",
+    untested_lines: untested_lines_en,
+    untested_review: "Check these by hand, or ask for tests that run them, before approving the merge.",
+    untested_none: "Every changed source file is run by a test.",
+    untested_unknown: "**No coverage report was read:** which changed files no test reaches is not known. Turn on the coverage step for upgrade jobs.",
     flags_warning: "**Text that reads like an instruction to an AI agent** \
                     (found by the platform in what the job read):",
     flags_review: "The agent not following these lines does not make them safe: \
@@ -555,6 +581,12 @@ static JA: PrStrings = PrStrings {
     tests: "テスト",
     scope_warning: "**パッチ範囲 (Patch Scope) の警告:**",
     scope_review: "マージを承認する前に十分に確認してください。",
+    untested_heading: "**テストが到達しない変更ファイル:** テストの合格はこれらについて何も保証しません。",
+    untested_not_loaded: "どのテストも読み込んでいません",
+    untested_lines: untested_lines_ja,
+    untested_review: "マージを承認する前に、手で確認するか、これらを実行するテストを依頼してください。",
+    untested_none: "変更されたソースファイルはすべてテストで実行されています。",
+    untested_unknown: "**カバレッジレポートを読めませんでした:** テストが到達しない変更ファイルは不明です。アップグレードジョブではカバレッジステップを有効にしてください。",
     flags_warning: "**AI エージェントへの指示のように読める文章** \
                     (ジョブが読んだ内容からプラットフォームが検出):",
     flags_review: "エージェントがこれらの行に従わなかったとしても安全とは限りません。\
@@ -636,6 +668,12 @@ static VI: PrStrings = PrStrings {
     tests: "Test",
     scope_warning: "**Cảnh báo phạm vi patch (Patch Scope):**",
     scope_review: "Người review cần kiểm tra kỹ trước khi duyệt merge.",
+    untested_heading: "**File đã đổi mà không test nào chạm tới:** test pass không nói gì về các file này.",
+    untested_not_loaded: "không test nào nạp file này",
+    untested_lines: untested_lines_vi,
+    untested_review: "Hãy kiểm tra bằng tay, hoặc yêu cầu thêm test chạy tới chúng, trước khi duyệt merge.",
+    untested_none: "Mọi file nguồn đã đổi đều được test chạy tới.",
+    untested_unknown: "**Không đọc được báo cáo coverage:** không biết file đã đổi nào không có test chạy tới. Hãy bật bước coverage cho job nâng cấp.",
     flags_warning: "**Văn bản giống lệnh gửi AI agent** \
                     (platform tự phát hiện trong những gì job đã đọc):",
     flags_review: "Agent không làm theo những dòng này không có nghĩa là an toàn: \

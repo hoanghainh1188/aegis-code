@@ -51,6 +51,7 @@ pub use egress::{Egress, EgressSession};
 pub use error::GateError;
 pub use failures::{DID_NOT_FINISH, failing_tests, failing_tests_with};
 pub use gate::{AuditPolicy, FetchStep, GateRequest, ReferenceGroup, Repro, TestMode, run_gate};
+pub use git::changed_lines;
 pub use parts::GatePart;
 pub use report::{
     GateReport, SidecarReport, Skip, StepName, StepReport, StepStatus, UpdatedReferences, tail,
