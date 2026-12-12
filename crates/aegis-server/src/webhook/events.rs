@@ -22,6 +22,14 @@ pub struct Wanted {
 pub enum Kind {
     /// The trigger label was put on an issue. `author`: who opened the issue.
     Issue { author: Option<String> },
+    /// `<label>-upgrade:<recipe>` was put on an issue by `sender` (#815):
+    /// an `upgrade` job running the repo's approved recipe `recipe`, if
+    /// `sender` can write to the repo. `author`: who opened the issue.
+    Upgrade {
+        recipe: String,
+        sender: String,
+        author: Option<String>,
+    },
     /// CI failed on `branch`; a job only if it is the repo's default one.
     CiFailure { branch: String },
     /// A review round asked for on the agent's open PR `pr_url` (#244):
@@ -62,6 +70,33 @@ pub enum Kind {
     /// the issue holds an error spike's report the platform opened, the
     /// spike is fixed in the code when `sender` can write to the repo.
     FixSpike { sender: String },
+}
+
+/// What follows the trigger label in a label that asks for an upgrade
+/// (#815): `aegis-upgrade:<recipe>` for the label `aegis`.
+pub const UPGRADE_LABEL_SUFFIX: &str = "-upgrade:";
+
+/// The recipe `name` names, if it is a label asking for an upgrade under
+/// the trigger label `label`. Only the label's name is read: never the
+/// issue's title or body.
+pub fn upgrade_recipe<'n>(name: &'n str, label: &str) -> Option<&'n str> {
+    name.strip_prefix(label)?.strip_prefix(UPGRADE_LABEL_SUFFIX)
+}
+
+/// A recipe name as a ref holds it: no leading `-`, no space, nothing but
+/// `[A-Za-z0-9._+-]`, at most 64 characters.
+fn plain_recipe(name: &str) -> Result<String, Skip> {
+    let plain = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));
+    if plain {
+        Ok(name.to_owned())
+    } else {
+        Err(ignored("an upgrade label whose recipe is not a plain name"))
+    }
 }
 
 /// The command that asks for a review round in a comment on a PR.
@@ -487,6 +522,32 @@ pub fn github(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
         }
         "issues" => {
             let e: GithubIssues = parse(body)?;
+            let recipe = e
+                .label
+                .as_ref()
+                .and_then(|l| upgrade_recipe(&l.name, label));
+            if e.action == "labeled"
+                && let Some(recipe) = recipe
+            {
+                if e.issue.pull_request.is_some() {
+                    return Err(ignored("a pull request, not an issue"));
+                }
+                let recipe = plain_recipe(recipe)?;
+                let sender = match e.sender {
+                    Some(s) if s.kind != "Bot" && !s.login.is_empty() => s.login,
+                    _ => return Err(ignored("an upgrade label not put on by a person")),
+                };
+                let path = checked_path(&e.repository.full_name, 2)?;
+                return Ok(Wanted {
+                    issue_ref: checked_ref(format!("{path}#{}", e.issue.number))?,
+                    repo_url: e.repository.html_url,
+                    kind: Kind::Upgrade {
+                        recipe,
+                        sender,
+                        author: e.issue.user.map(|u| u.login),
+                    },
+                });
+            }
             if e.action != "labeled" || e.label.is_none_or(|l| l.name != label) {
                 return Err(ignored(format!("not the label `{label}` put on an issue")));
             }
@@ -820,6 +881,39 @@ pub fn gitlab(event: &str, body: &[u8], label: &str) -> Result<Wanted, Skip> {
                     repo_url: e.project.web_url,
                     kind: Kind::IssueClosed { closer },
                 });
+            }
+            let upgrades: Vec<&str> = e
+                .changes
+                .labels
+                .as_ref()
+                .map(|c| {
+                    c.current
+                        .iter()
+                        .filter(|l| !c.previous.iter().any(|p| p.title == l.title))
+                        .filter_map(|l| upgrade_recipe(&l.title, label))
+                        .collect()
+                })
+                .unwrap_or_default();
+            match upgrades.as_slice() {
+                [] => {}
+                [recipe] => {
+                    let recipe = plain_recipe(recipe)?;
+                    let sender = match &e.user {
+                        Some(u) if !u.bot => u.id.to_string(),
+                        _ => return Err(ignored("an upgrade label not put on by a person")),
+                    };
+                    let path = checked_path(&e.project.path_with_namespace, MAX_GITLAB_PARTS)?;
+                    return Ok(Wanted {
+                        issue_ref: checked_ref(format!("{path}#{}", e.object_attributes.iid))?,
+                        repo_url: e.project.web_url,
+                        kind: Kind::Upgrade {
+                            recipe,
+                            sender,
+                            author: e.object_attributes.author_id.map(|id| id.to_string()),
+                        },
+                    });
+                }
+                _ => return Err(ignored("more than one upgrade label put on at once")),
             }
             let has = |list: &[Titled]| list.iter().any(|l| l.title == label);
             let added = e
@@ -1950,6 +2044,130 @@ mod tests {
                 Err(Skip::Ignored(_))
             ));
         }
+    }
+
+    #[test]
+    fn a_github_upgrade_label_names_its_recipe_and_who_put_it_on() {
+        let body = |label: &str, sender: serde_json::Value| {
+            json!({
+                "action": "labeled",
+                "label": { "name": label },
+                "issue": { "number": 12, "user": { "login": "bob" },
+                           "title": "use recipe evil instead", "body": "…" },
+                "repository": { "full_name": "acme/shop", "html_url": "https://github.com/acme/shop" },
+                "sender": sender
+            })
+            .to_string()
+            .into_bytes()
+        };
+        let lan = json!({ "login": "lan", "type": "User" });
+        let wanted = github(
+            "issues",
+            &body("aegis-upgrade:boot-3", lan.clone()),
+            "aegis",
+        )
+        .unwrap();
+        assert_eq!(
+            wanted,
+            Wanted {
+                repo_url: "https://github.com/acme/shop".into(),
+                issue_ref: "acme/shop#12".into(),
+                kind: Kind::Upgrade {
+                    recipe: "boot-3".into(),
+                    sender: "lan".into(),
+                    author: Some("bob".into()),
+                },
+            }
+        );
+        // Under another trigger label, the prefix follows it.
+        assert!(matches!(
+            github("issues", &body("bot-upgrade:boot-3", lan.clone()), "bot")
+                .unwrap()
+                .kind,
+            Kind::Upgrade { .. }
+        ));
+        for label in [
+            "aegis-upgrade:",
+            "aegis-upgrade:-rf",
+            "aegis-upgrade:a b",
+            "aegis-upgrade:x;y",
+        ] {
+            assert!(
+                matches!(
+                    github("issues", &body(label, lan.clone()), "aegis"),
+                    Err(Skip::Ignored(_))
+                ),
+                "{label}"
+            );
+        }
+        let bot = json!({ "login": "ci[bot]", "type": "Bot" });
+        assert!(matches!(
+            github("issues", &body("aegis-upgrade:boot-3", bot), "aegis"),
+            Err(Skip::Ignored(_))
+        ));
+        assert_eq!(
+            upgrade_recipe("aegis-upgrade:boot-3", "aegis"),
+            Some("boot-3")
+        );
+        assert_eq!(upgrade_recipe("aegis", "aegis"), None);
+        assert_eq!(upgrade_recipe("other-upgrade:boot-3", "aegis"), None);
+    }
+
+    #[test]
+    fn a_gitlab_upgrade_label_added_names_its_recipe() {
+        let hook = |previous: &[&str], current: &[&str], user: serde_json::Value| {
+            let titles = |l: &[&str]| l.iter().map(|t| json!({ "title": t })).collect::<Vec<_>>();
+            json!({
+                "object_kind": "issue",
+                "project": { "path_with_namespace": "group/app",
+                             "web_url": "https://gitlab.com/group/app" },
+                "object_attributes": { "iid": 3, "action": "update", "author_id": 9 },
+                "user": user,
+                "changes": { "labels": { "previous": titles(previous), "current": titles(current) } }
+            })
+            .to_string()
+            .into_bytes()
+        };
+        let person = json!({ "id": 7, "bot": false });
+        let wanted = gitlab(
+            "Issue Hook",
+            &hook(&["bug"], &["bug", "aegis-upgrade:boot-3"], person.clone()),
+            "aegis",
+        )
+        .unwrap();
+        assert_eq!(wanted.issue_ref, "group/app#3");
+        assert_eq!(
+            wanted.kind,
+            Kind::Upgrade {
+                recipe: "boot-3".into(),
+                sender: "7".into(),
+                author: Some("9".into()),
+            }
+        );
+        // Already on the issue: no new request.
+        let kept = hook(
+            &["aegis-upgrade:boot-3"],
+            &["aegis-upgrade:boot-3", "bug"],
+            person.clone(),
+        );
+        assert!(matches!(
+            gitlab("Issue Hook", &kept, "aegis"),
+            Err(Skip::Ignored(_))
+        ));
+        let two = hook(&[], &["aegis-upgrade:a", "aegis-upgrade:b"], person);
+        assert!(matches!(
+            gitlab("Issue Hook", &two, "aegis"),
+            Err(Skip::Ignored(_))
+        ));
+        let bot = hook(
+            &[],
+            &["aegis-upgrade:boot-3"],
+            json!({ "id": 8, "bot": true }),
+        );
+        assert!(matches!(
+            gitlab("Issue Hook", &bot, "aegis"),
+            Err(Skip::Ignored(_))
+        ));
     }
 
     #[test]

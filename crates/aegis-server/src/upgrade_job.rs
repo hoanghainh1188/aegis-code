@@ -2,7 +2,9 @@
 //! recipe of the repo's `upgrade_recipes` runs first, then the agent works
 //! from what it broke. The job keeps its target in `issue_ref` as
 //! `upgrade:<recipe> <product> <cycle> <version>`, and a campaign's job
-//! (#757) adds ` campaign-<id>`.
+//! (#757) adds ` campaign-<id>`. A tracker label asks for one too (#815):
+//! `upgrade:<recipe> <issue>`, where `<issue>` is the labeled issue the
+//! worker reads, as a bug-fix job reads its own.
 
 use aegis_ledger::IssueId;
 use aegis_lifecycle::{IssueInput, UpgradeRecipe};
@@ -129,6 +131,68 @@ impl UpgradeTarget {
             recipe = self.recipe,
         )
     }
+}
+
+/// An upgrade a tracker label asked for (#815): the repo's recipe, and the
+/// issue it was put on, `owner/name#12` or `group/project#12`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelUpgrade {
+    pub recipe: String,
+    pub issue_ref: String,
+}
+
+/// An issue's ref as a webhook builds it: a path, `#`, a number.
+fn issue_like(text: &str) -> bool {
+    text.rsplit_once('#').is_some_and(|(path, n)| {
+        !path.is_empty()
+            && !path.starts_with('-')
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+            && path
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+    }) && text.len() <= 200
+}
+
+impl LabelUpgrade {
+    pub fn to_ref(&self) -> String {
+        format!("upgrade:{} {}", self.recipe, self.issue_ref)
+    }
+
+    /// The label's upgrade of a ref, checked again; `None` when the ref is
+    /// not of that form, as a [`UpgradeTarget`]'s is not.
+    pub fn from_ref(text: &str) -> Option<Self> {
+        let rest = text.strip_prefix("upgrade:")?;
+        let (recipe, issue_ref) = rest.split_once(' ')?;
+        (plain(recipe) && issue_like(issue_ref)).then(|| Self {
+            recipe: recipe.to_owned(),
+            issue_ref: issue_ref.to_owned(),
+        })
+    }
+}
+
+/// The `upgrade` job a label on the issue `issue_ref` of `repo_id` asks
+/// for, running the recipe `recipe`.
+pub fn label_upgrade_job(repo_id: RepoId, upgrade: &LabelUpgrade) -> Result<NewJob, String> {
+    if !plain(&upgrade.recipe) {
+        return Err(format!(
+            "upgrade recipe `{}` is not a plain name",
+            upgrade.recipe
+        ));
+    }
+    if !issue_like(&upgrade.issue_ref) {
+        return Err(format!("`{}` is not an issue", upgrade.issue_ref));
+    }
+    let issue_ref = upgrade.to_ref();
+    let ledger_key = IssueId::parse(default_ledger_key(&issue_ref)).map_err(|e| e.to_string())?;
+    Ok(NewJob {
+        repo_id,
+        issue_ref,
+        ledger_key,
+        source: JobSource::Upgrade,
+        priority: None,
+        sla_deadline: None,
+    })
 }
 
 /// The recipe `name` of `recipes`, or why the repo has none by that name.
@@ -275,6 +339,30 @@ mod tests {
             approved_recipe(&recipes, Some("java-21")).unwrap().name,
             "java-21"
         );
+    }
+
+    #[test]
+    fn a_label_s_upgrade_reads_back_from_its_ref_and_is_no_eol_target() {
+        let label = LabelUpgrade {
+            recipe: "shared-money-2".into(),
+            issue_ref: "acme/svc-cart#12".into(),
+        };
+        let job = label_upgrade_job(RepoId(3), &label).unwrap();
+        assert_eq!(job.issue_ref, "upgrade:shared-money-2 acme/svc-cart#12");
+        assert_eq!(job.source, JobSource::Upgrade);
+        assert_eq!(LabelUpgrade::from_ref(&job.issue_ref), Some(label));
+        assert!(UpgradeTarget::from_ref(&job.issue_ref).is_err());
+        // A GitLab issue of a subgroup.
+        assert!(LabelUpgrade::from_ref("upgrade:boot-3 group/sub/app#4").is_some());
+        for other in [
+            "upgrade:boot-3 spring-boot 2.7 3.4.1",
+            "upgrade:boot-3 acme/shop#x",
+            "upgrade:-rf acme/shop#1",
+            "upgrade:boot-3 acme/shop#1 more",
+            "acme/shop#1",
+        ] {
+            assert_eq!(LabelUpgrade::from_ref(other), None, "{other}");
+        }
     }
 
     #[test]

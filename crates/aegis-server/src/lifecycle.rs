@@ -535,7 +535,17 @@ impl LifecycleRunner {
                 crate::deprecations::deprecation_issue(job, &repo, &self.store).await?
             }
             (None, JobSource::Restack) => crate::feature_restack::restack_issue(job, &repo),
-            (None, JobSource::Upgrade) => crate::upgrade_job::upgrade_issue(job)?,
+            (None, JobSource::Upgrade) => {
+                match crate::upgrade_job::LabelUpgrade::from_ref(&job.issue_ref) {
+                    // A tracker label asked for it (#815): the issue is
+                    // read as a bug-fix job reads its own, untrusted.
+                    Some(label) => {
+                        let token = use_token(&github, TokenUse::Read).await?;
+                        labeled_issue(job, &label, &config.repo.fork, &token).await?
+                    }
+                    None => crate::upgrade_job::upgrade_issue(job)?,
+                }
+            }
             (None, _) => {
                 let token = use_token(&github, TokenUse::Read).await?;
                 issue(job, &config.repo.fork.api, &token).await?
@@ -953,6 +963,37 @@ fn cve_issue(job: &Job) -> Result<IssueInput, Attempt> {
         upgrade: None,
         source: Some("cve".into()),
         memory: String::new(),
+    })
+}
+
+/// The issue a label asked an upgrade of (#815), under the job's ledger
+/// key, with the label's recipe: read from GitLab when the repo's fork is
+/// there, from GitHub otherwise.
+async fn labeled_issue(
+    job: &Job,
+    label: &crate::upgrade_job::LabelUpgrade,
+    fork: &aegis_lifecycle::ForkConfig,
+    token: &str,
+) -> Result<IssueInput, Attempt> {
+    let on_gitlab = fork.platform == ForkPlatform::GitLab;
+    let issue_job = Job {
+        issue_ref: label.issue_ref.clone(),
+        source: if on_gitlab {
+            JobSource::Gitlab
+        } else {
+            JobSource::Github
+        },
+        ..job.clone()
+    };
+    let read = if on_gitlab {
+        gitlab_issue(&issue_job, fork, token).await?
+    } else {
+        issue(&issue_job, &fork.api, token).await?
+    };
+    Ok(IssueInput {
+        id: job.ledger_key.as_str().to_owned(),
+        upgrade: Some(label.recipe.clone()),
+        ..read
     })
 }
 

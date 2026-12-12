@@ -34,6 +34,7 @@ mod sonar_poll;
 mod tenants;
 mod trackers;
 mod upgrade_campaign;
+mod upgrade_label;
 mod web;
 mod web_admin;
 mod web_ai;
