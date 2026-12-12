@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-opentofu, sandbox-helm]
+        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-php, sandbox-dbt, sandbox-opentofu, sandbox-helm]
         arch: [amd64, arm64]
         include:
           - { name: server, context: ., file: docker/server/Dockerfile }
@@ -83,6 +83,10 @@ jobs:
           - { name: sandbox-go, context: docker/go, file: docker/go/Dockerfile }
           - { name: sandbox-dotnet, context: docker/dotnet, file: docker/dotnet/Dockerfile }
           - { name: sandbox-kotlin, context: docker/kotlin, file: docker/kotlin/Dockerfile }
+          - { name: sandbox-php, context: docker/php, file: docker/php/Dockerfile }
+          # Built on the Python sandbox (FROM aegis-sandbox-python), which
+          # another job of this matrix builds: built here too, as its base.
+          - { name: sandbox-dbt, context: docker/dbt, file: docker/dbt/Dockerfile, base: python }
           - { name: sandbox-opentofu, context: docker/opentofu, file: docker/opentofu/Dockerfile }
           - { name: sandbox-helm, context: docker/helm, file: docker/helm/Dockerfile }
     steps:
@@ -95,6 +99,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # An image built on another sandbox (#821) gets that sandbox as an
+      # OCI layout, passed as the named context its FROM reads.
+      - name: Base image
+        if: matrix.base
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/${{ matrix.base }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=oci,dest=${{ runner.temp }}/base-oci,tar=false,name=aegis-sandbox-${{ matrix.base }}:base
+          cache-from: type=gha,scope=release-sandbox-${{ matrix.base }}-${{ matrix.arch }}
       # Pushed by digest only; the manifests job puts both architectures
       # under the version tags.
       - id: build
@@ -103,6 +117,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           platforms: linux/${{ matrix.arch }}
+          build-contexts: ${{ matrix.base && format('aegis-sandbox-{0}=oci-layout://{1}/base-oci:base', matrix.base, runner.temp) || '' }}
           outputs: type=image,name=${{ env.IMAGES }}/aegis-${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -133,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-opentofu, sandbox-helm]
+        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-php, sandbox-dbt, sandbox-opentofu, sandbox-helm]
     steps:
       - uses: actions/download-artifact@v4
         with:

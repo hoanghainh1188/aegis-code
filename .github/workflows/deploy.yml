@@ -139,7 +139,10 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        profile: [python, rust, node, java, go, dotnet, opentofu, helm]
+        profile: [python, rust, node, java, go, dotnet, kotlin, php, dbt, opentofu, helm]
+        include:
+          # Built on the Python sandbox (#821): built here too, as its base.
+          - { profile: dbt, base: python }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -149,9 +152,17 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
+      - name: Base image
+        if: matrix.base
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/${{ matrix.base }}
+          outputs: type=oci,dest=${{ runner.temp }}/base-oci,tar=false,name=aegis-sandbox-${{ matrix.base }}:base
+          cache-from: type=gha,scope=sandbox-${{ matrix.base }}
       - uses: docker/build-push-action@v6
         with:
           context: docker/${{ matrix.profile }}
+          build-contexts: ${{ matrix.base && format('aegis-sandbox-{0}=oci-layout://{1}/base-oci:base', matrix.base, runner.temp) || '' }}
           push: true
           tags: ${{ steps.ecr.outputs.registry }}/aegis-sandbox-${{ matrix.profile }}:${{ github.sha }}
           cache-from: type=gha,scope=sandbox-${{ matrix.profile }}
