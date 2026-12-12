@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      iac: ${{ steps.filter.outputs.iac }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -32,6 +33,14 @@ jobs:
             code:
               - '!**.md'
               - '!docs/**'
+            iac:
+              - 'docker/opentofu/**'
+              - 'docker/helm/**'
+              - 'tests/fixtures/iac-*/**'
+              - 'profiles/opentofu.toml'
+              - 'profiles/helm.toml'
+              - 'scripts/check-iac-images.sh'
+              - '.github/workflows/ci.yml'
 
   fmt:
     name: fmt
@@ -282,6 +291,39 @@ jobs:
         run: deploy/helm/check.sh
       - if: needs.changes.outputs.code != 'true'
         run: echo "Skipping helm for documentation-only changes"
+
+  # The IaC profiles' sandbox images (#759, ADR 0021): built, then the gate's
+  # steps run in them on the `eval/iac/` fixtures with --network none. Only
+  # when they or what they run change: Checkov makes them slow to build.
+  iac-images:
+    name: iac-images
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - if: needs.changes.outputs.iac == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: needs.changes.outputs.iac == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/opentofu
+          load: true
+          tags: aegis-sandbox-opentofu
+          cache-from: type=gha,scope=ci-sandbox-opentofu
+          cache-to: type=gha,mode=max,scope=ci-sandbox-opentofu
+      - if: needs.changes.outputs.iac == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/helm
+          load: true
+          tags: aegis-sandbox-helm
+          cache-from: type=gha,scope=ci-sandbox-helm
+          cache-to: type=gha,mode=max,scope=ci-sandbox-helm
+      - if: needs.changes.outputs.iac == 'true'
+        name: The gate's steps, offline, on the eval/iac fixtures
+        run: scripts/check-iac-images.sh
+      - if: needs.changes.outputs.iac != 'true'
+        run: echo "Skipping the IaC images, neither they nor what they run changed"
 
   compose:
     name: compose

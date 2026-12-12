@@ -28,7 +28,8 @@ OUT=$3
 shift 3
 NAMES=("$@")
 if [ ${#NAMES[@]} -eq 0 ]; then
-  NAMES=(server sandbox-python sandbox-rust sandbox-node sandbox-java sandbox-go sandbox-dotnet)
+  NAMES=(server sandbox-python sandbox-rust sandbox-node sandbox-java sandbox-go sandbox-dotnet
+    sandbox-opentofu sandbox-helm)
 fi
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 ARCH=$(docker version --format '{{.Server.Arch}}')

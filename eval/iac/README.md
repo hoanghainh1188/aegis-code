@@ -30,7 +30,7 @@ Both refuse a finding silenced in the code (`checkov:skip`, Checkov annotations)
 
 ## Execution
 
-Needs OpenTofu, Helm, kubeconform and Checkov on the PATH, and the profiles' checks: `docker/opentofu` and `docker/helm`. Providers come from `~/.cache/tofu-plugins` (`TF_PLUGIN_CACHE_DIR`), which the first `tofu init` fills: the AWS provider (~160 MB) and tls 3.4.0 and 4.0.6.
+Needs OpenTofu, Helm, kubeconform and Checkov on the PATH, and the profiles' checks: `docker/opentofu` and `docker/helm`. The same tools, pinned, are in the profiles' sandbox images (`docker build -t aegis-sandbox-opentofu docker/opentofu`, `docker build -t aegis-sandbox-helm docker/helm`); `scripts/check-iac-images.sh` runs the gate's steps in them on the two fixtures, offline. Providers come from `~/.cache/tofu-plugins` (`TF_PLUGIN_CACHE_DIR`), which the first `tofu init` fills: the AWS provider (~160 MB) and tls 3.4.0 and 4.0.6.
 
 ```bash
 cargo build --release -p aegis-cli -p aegis-aci

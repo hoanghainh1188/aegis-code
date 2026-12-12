@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin]
+        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-opentofu, sandbox-helm]
         arch: [amd64, arm64]
         include:
           - { name: server, context: ., file: docker/server/Dockerfile }
@@ -83,6 +83,8 @@ jobs:
           - { name: sandbox-go, context: docker/go, file: docker/go/Dockerfile }
           - { name: sandbox-dotnet, context: docker/dotnet, file: docker/dotnet/Dockerfile }
           - { name: sandbox-kotlin, context: docker/kotlin, file: docker/kotlin/Dockerfile }
+          - { name: sandbox-opentofu, context: docker/opentofu, file: docker/opentofu/Dockerfile }
+          - { name: sandbox-helm, context: docker/helm, file: docker/helm/Dockerfile }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin]
+        name: [server, sandbox-python, sandbox-rust, sandbox-node, sandbox-java, sandbox-go, sandbox-dotnet, sandbox-kotlin, sandbox-opentofu, sandbox-helm]
     steps:
       - uses: actions/download-artifact@v4
         with:
