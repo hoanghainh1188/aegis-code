@@ -9,6 +9,10 @@
 #                                                 kubeconform -strict, then
 #                                                 the policy
 #
+# kubeconform reads the schemas under `KUBECONFORM_SCHEMAS` when it is set
+# (docker/helm bakes one Kubernetes release's in: the step has no network),
+# otherwise its default location through `KUBECONFORM_CACHE`.
+#
 # OPTIONS: --values FILE, --release NAME, --namespace NAMESPACE.
 #
 # The charts are every `Chart.yaml` below the directory, but not the
@@ -83,13 +87,21 @@ policy() {
 
 check() {
   status=0
-  cache=${KUBECONFORM_CACHE:-$HOME/.cache/kubeconform}
-  mkdir -p "$cache"
+  # The image's baked schemas when it has them (docker/helm): the test
+  # step has no network. Otherwise kubeconform's default location, cached.
+  if [ -n "${KUBECONFORM_SCHEMAS:-}" ]; then
+    schemas="-schema-location $KUBECONFORM_SCHEMAS/{{.ResourceKind}}{{.KindSuffix}}.json"
+  else
+    cache=${KUBECONFORM_CACHE:-$HOME/.cache/kubeconform}
+    mkdir -p "$cache"
+    schemas="-cache $cache"
+  fi
   echo "== helm template | kubeconform"
   for chart in $(charts); do
     out="$work/rendered.yaml"
     render "$chart" "$out" || { status=1; continue; }
-    kubeconform -strict -summary -cache "$cache" "$out" || status=1
+    # shellcheck disable=SC2086
+    kubeconform -strict -summary $schemas "$out" || status=1
   done
   echo "== policy"
   policy || status=1
