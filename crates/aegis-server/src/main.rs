@@ -164,7 +164,7 @@ async fn run(args: Args) -> Result<(), String> {
     let url = secrets
         .get(DATABASE_URL)
         .ok_or_else(|| format!("{DATABASE_URL}: not loaded"))?;
-    let store = Store::connect(url.expose())
+    let store = Store::connect_pooled(url.expose(), &config.database.pool())
         .await
         .map_err(|e| format!("{DATABASE_URL}: {e}"))?
         .with_budget(config.budget_rules())

@@ -54,6 +54,14 @@ config:
     # both for one.
     maxCacheDiskGb: 30
     cacheTtlDays: 14
+  # The PostgreSQL pool of each API and worker Pod (#823): keep
+  # maxConnections x (api.replicas + worker.replicas) below the database's
+  # own max_connections. idleTimeoutSeconds 0 keeps idle connections open.
+  database:
+    maxConnections: 10
+    minConnections: 0
+    acquireTimeoutSeconds: 30
+    idleTimeoutSeconds: 600
   trackers:
     pollSeconds: 300
   sonar:

@@ -19,6 +19,7 @@ pub mod campaign;
 mod campaign_api;
 pub mod chatops;
 pub mod config;
+pub mod database;
 pub mod deprecations;
 pub mod eol;
 pub mod feature_gate;
