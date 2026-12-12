@@ -1,0 +1,240 @@
+//! Upgrade jobs started from the server (#809, ADR 0020): an approved
+//! recipe of the repo's `upgrade_recipes` runs first, then the agent works
+//! from what it broke. The job keeps its target in `issue_ref` as
+//! `upgrade:<recipe> <product> <cycle> <version>`.
+
+use aegis_ledger::IssueId;
+use aegis_lifecycle::{IssueInput, UpgradeRecipe};
+use aegis_store::{Job, JobSource, NewJob, RepoId};
+
+use crate::api::default_ledger_key;
+use crate::runner::Attempt;
+
+/// What an upgrade job raises, and with which of the repo's recipes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpgradeTarget {
+    /// The recipe's name in the repo's `upgrade_recipes`.
+    pub recipe: String,
+    /// The End-of-Life product: `spring-boot`, `python`.
+    pub product: String,
+    /// The cycle it is on now: `2.7`.
+    pub cycle: String,
+    /// The version it is raised to: `3.4.1`.
+    pub version: String,
+}
+
+/// One word of a ref: no leading `-`, no space, nothing but
+/// `[A-Za-z0-9._+-]`.
+fn plain(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && !text.starts_with('-')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+}
+
+impl UpgradeTarget {
+    /// Why the target cannot go in a ref.
+    pub fn check(&self) -> Result<(), String> {
+        for (what, text) in [
+            ("recipe", &self.recipe),
+            ("product", &self.product),
+            ("cycle", &self.cycle),
+            ("version", &self.version),
+        ] {
+            if !plain(text) {
+                return Err(format!("upgrade {what} `{text}` is not a plain name"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn to_ref(&self) -> String {
+        format!(
+            "upgrade:{} {} {} {}",
+            self.recipe, self.product, self.cycle, self.version
+        )
+    }
+
+    /// The target of a [`Self::to_ref`] string, checked again: the row is
+    /// data, not trusted.
+    pub fn from_ref(text: &str) -> Result<Self, String> {
+        let bad = || format!("`{text}` is not `upgrade:<recipe> <product> <cycle> <version>`");
+        let rest = text.strip_prefix("upgrade:").ok_or_else(bad)?;
+        let parts: Vec<&str> = rest.split(' ').collect();
+        let [recipe, product, cycle, version] = parts.as_slice() else {
+            return Err(bad());
+        };
+        let target = Self {
+            recipe: (*recipe).to_owned(),
+            product: (*product).to_owned(),
+            cycle: (*cycle).to_owned(),
+            version: (*version).to_owned(),
+        };
+        target.check()?;
+        Ok(target)
+    }
+
+    pub fn title(&self) -> String {
+        format!(
+            "Upgrade {} {} to {} (recipe {})",
+            self.product, self.cycle, self.version, self.recipe
+        )
+    }
+
+    fn body(&self) -> String {
+        format!(
+            "{product} {cycle} reaches its end of life. A maintainer approved \
+             the upgrade to {version}: the platform ran the approved recipe \
+             `{recipe}` first. Make the code build and the whole test suite \
+             pass on the upgraded tree.",
+            product = self.product,
+            cycle = self.cycle,
+            version = self.version,
+            recipe = self.recipe,
+        )
+    }
+}
+
+/// The recipe `name` of `recipes`, or why the repo has none by that name.
+/// A refusal, never a bug-fix job in its place.
+pub fn approved_recipe<'r>(
+    recipes: &'r [UpgradeRecipe],
+    name: Option<&str>,
+) -> Result<&'r UpgradeRecipe, String> {
+    if recipes.is_empty() {
+        return Err(
+            "no upgrade recipe is approved for this repo: add one to its \
+             `upgrade_recipes` before approving a major upgrade"
+                .into(),
+        );
+    }
+    let names = || {
+        recipes
+            .iter()
+            .map(|r| format!("`{}`", r.name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let name = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "approving a major upgrade needs the recipe to run: one of {}",
+                names()
+            )
+        })?;
+    recipes.iter().find(|r| r.name == name).ok_or_else(|| {
+        format!(
+            "no upgrade recipe `{name}` is approved for this repo: its recipes are {}",
+            names()
+        )
+    })
+}
+
+/// The `upgrade` job of `target` on `repo_id`.
+pub fn upgrade_job(repo_id: RepoId, target: &UpgradeTarget) -> Result<NewJob, String> {
+    target.check()?;
+    let issue_ref = target.to_ref();
+    let ledger_key = IssueId::parse(default_ledger_key(&issue_ref)).map_err(|e| e.to_string())?;
+    Ok(NewJob {
+        repo_id,
+        issue_ref,
+        ledger_key,
+        source: JobSource::Upgrade,
+        priority: None,
+        sla_deadline: None,
+    })
+}
+
+/// The issue of an `upgrade` job, under the job's ledger key: the
+/// platform runs the recipe it names before the agent starts.
+pub fn upgrade_issue(job: &Job) -> Result<IssueInput, Attempt> {
+    let target = UpgradeTarget::from_ref(&job.issue_ref).map_err(Attempt::Rejected)?;
+    Ok(IssueInput {
+        id: job.ledger_key.as_str().to_owned(),
+        title: target.title(),
+        body: target.body(),
+        url: String::new(),
+        base: None,
+        hidden: None,
+        kind: None,
+        cve: None,
+        upgrade: Some(target.recipe),
+        source: Some("upgrade".into()),
+        memory: String::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target() -> UpgradeTarget {
+        UpgradeTarget {
+            recipe: "boot-3".into(),
+            product: "spring-boot".into(),
+            cycle: "2.7".into(),
+            version: "3.4.1".into(),
+        }
+    }
+
+    fn recipe(name: &str) -> UpgradeRecipe {
+        UpgradeRecipe {
+            name: name.into(),
+            version: "1".into(),
+            bumps: vec![],
+            command: vec!["true".into()],
+        }
+    }
+
+    #[test]
+    fn a_target_reads_back_from_its_ref() {
+        let t = target();
+        assert_eq!(t.to_ref(), "upgrade:boot-3 spring-boot 2.7 3.4.1");
+        assert_eq!(UpgradeTarget::from_ref(&t.to_ref()).unwrap(), t);
+    }
+
+    #[test]
+    fn a_ref_that_is_not_plain_is_refused() {
+        for bad in [
+            "upgrade:boot-3 spring-boot 2.7",
+            "cve:GHSA-x a 1",
+            "upgrade:-rf spring-boot 2.7 3",
+            "upgrade:boot-3 spring boot 2.7 3",
+            "upgrade:boot-3 spring-boot 2.7 3;rm",
+        ] {
+            assert!(UpgradeTarget::from_ref(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_recipe_must_be_one_the_repo_approved() {
+        let none = approved_recipe(&[], Some("boot-3")).unwrap_err();
+        assert!(none.contains("no upgrade recipe is approved"), "{none}");
+
+        let recipes = [recipe("boot-3"), recipe("java-21")];
+        let unnamed = approved_recipe(&recipes, None).unwrap_err();
+        assert!(unnamed.contains("`boot-3`, `java-21`"), "{unnamed}");
+        let blank = approved_recipe(&recipes, Some("  ")).unwrap_err();
+        assert!(blank.contains("needs the recipe"), "{blank}");
+        let other = approved_recipe(&recipes, Some("boot-4")).unwrap_err();
+        assert!(other.contains("no upgrade recipe `boot-4`"), "{other}");
+
+        assert_eq!(
+            approved_recipe(&recipes, Some("java-21")).unwrap().name,
+            "java-21"
+        );
+    }
+
+    #[test]
+    fn an_upgrade_job_carries_its_recipe_to_the_run() {
+        let new = upgrade_job(RepoId(7), &target()).unwrap();
+        assert_eq!(new.source, JobSource::Upgrade);
+        assert_eq!(new.issue_ref, "upgrade:boot-3 spring-boot 2.7 3.4.1");
+        let key = new.ledger_key.as_str();
+        assert!(key.starts_with("UPGRADE-BOOT-3-SPRING-BOOT"), "{key}");
+    }
+}

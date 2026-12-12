@@ -535,6 +535,7 @@ impl LifecycleRunner {
                 crate::deprecations::deprecation_issue(job, &repo, &self.store).await?
             }
             (None, JobSource::Restack) => crate::feature_restack::restack_issue(job, &repo),
+            (None, JobSource::Upgrade) => crate::upgrade_job::upgrade_issue(job)?,
             (None, _) => {
                 let token = use_token(&github, TokenUse::Read).await?;
                 issue(job, &config.repo.fork.api, &token).await?
@@ -543,7 +544,11 @@ impl LifecycleRunner {
         if round.is_none()
             && !matches!(
                 job.source,
-                JobSource::Cve | JobSource::Sonar | JobSource::Apm | JobSource::Restack
+                JobSource::Cve
+                    | JobSource::Sonar
+                    | JobSource::Apm
+                    | JobSource::Restack
+                    | JobSource::Upgrade
             )
         {
             enrich_with_apm(&repo, &self.secrets, &mut issue, job.created_at).await;

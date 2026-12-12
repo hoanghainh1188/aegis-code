@@ -9,7 +9,7 @@ use askama::Template;
 use axum::Extension;
 use axum::extract::State;
 
-use super::{Me, Nonce, RepoAdmin, WebResult, render};
+use super::{Me, Nonce, RepoAdmin, WebError, WebResult, render};
 use crate::auth::Access;
 
 pub(crate) struct Row {
@@ -117,6 +117,9 @@ pub(crate) struct EolRow {
     pub is_major: bool,
     pub requires_approval: bool,
     pub can_upgrade: bool,
+    /// The repo's approved upgrade recipes an approved major upgrade can
+    /// run (#809).
+    pub recipes: Vec<String>,
 }
 
 #[derive(Template)]
@@ -148,6 +151,11 @@ pub async fn page(
         for contract in eol.contracts {
             for repo in contract.repos {
                 let can_maintain = access.can(RepoId(repo.repo_id), RepoRole::Maintainer);
+                let recipes = if can_maintain {
+                    recipe_names(&store, admin.modes(), RepoId(repo.repo_id)).await?
+                } else {
+                    Vec::new()
+                };
                 for f in repo.findings {
                     let (status_label, expired) = match f.status {
                         EolStatus::Expired { days_overdue: 0 } => ("EOL".into(), true),
@@ -179,6 +187,7 @@ pub async fn page(
                         is_major: f.is_major_upgrade,
                         requires_approval,
                         can_upgrade,
+                        recipes: recipes.clone(),
                     });
                 }
             }
@@ -199,6 +208,28 @@ pub async fn page(
         eol_rows,
         eol_warn_days,
     })
+}
+
+/// The names of the upgrade recipes approved for `repo` (#809), as its
+/// jobs will read them; none when its configuration does not build.
+async fn recipe_names(
+    store: &Store,
+    modes: &aegis_lifecycle::Modes,
+    repo: RepoId,
+) -> Result<Vec<String>, WebError> {
+    let Some(repo) = store.repo(repo).await? else {
+        return Ok(Vec::new());
+    };
+    Ok(modes
+        .run_config(&repo)
+        .map(|cfg| {
+            cfg.repo
+                .upgrade_recipes
+                .into_iter()
+                .map(|r| r.name)
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 #[cfg(test)]

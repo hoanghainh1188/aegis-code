@@ -244,6 +244,11 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "Target" => "Phiên bản đích",
         "Upgrade" => "Nâng cấp",
         "Approve major runtime upgrade" => "Duyệt nâng major runtime",
+        "Approve major upgrade" => "Duyệt nâng major",
+        "Upgrade recipe" => "Recipe nâng cấp",
+        "No upgrade recipe is approved for this repo: an approved major upgrade is refused." => {
+            "Repo này chưa có recipe nâng cấp nào được duyệt: nâng major dù đã duyệt cũng sẽ bị từ chối."
+        }
         "No expired or expiring runtime/framework found." => {
             "Không có runtime/framework nào đã hoặc sắp EOL."
         }

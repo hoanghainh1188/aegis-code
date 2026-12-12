@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use aegis_lang::ProfilePart;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::cve::run_platform_command;
@@ -15,7 +15,7 @@ use crate::{LifecycleError, RunConfig};
 
 /// One bump of `[[repo.upgrade_recipes]]`'s `bumps`, run in the root part's
 /// directory before the recipe's `command`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Bump {
     /// The project's `<parent>` version in `pom.xml` (a Spring Boot starter

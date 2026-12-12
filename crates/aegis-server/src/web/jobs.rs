@@ -439,6 +439,8 @@ struct JobHead {
     id: i64,
     repo: String,
     issue_ref: String,
+    /// Where the job came from: `github`, `cve`, `upgrade` (#809).
+    source: &'static str,
     /// The issue's title and link once a run read it (#316).
     title: Option<String>,
     issue_url: Option<String>,
@@ -507,6 +509,7 @@ async fn head_of(
         id: job.id.0,
         repo: repo.map_or(format!("repo {}", job.repo_id.0), |r| r.slug),
         issue_ref: job.issue_ref.clone(),
+        source: job.source.as_str(),
         title: record.issue_title.clone(),
         issue_url: issue_link(record),
         ledger_key: job.ledger_key.as_str().to_owned(),

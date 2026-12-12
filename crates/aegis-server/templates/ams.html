@@ -89,6 +89,19 @@
             <input type="hidden" name="is_major" value="{{ e.is_major }}">
             {% if e.requires_approval %}
             <label><input type="checkbox" name="approve_major" value="true" required> {{ crate::t("Approve major runtime upgrade") }}</label>
+            {% else if e.is_major %}
+            <label><input type="checkbox" name="approve_major" value="true"> {{ crate::t("Approve major upgrade") }}</label>
+            {% endif %}
+            {% if e.is_major %}
+            {% if e.recipes.is_empty() %}
+            <p class="note">{{ crate::t("No upgrade recipe is approved for this repo: an approved major upgrade is refused.") }}</p>
+            {% else %}
+            <label>{{ crate::t("Upgrade recipe") }}
+              <select name="recipe">
+                {% for r in e.recipes %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+              </select>
+            </label>
+            {% endif %}
             {% endif %}
             <button type="submit">{{ crate::t("Create upgrade job") }}</button>
           </form>

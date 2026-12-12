@@ -246,6 +246,11 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
         "Target" => "対象バージョン",
         "Upgrade" => "アップグレード",
         "Approve major runtime upgrade" => "ランタイムのメジャーアップグレードを承認",
+        "Approve major upgrade" => "メジャーアップグレードを承認",
+        "Upgrade recipe" => "アップグレードレシピ",
+        "No upgrade recipe is approved for this repo: an approved major upgrade is refused." => {
+            "このリポジトリには承認済みのアップグレードレシピがありません。メジャーアップグレードを承認しても拒否されます。"
+        }
         "No expired or expiring runtime/framework found." => {
             "EOL 済みまたは間もなく EOL となるランタイム・フレームワークはありません。"
         }
