@@ -15,7 +15,7 @@ use std::path::Path;
 use aegis_gate::MajorUpgrade;
 use aegis_lang::{ProfilePart, glob_match};
 use aegis_pr::ChangeNote;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::answer::{FinalAnswer, Status};
@@ -29,7 +29,7 @@ const MAX_BODY_CHARS: usize = 20_000;
 /// A recipe a person approved for the repo (`[[repo.upgrade_recipes]]`).
 /// Only the repo's configuration names one: a job picks it by name, never
 /// by command.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpgradeRecipe {
     /// What an upgrade job names it by: `spring-boot-3`.
@@ -37,11 +37,11 @@ pub struct UpgradeRecipe {
     /// The version that was approved, recorded in the ledger with each run.
     pub version: String,
     /// The version bumps the platform makes first (#754), in order.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bumps: Vec<Bump>,
     /// The argv run after the bumps, in the root part's directory of the
     /// job's tree; empty when the bumps are the whole recipe.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
 }
 

@@ -156,7 +156,9 @@ fn bare_fixture_repo_reports_eol_runtime_and_builds_cve_upgrade_job() {
             kind: py.component.kind,
             is_major: py.is_major_upgrade,
             approve_major: false,
+            recipe: None,
         },
+        &[],
     )
     .unwrap();
     assert_eq!(job.source, JobSource::Cve);
@@ -188,7 +190,9 @@ fn bare_fixture_repo_reports_eol_runtime_and_builds_cve_upgrade_job() {
                 kind: ComponentKind::Runtime,
                 is_major: true,
                 approve_major: false,
-            }
+                recipe: None,
+            },
+            &[],
         )
         .is_err()
     );
@@ -236,11 +240,20 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
                     "name": "web",
                     "token_env": "AEGIS_TEST_FORK_TOKEN",
                 },
+                "upgrade_recipes": [{
+                    "name": "node-22",
+                    "version": "2026.12",
+                    "command": ["npx", "npm-check-updates", "-u"],
+                }],
             }),
         })
         .await
         .unwrap();
-    let expected_clone = m.run_config(&repo).unwrap().repo.path;
+    let run_config = m.run_config(&repo).unwrap();
+    // The worker reads the repo's approved recipes from its settings (#809).
+    assert_eq!(run_config.repo.upgrade_recipes.len(), 1);
+    assert_eq!(run_config.repo.upgrade_recipes[0].name, "node-22");
+    let expected_clone = run_config.repo.path;
     let bare = bare_fixture_repo(
         &tmp.0,
         "acme-web-src",
@@ -323,8 +336,89 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
         "cve:EOL-nextjs-13 next 15.2.4"
     );
 
-    // 4. Approved major runtime upgrade succeeds and creates a CVE job.
+    // 4. An approved major upgrade runs one of the repo's approved
+    // recipes (#809): none named, or one it does not have, is refused
+    // rather than queued as a bug fix.
+    let approve = |recipe: Option<&str>| {
+        json!({
+            "product": "nodejs",
+            "cycle": "18",
+            "package": "nodejs",
+            "version": "22.14.0",
+            "kind": "runtime",
+            "is_major": true,
+            "approve_major": true,
+            "recipe": recipe,
+        })
+    };
+    let path = format!("/api/v1/repos/{}/eol-upgrade", repo.id.0);
+    for (recipe, says) in [
+        (None, "needs the recipe to run: one of `node-22`"),
+        (Some("node-24"), "no upgrade recipe `node-24` is approved"),
+    ] {
+        let (status, refused) = api(&app, &maintainer, "POST", &path, Some(approve(recipe))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert!(refused.to_string().contains(says), "{refused}");
+    }
+
+    // 5. With its recipe it is an `upgrade` job.
     let (status, created_rt) = api(
+        &app,
+        &maintainer,
+        "POST",
+        &path,
+        Some(approve(Some("node-22"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created_rt}");
+    assert_eq!(created_rt["data"]["source"], "upgrade");
+    assert_eq!(
+        created_rt["data"]["issue_ref"],
+        "upgrade:node-22 nodejs 18 22.14.0"
+    );
+
+    // Its worker runs the recipe before the agent: the issue names it.
+    let id = aegis_store::JobId(created_rt["data"]["id"].as_i64().unwrap());
+    let job = s.job(id).await.unwrap().unwrap();
+    let issue = aegis_server::upgrade_job::upgrade_issue(&job).unwrap();
+    assert_eq!(issue.upgrade.as_deref(), Some("node-22"));
+    assert_eq!(issue.source.as_deref(), Some("upgrade"));
+    assert!(issue.cve.is_none());
+    assert_eq!(issue.id, job.ledger_key.as_str());
+}
+
+/// A repo with no approved recipe gets a refusal, not a job, when a major
+/// upgrade is approved (#809).
+#[tokio::test]
+async fn an_approved_major_upgrade_on_a_repo_without_recipes_is_refused() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    let tmp = scratch("no-recipes");
+    let repo = s
+        .create_repo(&NewRepo {
+            slug: "acme-api".into(),
+            url: "https://example.com/acme/api.git".into(),
+            default_branch: "main".into(),
+            language: "typescript".into(),
+            mode: ModeName::POC,
+            max_concurrent_jobs: 1,
+            config: json!({
+                "sonar": null,
+                "fork": {
+                    "owner": "acme",
+                    "name": "api",
+                    "token_env": "AEGIS_TEST_FORK_TOKEN",
+                },
+            }),
+        })
+        .await
+        .unwrap();
+    let admin = RepoAdmin::new(modes(&tmp.0), Secrets::none());
+    let app = router_with(s.clone(), common::auth(s), Some(admin));
+    let maintainer = common::token(s, "mai").await;
+    common::grant(s, "mai", repo.id, RepoRole::Maintainer).await;
+
+    let (status, refused) = api(
         &app,
         &maintainer,
         "POST",
@@ -336,13 +430,24 @@ async fn eol_report_lists_fixture_repo_and_one_click_creates_cve_upgrade_job() {
             "version": "22.14.0",
             "kind": "runtime",
             "is_major": true,
-            "approve_major": true
+            "approve_major": true,
+            "recipe": "node-22",
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{created_rt}");
-    assert_eq!(
-        created_rt["data"]["issue_ref"],
-        "cve:EOL-nodejs-18 nodejs 22.14.0"
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .contains("no upgrade recipe is approved for this repo"),
+        "{refused}"
     );
+    let jobs = s
+        .list_jobs(
+            &aegis_store::JobFilter::default(),
+            aegis_store::Page::first(10),
+        )
+        .await
+        .unwrap();
+    assert!(jobs.items.is_empty(), "{:?}", jobs.items);
 }

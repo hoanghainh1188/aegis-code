@@ -231,6 +231,11 @@ pub struct RepoSettings {
     /// `[[repo.sidecars]]` of a run configuration.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sidecars: Vec<aegis_gate::SidecarSpec>,
+    /// The upgrade recipes a person approved for it (#809), as
+    /// `[[repo.upgrade_recipes]]`: an upgrade job, started when a major
+    /// EOL proposal is approved, names one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upgrade_recipes: Vec<crate::UpgradeRecipe>,
     /// The language of its PRs, review replies, diagnoses and issue
     /// comments (#589); its tenant's `default_locale`, then the server's
     /// `[web] default_locale`, when unset.
@@ -647,7 +652,7 @@ impl Modes {
                 // A path on the gate's host is the operator's to name, in
                 // the file configuration, not a tenant's in the API (#745).
                 tofu_state: None,
-                upgrade_recipes: vec![],
+                upgrade_recipes: settings.upgrade_recipes,
                 triage_lane: settings.triage_lane,
                 feature_lane: settings.feature_lane,
                 sidecars: settings.sidecars,

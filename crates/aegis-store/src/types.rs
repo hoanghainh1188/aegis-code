@@ -119,6 +119,9 @@ text_enum! {
     /// `deprecation`: the repo's deprecation warnings, fixed as a batch on
     /// its schedule (#705). `restack`: a feature's stacked PRs moved onto
     /// the part below them after it changed or was merged (#702).
+    /// `upgrade`: an approved upgrade recipe run by the platform first,
+    /// then the agent (#809), its target in `issue_ref` as
+    /// `upgrade:<recipe> <product> <cycle> <version>`.
     JobSource {
         Cli = "cli",
         Github = "github",
@@ -134,6 +137,7 @@ text_enum! {
         Apm = "apm",
         Deprecation = "deprecation",
         Restack = "restack",
+        Upgrade = "upgrade",
     }
 }
 

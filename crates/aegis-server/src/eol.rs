@@ -104,18 +104,95 @@ pub struct EolUpgradeRequest {
     #[serde(default)]
     pub is_major: bool,
     /// Must be `true` when `kind == ComponentKind::Runtime && is_major`.
+    /// An approved major upgrade runs as an `upgrade` job (#809).
     #[serde(default)]
     pub approve_major: bool,
+    /// The repo's approved recipe an approved major upgrade runs first
+    /// (#809), by its name in the repo's `upgrade_recipes`.
+    #[serde(default)]
+    pub recipe: Option<String>,
 }
 
-/// Validates an EOL upgrade request and builds the corresponding CVE-lane
-/// [`NewJob`] (#707). Refuses unapproved major runtime upgrades.
-pub fn build_eol_upgrade_job(repo_id: RepoId, req: &EolUpgradeRequest) -> Result<NewJob, String> {
+impl EolUpgradeRequest {
+    /// Whether it runs as an `upgrade` job (#809): a major upgrade a
+    /// maintainer approved. Anything else is a CVE-lane raise.
+    pub fn is_approved_major(&self) -> bool {
+        self.is_major && self.approve_major
+    }
+}
+
+/// Why an EOL upgrade job was not queued.
+#[derive(Debug)]
+pub enum EolJobError {
+    /// The request, or the repo's recipes, refuse it: the reason.
+    Refused(String),
+    Store(StoreError),
+}
+
+impl From<StoreError> for EolJobError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// The job an EOL upgrade request queues on `repo_id` (#707, #809). An
+/// approved major upgrade reads the repo's approved recipes from its
+/// configuration, as its worker will: without `modes`, or with no recipe
+/// by the name it gives, it is refused rather than queued as a bug fix.
+pub async fn eol_upgrade_job(
+    store: &Store,
+    modes: Option<&Modes>,
+    repo_id: RepoId,
+    req: &EolUpgradeRequest,
+) -> Result<NewJob, EolJobError> {
+    let recipes = if req.is_approved_major() {
+        let modes = modes.ok_or_else(|| {
+            EolJobError::Refused(
+                "this server has no repo configuration to read the repo's upgrade recipes from"
+                    .into(),
+            )
+        })?;
+        let repo = store
+            .repo(repo_id)
+            .await?
+            .ok_or_else(|| EolJobError::Refused(format!("no repo with id {}", repo_id.0)))?;
+        modes
+            .run_config(&repo)
+            .map_err(|e| EolJobError::Refused(e.to_string()))?
+            .repo
+            .upgrade_recipes
+    } else {
+        Vec::new()
+    };
+    build_eol_upgrade_job(repo_id, req, &recipes).map_err(EolJobError::Refused)
+}
+
+/// Validates an EOL upgrade request and builds its [`NewJob`] (#707):
+/// refuses unapproved major runtime upgrades. An approved major upgrade is
+/// an `upgrade` job running the recipe it names of `recipes`, the repo's
+/// approved ones (#809); anything else is a CVE-lane raise.
+pub fn build_eol_upgrade_job(
+    repo_id: RepoId,
+    req: &EolUpgradeRequest,
+    recipes: &[aegis_lifecycle::UpgradeRecipe],
+) -> Result<NewJob, String> {
     if req.kind == ComponentKind::Runtime && req.is_major && !req.approve_major {
         return Err(format!(
             "upgrading runtime `{}` across a major version to `{}` requires explicit approval",
             req.product, req.version
         ));
+    }
+    if req.is_approved_major() {
+        let recipe = crate::upgrade_job::approved_recipe(recipes, req.recipe.as_deref())?;
+        return crate::upgrade_job::upgrade_job(
+            repo_id,
+            &crate::upgrade_job::UpgradeTarget {
+                recipe: recipe.name.clone(),
+                product: req.product.trim().to_owned(),
+                cycle: req.cycle.trim().to_owned(),
+                version: req.version.trim().to_owned(),
+            },
+        );
     }
     let advisory = format!(
         "EOL-{}-{}",
@@ -399,17 +476,48 @@ mod tests {
             kind: ComponentKind::Runtime,
             is_major: true,
             approve_major: false,
+            recipe: Some("node-24".into()),
         };
-        let err = build_eol_upgrade_job(RepoId(1), &req).unwrap_err();
+        let err = build_eol_upgrade_job(RepoId(1), &req, &[recipe("node-24")]).unwrap_err();
         assert!(err.contains("requires explicit approval"), "{err}");
 
         let approved = EolUpgradeRequest {
             approve_major: true,
             ..req
         };
-        let job = build_eol_upgrade_job(RepoId(1), &approved).unwrap();
-        assert_eq!(job.source, aegis_store::JobSource::Cve);
-        assert_eq!(job.issue_ref, "cve:EOL-nodejs-18 nodejs 24.0.0");
+        let job = build_eol_upgrade_job(RepoId(1), &approved, &[recipe("node-24")]).unwrap();
+        assert_eq!(job.source, aegis_store::JobSource::Upgrade);
+        assert_eq!(job.issue_ref, "upgrade:node-24 nodejs 18 24.0.0");
+    }
+
+    fn recipe(name: &str) -> aegis_lifecycle::UpgradeRecipe {
+        aegis_lifecycle::UpgradeRecipe {
+            name: name.into(),
+            version: "1".into(),
+            bumps: vec![],
+            command: vec!["true".into()],
+        }
+    }
+
+    #[test]
+    fn an_approved_major_upgrade_without_a_matching_recipe_is_refused() {
+        let boot = EolUpgradeRequest {
+            product: "spring-boot".into(),
+            cycle: "2.7".into(),
+            package: "org.springframework.boot:spring-boot".into(),
+            version: "3.4.1".into(),
+            kind: ComponentKind::Framework,
+            is_major: true,
+            approve_major: true,
+            recipe: Some("boot-3".into()),
+        };
+        let none = build_eol_upgrade_job(RepoId(3), &boot, &[]).unwrap_err();
+        assert!(none.contains("no upgrade recipe is approved"), "{none}");
+        let other = build_eol_upgrade_job(RepoId(3), &boot, &[recipe("java-21")]).unwrap_err();
+        assert!(other.contains("no upgrade recipe `boot-3`"), "{other}");
+        let job = build_eol_upgrade_job(RepoId(3), &boot, &[recipe("boot-3")]).unwrap();
+        assert_eq!(job.source, aegis_store::JobSource::Upgrade);
+        assert_eq!(job.issue_ref, "upgrade:boot-3 spring-boot 2.7 3.4.1");
     }
 
     #[test]
@@ -422,8 +530,9 @@ mod tests {
             kind: ComponentKind::Runtime,
             is_major: false,
             approve_major: false,
+            recipe: None,
         };
-        let job = build_eol_upgrade_job(RepoId(2), &py).unwrap();
+        let job = build_eol_upgrade_job(RepoId(2), &py, &[]).unwrap();
         assert_eq!(job.issue_ref, "cve:EOL-python-3.8 python 3.13.3");
 
         let django = EolUpgradeRequest {
@@ -434,8 +543,9 @@ mod tests {
             kind: ComponentKind::Framework,
             is_major: true,
             approve_major: false,
+            recipe: None,
         };
-        let job = build_eol_upgrade_job(RepoId(2), &django).unwrap();
+        let job = build_eol_upgrade_job(RepoId(2), &django, &[]).unwrap();
         assert_eq!(job.issue_ref, "cve:EOL-django-3.2 django 5.2.0");
     }
 }

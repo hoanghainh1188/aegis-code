@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use serde::Deserialize;
 
-use super::{WebError, WebResult, job_for};
+use super::{RepoAdmin, WebError, WebResult, job_for};
 use crate::api::{CreateCveJob, cve_job, new_job};
 use crate::auth::Access;
 
@@ -212,14 +212,20 @@ pub struct CreateEolUpgradeForm {
     is_major: bool,
     #[serde(default)]
     approve_major: bool,
+    /// The repo's approved upgrade recipe, for an approved major upgrade
+    /// (#809).
+    #[serde(default)]
+    recipe: Option<String>,
 }
 
 /// Opens a CVE-lane upgrade job for an EOL runtime/framework finding from the
 /// AMS dashboard (#707): maintainers only; major runtime upgrades require
-/// explicit approval (`approve_major = true`).
+/// explicit approval (`approve_major = true`). An approved major upgrade
+/// is an `upgrade` job running the recipe it names (#809).
 pub async fn create_eol_upgrade(
     State(store): State<Store>,
     Extension(access): Extension<Access>,
+    Extension(repos): Extension<Option<RepoAdmin>>,
     Form(form): Form<CreateEolUpgradeForm>,
 ) -> WebResult {
     let repo_id = RepoId(form.repo_id);
@@ -240,9 +246,15 @@ pub async fn create_eol_upgrade(
         kind: form.kind,
         is_major: form.is_major,
         approve_major: form.approve_major,
+        recipe: form.recipe,
     };
-    let new = crate::eol::build_eol_upgrade_job(repo_id, &req)
-        .map_err(|why| WebError::new(StatusCode::BAD_REQUEST, why))?;
+    let modes = repos.as_ref().map(RepoAdmin::modes);
+    let new = crate::eol::eol_upgrade_job(&store, modes, repo_id, &req)
+        .await
+        .map_err(|e| match e {
+            crate::eol::EolJobError::Refused(why) => WebError::new(StatusCode::BAD_REQUEST, why),
+            crate::eol::EolJobError::Store(e) => WebError::from(e),
+        })?;
     let job = store.create_job_by(&new, &access.actor).await?;
     Ok(to_job(job.id, Done::Created))
 }

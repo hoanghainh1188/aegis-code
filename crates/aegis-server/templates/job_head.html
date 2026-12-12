@@ -7,6 +7,7 @@
   <h1 id="job-heading">{{ crate::t("Job #") }}{{ head.id }} <span class="status s-{{ head.status }}">{{ crate::web::labels::status(head.status) }}</span></h1>
   {% if let Some(t) = head.title %}<p class="job-title">{{ t }}</p>{% endif %}
   <dl class="facts">
+    <div><dt>{{ crate::t("Source") }}</dt><dd><code>{{ head.source }}</code></dd></div>
     <div><dt>{{ crate::t("Outcome") }}</dt><dd>{{ head.outcome }}</dd></div>
     <div><dt>{{ crate::t("Model tiers") }}</dt><dd>{{ head.tiers }}</dd></div>
     <div><dt>{{ crate::t("Model calls") }}</dt><dd>{{ head.model_calls }}</dd></div>

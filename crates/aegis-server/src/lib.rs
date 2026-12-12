@@ -40,6 +40,7 @@ pub mod tenant_cli;
 pub mod tracker;
 #[cfg(unix)]
 pub mod umask;
+pub mod upgrade_job;
 pub mod web;
 pub mod webhook;
 pub mod when;

@@ -589,6 +589,12 @@ async fn eol_report(
 async fn create_eol_upgrade(
     State(store): State<Store>,
     Extension(access): Extension<Access>,
+    Extension(eol_ctx): Extension<
+        Option<(
+            std::sync::Arc<aegis_lifecycle::Modes>,
+            crate::eol::EolService,
+        )>,
+    >,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<crate::eol::EolUpgradeRequest>, JsonRejection>,
 ) -> ApiResult {
@@ -598,7 +604,13 @@ async fn create_eol_upgrade(
     if !access.can(repo_id, RepoRole::Maintainer) {
         return Err(ApiError::forbidden(repo_id, RepoRole::Maintainer));
     }
-    let new = crate::eol::build_eol_upgrade_job(repo_id, &body).map_err(ApiError::invalid)?;
+    let modes = eol_ctx.as_ref().map(|(modes, _)| modes.as_ref());
+    let new = crate::eol::eol_upgrade_job(&store, modes, repo_id, &body)
+        .await
+        .map_err(|e| match e {
+            crate::eol::EolJobError::Refused(why) => ApiError::invalid(why),
+            crate::eol::EolJobError::Store(e) => ApiError::from(e),
+        })?;
     let job = store.create_job_by(&new, &access.actor).await?;
     Ok(ok(StatusCode::CREATED, JobView::from(job)))
 }
