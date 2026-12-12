@@ -12,6 +12,7 @@ mod ai;
 pub(crate) mod ams;
 mod audit;
 mod budget;
+mod campaigns;
 mod connection;
 pub(crate) mod dashboard;
 mod fonts;
@@ -109,6 +110,8 @@ pub fn router(auth: Auth, repos: Option<RepoAdmin>) -> Router<Store> {
         .route("/auth/signed-out", get(oidc::signed_out))
         .route("/", get(dashboard::page))
         .route("/ams", get(ams::page))
+        .route("/campaigns", get(campaigns::page))
+        .route("/campaigns/{id}/publish", post(campaigns::publish))
         .route("/reports/pilot", get(pilot::page))
         .route("/reports/pilot.md", get(pilot::markdown))
         .route("/reports/pilot.csv", get(pilot::csv))

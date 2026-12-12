@@ -12,6 +12,7 @@ mod ams;
 mod anomalies;
 mod audit;
 mod budget;
+mod campaigns;
 mod clones;
 mod dag;
 mod deliveries;
@@ -58,6 +59,9 @@ pub use ams::{AmsReport, AmsRow};
 pub use anomalies::{AnomalyLimits, AnomalySkipped, FIX_SUFFIX as ANOMALY_FIX_SUFFIX, NewAnomaly};
 pub use audit::{Actor, AuditEntry, AuditFilter};
 pub use budget::{BUDGET_SPENT, BudgetRules, BudgetState, RepoBudget};
+pub use campaigns::{
+    Campaign, CampaignConsumer, CampaignId, CampaignState, MAX_CAMPAIGN_CONSUMERS, NewCampaign,
+};
 pub use clones::{CloneState, MAX_CLONE_LOG_BYTES, RepoClone};
 pub use dag::{JobLinks, MAX_SUB_JOBS};
 pub use design_gate::{

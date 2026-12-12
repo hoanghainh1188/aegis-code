@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ crate::t("Upgrade campaigns") }}{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="campaigns-heading">
+  <p class="eyebrow">{{ crate::t("Cross-repo upgrades") }}</p>
+  <h1 id="campaigns-heading">{{ crate::t("Upgrade campaigns") }}</h1>
+  <p class="note">{{ crate::t("A library's release, rolled out to the repos that use it. The library's PR comes first; once a person has merged and published it, each consumer repo gets its own upgrade job and PR, under the campaign's budget. One failing stops none of the others. aegis never merges or publishes.") }}</p>
+  {% if published %}<p class="notice" role="status">{{ crate::t("The consumers' upgrade jobs are queued.") }}</p>{% endif %}
+</section>
+
+{% for r in rows %}
+<section aria-labelledby="campaign-{{ r.view.id }}" class="band">
+  <h2 id="campaign-{{ r.view.id }}">{{ r.view.name }}</h2>
+  <dl class="facts">
+    <div><dt>{{ crate::t("Release") }}</dt><dd><code>{{ r.view.library }}</code> {{ r.view.from_version }} → {{ r.view.to_version }}</dd></div>
+    <div><dt>{{ crate::t("Recipe") }}</dt><dd><code>{{ r.view.recipe }}</code></dd></div>
+    <div><dt>{{ crate::t("Status") }}</dt><dd>
+      {%- if r.view.state == "library" %}{{ crate::t("Waiting for the library's PR to be merged") }}
+      {%- else if r.view.state == "library_merged" %}{{ crate::t("Library merged; waiting for it to be published") }}
+      {%- else %}{{ crate::t("Consumers' jobs queued") }}{% endif %}</dd></div>
+    <div><dt>{{ crate::t("Spent") }}</dt><dd{% if r.over %} class="bad"{% endif %}>{{ r.spent }} / {{ r.budget }}</dd></div>
+  </dl>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">{{ crate::t("Repo") }}</th><th scope="col">{{ crate::t("Job") }}</th><th scope="col">{{ crate::t("Status") }}</th><th scope="col">PR</th></tr></thead>
+    <tbody>
+      <tr>
+        <th scope="row">{{ r.view.library_repo }} <span class="hint">{{ crate::t("library") }}</span></th>
+        {% if let Some(j) = r.view.library_job %}
+        <td><a href="/jobs/{{ j.id }}">#{{ j.id }}</a></td>
+        <td>{{ j.status }}{% if let Some(why) = j.reason %} <span class="hint">{{ why }}</span>{% endif %}</td>
+        <td>{% if let Some(url) = j.pr_url %}<a href="{{ url }}">{{ url }}</a>{% endif %}</td>
+        {% else %}
+        <td colspan="3" class="empty">{{ crate::t("Made by people") }}</td>
+        {% endif %}
+      </tr>
+      {% for c in r.view.consumers %}
+      <tr>
+        <th scope="row">{{ c.repo }}</th>
+        {% if let Some(j) = c.job %}
+        <td><a href="/jobs/{{ j.id }}">#{{ j.id }}</a></td>
+        <td>{{ j.status }}{% if let Some(why) = j.reason %} <span class="hint">{{ why }}</span>{% endif %}</td>
+        <td>{% if let Some(url) = j.pr_url %}<a href="{{ url }}">{{ url }}</a>{% endif %}</td>
+        {% else %}
+        <td colspan="3" class="empty">{{ crate::t("Not queued yet") }}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if r.can_publish %}
+  <form method="post" action="/campaigns/{{ r.view.id }}/publish" class="inline">
+    {% include "form_guard.html" %}
+    <button type="submit">{{ crate::t("Library merged and published") }}</button>
+  </form>
+  <p class="note">{{ crate::t("Press it once a person has merged the library's PR and published its release: one upgrade job is queued per consumer repo.") }}</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="band">
+  <p class="empty">{{ crate::t("No upgrade campaign yet. A maintainer of every repo makes one through the API.") }}</p>
+</section>
+{% endfor %}
+{% endblock %}

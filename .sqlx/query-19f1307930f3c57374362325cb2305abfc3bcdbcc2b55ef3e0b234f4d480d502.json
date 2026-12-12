@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(e.cost_usd), 0) AS \"spent!\"\n                   FROM ledger_events e JOIN jobs j ON j.ledger_key = e.ledger_key\n                   WHERE j.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "spent!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "19f1307930f3c57374362325cb2305abfc3bcdbcc2b55ef3e0b234f4d480d502"
+}

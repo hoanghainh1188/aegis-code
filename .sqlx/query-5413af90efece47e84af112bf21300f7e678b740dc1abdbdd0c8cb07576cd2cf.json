@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upgrade_campaign_consumers SET job_id = $3\n                     WHERE campaign_id = $1 AND repo_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5413af90efece47e84af112bf21300f7e678b740dc1abdbdd0c8cb07576cd2cf"
+}

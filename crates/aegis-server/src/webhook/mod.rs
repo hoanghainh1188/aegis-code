@@ -1233,6 +1233,9 @@ async fn pr_merged(
         return skip;
     }
     restack_after_merge(hooks, source, delivery, merged).await;
+    // An upgrade campaign's library merged (#757): its consumers wait for a
+    // person to say the release is published.
+    crate::campaign::library_merged(&hooks.store, pr_url).await;
     let actor = aegis_store::Actor::webhook(source.as_str());
     let modes = hooks.config.modes.as_deref();
     let extracted = crate::memory::extract_and_store_merged_pr(

@@ -1,7 +1,8 @@
 //! Upgrade jobs started from the server (#809, ADR 0020): an approved
 //! recipe of the repo's `upgrade_recipes` runs first, then the agent works
 //! from what it broke. The job keeps its target in `issue_ref` as
-//! `upgrade:<recipe> <product> <cycle> <version>`.
+//! `upgrade:<recipe> <product> <cycle> <version>`, and a campaign's job
+//! (#757) adds ` campaign-<id>`.
 
 use aegis_ledger::IssueId;
 use aegis_lifecycle::{IssueInput, UpgradeRecipe};
@@ -21,6 +22,9 @@ pub struct UpgradeTarget {
     pub cycle: String,
     /// The version it is raised to: `3.4.1`.
     pub version: String,
+    /// The campaign that rolls a library's release out (#757): `product`
+    /// is the library, `cycle` the release it leaves.
+    pub campaign: Option<i64>,
 }
 
 /// One word of a ref: no leading `-`, no space, nothing but
@@ -51,8 +55,12 @@ impl UpgradeTarget {
     }
 
     pub fn to_ref(&self) -> String {
+        let campaign = self
+            .campaign
+            .map(|c| format!(" campaign-{c}"))
+            .unwrap_or_default();
         format!(
-            "upgrade:{} {} {} {}",
+            "upgrade:{} {} {} {}{campaign}",
             self.recipe, self.product, self.cycle, self.version
         )
     }
@@ -60,17 +68,31 @@ impl UpgradeTarget {
     /// The target of a [`Self::to_ref`] string, checked again: the row is
     /// data, not trusted.
     pub fn from_ref(text: &str) -> Result<Self, String> {
-        let bad = || format!("`{text}` is not `upgrade:<recipe> <product> <cycle> <version>`");
+        let bad = || {
+            format!(
+                "`{text}` is not `upgrade:<recipe> <product> <cycle> <version> [campaign-<id>]`"
+            )
+        };
         let rest = text.strip_prefix("upgrade:").ok_or_else(bad)?;
         let parts: Vec<&str> = rest.split(' ').collect();
-        let [recipe, product, cycle, version] = parts.as_slice() else {
-            return Err(bad());
+        let (recipe, product, cycle, version, campaign) = match parts.as_slice() {
+            [r, p, c, v] => (r, p, c, v, None),
+            [r, p, c, v, tail] => {
+                let id = tail
+                    .strip_prefix("campaign-")
+                    .filter(|n| !n.starts_with('0') && n.len() <= 18)
+                    .and_then(|n| n.parse::<i64>().ok())
+                    .ok_or_else(bad)?;
+                (r, p, c, v, Some(id))
+            }
+            _ => return Err(bad()),
         };
         let target = Self {
             recipe: (*recipe).to_owned(),
             product: (*product).to_owned(),
             cycle: (*cycle).to_owned(),
             version: (*version).to_owned(),
+            campaign,
         };
         target.check()?;
         Ok(target)
@@ -84,6 +106,18 @@ impl UpgradeTarget {
     }
 
     fn body(&self) -> String {
+        if let Some(campaign) = self.campaign {
+            return format!(
+                "The library {product} has released {version}; this repo is on {cycle}. \
+                 Upgrade campaign {campaign} rolls the release out: the platform ran the \
+                 approved recipe `{recipe}` first. Make the code build and the whole \
+                 test suite pass on the upgraded tree.",
+                product = self.product,
+                cycle = self.cycle,
+                version = self.version,
+                recipe = self.recipe,
+            );
+        }
         format!(
             "{product} {cycle} reaches its end of life. A maintainer approved \
              the upgrade to {version}: the platform ran the approved recipe \
@@ -178,6 +212,7 @@ mod tests {
             product: "spring-boot".into(),
             cycle: "2.7".into(),
             version: "3.4.1".into(),
+            campaign: None,
         }
     }
 
@@ -195,6 +230,16 @@ mod tests {
         let t = target();
         assert_eq!(t.to_ref(), "upgrade:boot-3 spring-boot 2.7 3.4.1");
         assert_eq!(UpgradeTarget::from_ref(&t.to_ref()).unwrap(), t);
+        let c = UpgradeTarget {
+            campaign: Some(12),
+            ..target()
+        };
+        assert_eq!(
+            c.to_ref(),
+            "upgrade:boot-3 spring-boot 2.7 3.4.1 campaign-12"
+        );
+        assert_eq!(UpgradeTarget::from_ref(&c.to_ref()).unwrap(), c);
+        assert!(c.body().contains("Upgrade campaign 12"));
     }
 
     #[test]
@@ -205,6 +250,9 @@ mod tests {
             "upgrade:-rf spring-boot 2.7 3",
             "upgrade:boot-3 spring boot 2.7 3",
             "upgrade:boot-3 spring-boot 2.7 3;rm",
+            "upgrade:boot-3 spring-boot 2.7 3 campaign-x",
+            "upgrade:boot-3 spring-boot 2.7 3 campaign-012",
+            "upgrade:boot-3 spring-boot 2.7 3 more words",
         ] {
             assert!(UpgradeTarget::from_ref(bad).is_err(), "{bad}");
         }

@@ -3,6 +3,7 @@
 
 mod ams;
 mod anomalies;
+mod campaigns;
 mod deliveries;
 mod feature_dag;
 mod feature_plans;

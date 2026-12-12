@@ -780,6 +780,30 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
             "Email này đã gắn với tài khoản khác, hoặc SSO chưa xác minh nó."
         }
         "Signed out." => "Đã đăng xuất.",
+        "Campaigns" => "Campaign",
+        "Upgrade campaigns" => "Campaign nâng cấp",
+        "Cross-repo upgrades" => "Nâng cấp nhiều repo",
+        "A library's release, rolled out to the repos that use it. The library's PR comes first; once a person has merged and published it, each consumer repo gets its own upgrade job and PR, under the campaign's budget. One failing stops none of the others. aegis never merges or publishes." => {
+            "Một bản phát hành của thư viện, được đưa tới các repo dùng nó. PR của thư viện đi trước; khi có người đã merge và publish nó, mỗi repo dùng thư viện nhận job nâng cấp và PR riêng, trong ngân sách của campaign. Một repo thất bại không chặn các repo khác. aegis không bao giờ tự merge hay publish."
+        }
+        "The consumers' upgrade jobs are queued." => {
+            "Các job nâng cấp của những repo dùng thư viện đã được xếp hàng."
+        }
+        "Release" => "Bản phát hành",
+        "Recipe" => "Recipe",
+        "Waiting for the library's PR to be merged" => "Đang chờ PR của thư viện được merge",
+        "Library merged; waiting for it to be published" => "Thư viện đã merge; đang chờ publish",
+        "Consumers' jobs queued" => "Đã xếp hàng job cho các repo dùng thư viện",
+        "library" => "thư viện",
+        "Made by people" => "Do người làm",
+        "Not queued yet" => "Chưa xếp hàng",
+        "Library merged and published" => "Thư viện đã merge và publish",
+        "Press it once a person has merged the library's PR and published its release: one upgrade job is queued per consumer repo." => {
+            "Bấm khi đã có người merge PR của thư viện và publish bản phát hành: mỗi repo dùng thư viện được xếp một job nâng cấp."
+        }
+        "No upgrade campaign yet. A maintainer of every repo makes one through the API." => {
+            "Chưa có campaign nâng cấp nào. Maintainer của mọi repo liên quan tạo campaign qua API."
+        }
         _ => return None,
     })
 }
