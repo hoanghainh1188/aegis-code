@@ -191,6 +191,7 @@ pub fn build_eol_upgrade_job(
                 product: req.product.trim().to_owned(),
                 cycle: req.cycle.trim().to_owned(),
                 version: req.version.trim().to_owned(),
+                campaign: None,
             },
         );
     }

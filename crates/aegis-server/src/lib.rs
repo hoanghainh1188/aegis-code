@@ -15,6 +15,8 @@ pub fn t(en: &'static str) -> &'static str {
 
 pub mod auth;
 pub mod cache_sweeper;
+pub mod campaign;
+mod campaign_api;
 pub mod chatops;
 pub mod config;
 pub mod deprecations;

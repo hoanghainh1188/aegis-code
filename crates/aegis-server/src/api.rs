@@ -69,10 +69,22 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
     )> = repo_admin
         .as_ref()
         .map(|r| (r.shared_modes(), r.eol().clone()));
+    // The repos' upgrade recipes, for campaigns (#757).
+    let campaign_modes: crate::campaign_api::CampaignModes =
+        eol_ctx.as_ref().map(|(modes, _)| modes.clone());
     let api = Router::new()
         .route("/api/v1/jobs", post(create_job).get(list_jobs))
         .route("/api/v1/repos/{id}/cve-jobs", post(create_cve_job))
         .route("/api/v1/repos/{id}/eol-upgrade", post(create_eol_upgrade))
+        .route(
+            "/api/v1/campaigns",
+            post(crate::campaign_api::create).get(crate::campaign_api::list),
+        )
+        .route("/api/v1/campaigns/{id}", get(crate::campaign_api::show))
+        .route(
+            "/api/v1/campaigns/{id}/publish",
+            post(crate::campaign_api::publish),
+        )
         .route("/api/v1/jobs/{id}", get(job))
         .route("/api/v1/jobs/{id}/runs", get(list_runs))
         .route("/api/v1/jobs/{id}/cancel", post(cancel_job))
@@ -111,6 +123,7 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         )
         .route("/api/v1/repos/{id}/memories/sync", post(sync_repo_memories))
         .layer(Extension(memory_sync))
+        .layer(Extension(campaign_modes))
         .layer(Extension(eol_ctx))
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -204,7 +217,7 @@ impl ApiError {
         }
     }
 
-    fn invalid(message: impl Into<String>) -> Self {
+    pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message)
     }
 
@@ -216,7 +229,7 @@ impl ApiError {
         )
     }
 
-    fn forbidden(repo: RepoId, needed: RepoRole) -> Self {
+    pub(crate) fn forbidden(repo: RepoId, needed: RepoRole) -> Self {
         Self::new(
             StatusCode::FORBIDDEN,
             "forbidden",

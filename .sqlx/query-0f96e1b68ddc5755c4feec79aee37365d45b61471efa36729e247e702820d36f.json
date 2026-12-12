@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upgrade_campaign_consumers (campaign_id, repo_id, position)\n                     VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f96e1b68ddc5755c4feec79aee37365d45b61471efa36729e247e702820d36f"
+}

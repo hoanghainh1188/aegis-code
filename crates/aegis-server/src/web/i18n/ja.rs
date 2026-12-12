@@ -790,6 +790,30 @@ pub(super) fn get(en: &str) -> Option<&'static str> {
             "このメールアドレスは別のアカウントに紐づいているか、SSO で確認されていません。"
         }
         "Signed out." => "サインアウトしました。",
+        "Campaigns" => "キャンペーン",
+        "Upgrade campaigns" => "アップグレードキャンペーン",
+        "Cross-repo upgrades" => "リポジトリ横断のアップグレード",
+        "A library's release, rolled out to the repos that use it. The library's PR comes first; once a person has merged and published it, each consumer repo gets its own upgrade job and PR, under the campaign's budget. One failing stops none of the others. aegis never merges or publishes." => {
+            "ライブラリのリリースを、それを使うリポジトリへ展開します。ライブラリの PR が先です。人がそれをマージして公開すると、利用側の各リポジトリに専用のアップグレードジョブと PR が作られ、キャンペーンの予算内で動きます。1 つが失敗しても他は止まりません。aegis がマージや公開をすることはありません。"
+        }
+        "The consumers' upgrade jobs are queued." => {
+            "利用側リポジトリのアップグレードジョブをキューに入れました。"
+        }
+        "Release" => "リリース",
+        "Recipe" => "レシピ",
+        "Waiting for the library's PR to be merged" => "ライブラリの PR のマージ待ち",
+        "Library merged; waiting for it to be published" => "ライブラリはマージ済み、公開待ち",
+        "Consumers' jobs queued" => "利用側のジョブをキュー投入済み",
+        "library" => "ライブラリ",
+        "Made by people" => "人が作成",
+        "Not queued yet" => "未投入",
+        "Library merged and published" => "ライブラリはマージ・公開済み",
+        "Press it once a person has merged the library's PR and published its release: one upgrade job is queued per consumer repo." => {
+            "人がライブラリの PR をマージしてリリースを公開したら押してください。利用側リポジトリごとにアップグレードジョブが 1 つキューに入ります。"
+        }
+        "No upgrade campaign yet. A maintainer of every repo makes one through the API." => {
+            "アップグレードキャンペーンはまだありません。すべてのリポジトリのメンテナーが API で作成します。"
+        }
         _ => return None,
     })
 }

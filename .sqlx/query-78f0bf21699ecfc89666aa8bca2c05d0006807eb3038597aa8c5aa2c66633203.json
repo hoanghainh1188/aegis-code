@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(e.cost_usd), 0) AS \"spent!\"\n               FROM ledger_events e JOIN jobs j ON j.ledger_key = e.ledger_key\n               WHERE j.id IN (SELECT library_job_id FROM upgrade_campaigns WHERE id = $1\n                              UNION\n                              SELECT job_id FROM upgrade_campaign_consumers\n                              WHERE campaign_id = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "spent!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "78f0bf21699ecfc89666aa8bca2c05d0006807eb3038597aa8c5aa2c66633203"
+}

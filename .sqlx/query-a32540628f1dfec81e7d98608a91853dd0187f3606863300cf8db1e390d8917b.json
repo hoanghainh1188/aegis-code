@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upgrade_campaigns\n                 SET state = 'fanned_out', published_by = $2, published_at = now()\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a32540628f1dfec81e7d98608a91853dd0187f3606863300cf8db1e390d8917b"
+}
