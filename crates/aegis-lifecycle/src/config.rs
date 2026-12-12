@@ -142,6 +142,11 @@ pub struct RunSection {
     /// How long the egress proxy may take to listen once started (#326).
     #[serde(default = "default_egress_ready_timeout")]
     pub egress_ready_timeout_s: u64,
+    /// Where OpenTofu gets its providers (#760, ADR 0021, ADR 0007): the
+    /// deployment's mirror, CLI configuration and plugin cache, for the
+    /// fetch and gate commands of every `opentofu` part.
+    #[serde(default)]
+    pub tofu: TofuSettings,
     /// Where the ledger is kept (#22). The database's URL is not part of
     /// the configuration: the command that opens it gets it from outside.
     #[serde(default)]
@@ -160,6 +165,68 @@ pub struct RunSection {
     /// pool's commands rather than this file.
     #[serde(default)]
     pub execution_pool: Option<ExecutionPool>,
+}
+
+/// `[run.tofu]` (#760): where OpenTofu gets its providers, on an
+/// on-premise install without the registry (ADR 0007). Each is a path on
+/// the host that runs the gate, absolute.
+///
+/// - `mirror`: a filesystem mirror (`tofu providers mirror <dir>`),
+///   mounted read-only at the same path in the sandbox. Without
+///   `cli_config`, the gate writes a CLI configuration that installs
+///   providers from it alone: the registry is never asked.
+/// - `cli_config`: a CLI configuration file of the deployment's own (a
+///   `network_mirror`, say), used in place of that one and mounted
+///   read-only; the paths it names must be the same inside the sandbox
+///   (`mirror` is). A network mirror's host goes in the repo's
+///   `fetch_hosts`, the fetch step's only way out.
+/// - `plugin_cache`: `TF_PLUGIN_CACHE_DIR`, kept across jobs; writable by
+///   the fetch step alone. `tofu init` still checks what it takes from it
+///   against the lock file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TofuSettings {
+    #[serde(default)]
+    pub cli_config: Option<PathBuf>,
+    #[serde(default)]
+    pub mirror: Option<PathBuf>,
+    #[serde(default)]
+    pub plugin_cache: Option<PathBuf>,
+}
+
+impl TofuSettings {
+    /// Absolute paths, and a mirror's one the CLI configuration the gate
+    /// writes can quote as it is.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, path) in [
+            ("cli_config", &self.cli_config),
+            ("mirror", &self.mirror),
+            ("plugin_cache", &self.plugin_cache),
+        ] {
+            let Some(path) = path else { continue };
+            if !path.is_absolute() {
+                return Err(format!(
+                    "run.tofu.{name} `{}` must be an absolute path",
+                    path.display()
+                ));
+            }
+        }
+        if let Some(mirror) = &self.mirror {
+            let text = mirror.to_string_lossy();
+            if text.contains(['"', '\\', '\n']) || text.contains("${") || text.contains("%{") {
+                return Err(format!(
+                    "run.tofu.mirror `{text}` must not hold quotes, backslashes, newlines or \
+                     template sequences"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether any is set.
+    pub fn is_set(&self) -> bool {
+        self.cli_config.is_some() || self.mirror.is_some() || self.plugin_cache.is_some()
+    }
 }
 
 /// `[run.execution_pool]` (#665): two commands of the deployment's own
@@ -1047,6 +1114,7 @@ impl RunConfig {
             .feature_lane
             .check()
             .map_err(LifecycleError::Config)?;
+        self.run.tofu.check().map_err(LifecycleError::Config)?;
         if let Some(runtime) = &self.run.sandbox_runtime {
             aegis_gate::check_runtime(runtime)
                 .map_err(|e| LifecycleError::Config(format!("run.sandbox_runtime: {e}")))?;
@@ -1371,6 +1439,41 @@ pull_request = false"#,
 
     fn strings(v: &[&str]) -> toml::Value {
         toml::Value::Array(v.iter().map(|s| (*s).into()).collect())
+    }
+
+    /// #760: `[run.tofu]` names absolute paths, and a mirror's quotable.
+    #[test]
+    fn run_tofu_names_absolute_paths() {
+        let with_tofu = |table: &str| {
+            let mut cfg: toml::Table = toml::from_str(POC).unwrap();
+            let tofu: toml::Table = toml::from_str(table).unwrap();
+            cfg["run"]
+                .as_table_mut()
+                .unwrap()
+                .insert("tofu".into(), tofu.into());
+            RunConfig::from_toml(&toml::to_string(&cfg).unwrap())
+        };
+        let cfg = with_tofu(
+            r#"mirror = "/srv/tofu-mirror"
+plugin_cache = "/var/cache/aegis/tofu-plugins""#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.run.tofu.mirror.as_deref(),
+            Some(Path::new("/srv/tofu-mirror"))
+        );
+        assert!(cfg.run.tofu.is_set());
+        assert!(!RunConfig::from_toml(POC).unwrap().run.tofu.is_set());
+        for bad in [
+            r#"mirror = "mirror""#,
+            r#"cli_config = "tofurc""#,
+            r#"plugin_cache = "./cache""#,
+            r#"mirror = '/srv/a"b'"#,
+            r#"mirror = "/srv/${x}""#,
+            r#"registry = "/srv""#,
+        ] {
+            assert!(with_tofu(bad).is_err(), "{bad}");
+        }
     }
 
     /// #745: the plan's state lives outside the repo.

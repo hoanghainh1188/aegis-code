@@ -77,6 +77,20 @@ pub(super) async fn run_baseline_gate(
         None
     };
     let tofu_state = cfg.repo.tofu_state.clone();
+    // On the machine, an OpenTofu stack's providers (#760).
+    let env = match crate::run::tofu_machine_env(cfg, profiles.parts().iter().map(|p| &p.profile)) {
+        Ok(env) => env,
+        Err(e) => {
+            report.add(CheckItem {
+                category: "Gate",
+                name: "Baseline Execution".into(),
+                status: CheckStatus::Fail,
+                detail: format!("OpenTofu's providers cannot be set up: {e}"),
+                is_blocking: true,
+            });
+            return;
+        }
+    };
     let declared: Vec<String> = cfg.repo.sidecars.iter().map(|s| s.name.clone()).collect();
     let work_dir = temp_work_dir.clone();
     let timeout = Duration::from_secs(cfg.run.step_timeout_s);
@@ -92,7 +106,7 @@ pub(super) async fn run_baseline_gate(
             allowed: &allowed,
             repro: None,
             work_dir: &work_dir,
-            env: vec![],
+            env,
             step_timeout: timeout,
             cancel: CancelToken::new(),
             sandbox,
@@ -351,6 +365,7 @@ fn build_sandbox(cfg: &RunConfig, root: &aegis_lang::ResolvedProfile, temp_dir: 
         env: cfg.run.sandbox_env.clone().into_iter().collect(),
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(cfg.run.sandbox_limits, &root.profile.sandbox)
             .with_runtime(cfg.run.sandbox_runtime.clone()),
     }

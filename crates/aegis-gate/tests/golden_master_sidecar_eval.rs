@@ -133,6 +133,7 @@ fn python_sandbox(profile: &aegis_lang::ResolvedProfile) -> Sandbox {
         env: vec![],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(Limits::default(), &profile.profile.sandbox),
     }
 }

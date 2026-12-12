@@ -131,6 +131,7 @@ mod tests {
             env: vec![],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::default(),
         }
     }

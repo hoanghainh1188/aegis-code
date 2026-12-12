@@ -94,6 +94,7 @@ fn sandbox_with(prof: &ResolvedProfile, mounts: Vec<(PathBuf, String)>) -> Sandb
         env: vec![],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(Limits::default(), &prof.profile.sandbox),
     }
 }

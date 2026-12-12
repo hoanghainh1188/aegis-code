@@ -54,6 +54,43 @@ if grep -q 'BEGIN .*PRIVATE KEY\|offline-plan' "$work/tofu-test.log"; then
   exit 1
 fi
 
+# `[run.tofu]` (#760): the same fetch with no network at all, from a
+# filesystem mirror the deployment made once (`tofu providers mirror`), as
+# the gate mounts it: the mirror and the CLI configuration read-only, the
+# plugin cache writable. `-lockfile=readonly` checks what it installs
+# against the lock's hashes.
+echo "== OpenTofu: the fetch from a filesystem mirror, offline"
+mirror=$work/tofu-mirror
+mkdir -p "$mirror" "$work/tofu-plugins" "$work/tofu-cli"
+arch=$(docker run --rm --entrypoint uname "$TOFU_IMAGE" -m)
+case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
+docker run --rm --network bridge --user "$(id -u):$(id -g)" \
+  -v "$tofu:/work" -v "$mirror:$mirror" -w /work "$TOFU_IMAGE" \
+  tofu providers mirror -platform="linux_$arch" "$mirror" >/dev/null
+printf 'provider_installation {\n  filesystem_mirror {\n    path = "%s"\n  }\n}\n' "$mirror" \
+  >"$work/tofu-cli/tofurc"
+offline=$work/offline
+mkdir -p "$offline"
+git -C "$REPO" ls-files -z tests/fixtures/iac-tofu \
+  | (cd "$REPO" && xargs -0 tar -cf -) \
+  | tar -xf - -C "$offline" --strip-components=3
+echo "::group::$TOFU_IMAGE (none): tofu init from the mirror"
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$offline:/work" -w /work \
+  -v "$mirror:$mirror:ro" \
+  -v "$work/tofu-cli/tofurc:/aegis-tofu/tofurc:ro" \
+  -v "$work/tofu-plugins:/aegis-tofu-plugins" \
+  -e TF_CLI_CONFIG_FILE=/aegis-tofu/tofurc -e TF_PLUGIN_CACHE_DIR=/aegis-tofu-plugins \
+  "$TOFU_IMAGE" tofu init -backend=false -input=false -lockfile=readonly -no-color \
+  | tee "$work/tofu-offline.log"
+echo "::endgroup::"
+grep -q 'OpenTofu has been successfully initialized' "$work/tofu-offline.log"
+if grep -qi 'registry.opentofu.org/.*download\|could not connect' "$work/tofu-offline.log"; then
+  echo "the offline fetch reached for the registry" >&2
+  exit 1
+fi
+[ -n "$(ls -A "$work/tofu-plugins")" ] || { echo "the plugin cache stayed empty" >&2; exit 1; }
+
 echo "== Helm: tests/fixtures/iac-helm"
 copy iac-helm
 helm=$work/iac-helm

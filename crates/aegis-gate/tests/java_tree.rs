@@ -94,6 +94,7 @@ fn gate(repo: &Repo, allowed: &[&str]) -> GateReport {
             env: vec![("HOME".into(), "/tmp".into())],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             // Not our image: HOME is in /tmp, the rest read-only.
             hardening: Hardening::default(),
         }),

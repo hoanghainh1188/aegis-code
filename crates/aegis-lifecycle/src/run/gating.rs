@@ -164,16 +164,20 @@ pub(crate) fn sandbox(
     if !mounts.is_empty() {
         let _ = aegis_gate::mark_used(&cache);
     }
-    Ok(Some(Sandbox {
+    let mut sandbox = Sandbox {
         docker: cfg.run.docker.clone(),
         image: profile.image.clone(),
         mounts,
         env: cfg.run.sandbox_env.clone().into_iter().collect(),
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(cfg.run.sandbox_limits, &profile.profile.sandbox)
             .with_runtime(cfg.run.sandbox_runtime.clone()),
-    }))
+    };
+    // An OpenTofu stack's providers, from the deployment's mirror (#760).
+    super::tofu::supply_sandbox(cfg, profile, &mut sandbox)?;
+    Ok(Some(sandbox))
 }
 
 /// The policy file's packages and the repo's own.
@@ -290,6 +294,8 @@ pub(crate) async fn gate(
     let sidecars = cfg.repo.gate_sidecars(&cfg.run);
     let secrets = cfg.repo.secrets.clone();
     let tofu_state = cfg.repo.tofu_state.clone();
+    // On the machine, an OpenTofu stack's providers (#760).
+    let env = super::tofu::machine_env(cfg, profiles.parts().iter().map(|p| &p.profile))?;
     let report = tokio::task::spawn_blocking(move || {
         let (
             repo,
@@ -328,7 +334,7 @@ pub(crate) async fn gate(
             allowed: &allowed,
             repro: repro.as_ref(),
             work_dir: &work_dir,
-            env: vec![],
+            env,
             step_timeout,
             cancel: gate_cancel,
             sandbox,

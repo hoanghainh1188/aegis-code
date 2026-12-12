@@ -62,6 +62,8 @@ mod pool;
 mod prepare;
 mod remote_cache;
 mod review;
+mod tofu;
+pub(crate) use tofu::machine_env as tofu_machine_env;
 mod tools;
 
 use drive::*;

@@ -55,7 +55,7 @@ pub use checks::{Halt, JobCheck, fold_tools, test_reminder};
 pub use config::{
     AppConnection, BudgetSection, DirConfig, EntraConfig, ExecutionPool, ExtraServer, ForkConfig,
     ForkPlatform, IdentityConfig, LedgerBackend, MemorySection, RemoteCache, RemoteExecution,
-    RepoConfig, RunConfig, RunSection, SonarConfig, upstream_of,
+    RepoConfig, RunConfig, RunSection, SonarConfig, TofuSettings, upstream_of,
 };
 pub use cve::CveTarget;
 pub use diagnose::TriageLane;

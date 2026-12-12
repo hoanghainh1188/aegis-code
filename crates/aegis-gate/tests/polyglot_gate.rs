@@ -232,6 +232,7 @@ fn sandbox(profile: &ResolvedProfile, mounts: &[(PathBuf, String)]) -> Sandbox {
         env: vec![],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: Hardening::new(Limits::default(), &profile.profile.sandbox),
     }
 }

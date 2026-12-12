@@ -208,6 +208,11 @@ pub struct Sandbox {
     /// Mount `mounts` read-only: gate steps read the caches the fetch step
     /// filled, they never change them (#66).
     pub read_only_mounts: bool,
+    /// (host path, path in the container), mounted read-only in every
+    /// container, the fetch step's included: what the deployment shares
+    /// across repos and no job may change, such as an OpenTofu provider
+    /// mirror and its CLI configuration (#760).
+    pub fixed_mounts: Vec<(PathBuf, String)>,
     pub hardening: Hardening,
 }
 
@@ -264,6 +269,10 @@ impl Sandbox {
         for (host, inside) in &self.mounts {
             out.push("--volume".into());
             out.push(format!("{}:{inside}{mode}", host.display()));
+        }
+        for (host, inside) in &self.fixed_mounts {
+            out.push("--volume".into());
+            out.push(format!("{}:{inside}:ro", host.display()));
         }
         for (key, value) in &self.env {
             out.push("--env".into());
@@ -414,6 +423,7 @@ mod tests {
             env: vec![("GATE_X".into(), "1".into())],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::default(),
         };
         let argv = sandbox.wrap(
@@ -453,6 +463,7 @@ mod tests {
             env: vec![],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::default().with_runtime(Some("kata".into())),
         };
         let argv = sandbox.wrap("n", &["true".into()], Path::new("/w"), &[]);
@@ -493,6 +504,7 @@ mod tests {
             env: vec![],
             network: Some("aegis-fetch-1-0".into()),
             read_only_mounts: false,
+            fixed_mounts: vec![],
             hardening: Hardening::default(),
         };
         let text = sandbox
@@ -504,6 +516,35 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains(":ro"), "{text}");
+    }
+
+    #[test]
+    fn fixed_mounts_stay_read_only_even_where_the_caches_are_writable() {
+        for writable in [false, true] {
+            let sandbox = Sandbox {
+                docker: "docker".into(),
+                image: "aegis-sandbox-opentofu".into(),
+                mounts: vec![(PathBuf::from("/c"), "/aegis-tofu-plugins".into())],
+                env: vec![],
+                network: None,
+                read_only_mounts: !writable,
+                fixed_mounts: vec![(PathBuf::from("/srv/mirror"), "/srv/mirror".into())],
+                hardening: Hardening::default(),
+            };
+            let text = sandbox
+                .wrap("n", &["tofu".into(), "init".into()], Path::new("/r"), &[])
+                .join(" ");
+            assert!(
+                text.contains("--volume /srv/mirror:/srv/mirror:ro "),
+                "{text}"
+            );
+            let cache = if writable {
+                "--volume /c:/aegis-tofu-plugins "
+            } else {
+                "--volume /c:/aegis-tofu-plugins:ro "
+            };
+            assert!(text.contains(cache), "{text}");
+        }
     }
 
     #[test]
@@ -614,6 +655,7 @@ mod tests {
             env: vec![],
             network: None,
             read_only_mounts: true,
+            fixed_mounts: vec![],
             hardening: Hardening::default(),
         }
     }

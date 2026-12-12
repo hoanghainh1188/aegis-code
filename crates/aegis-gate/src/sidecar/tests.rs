@@ -250,6 +250,7 @@ fn the_test_steps_join_the_sidecars() {
         env: vec![("A".into(), "1".into())],
         network: None,
         read_only_mounts: true,
+        fixed_mounts: vec![],
         hardening: crate::Hardening::default(),
     };
     let by_name = Sidecars {
