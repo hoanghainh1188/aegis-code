@@ -8,6 +8,7 @@ use std::fmt::Write;
 use aegis_gate::{GateReport, Skip, StepName, StepStatus};
 
 use crate::locale::{Locale, PrStrings};
+use crate::untested::{Reach, UntestedChanges, line_ranges};
 
 /// Longest text kept from one model-written field.
 const MAX_FIELD_CHARS: usize = 2000;
@@ -94,6 +95,9 @@ pub struct PrContent<'a> {
     pub allowed_reference_changes: Vec<AllowedReferenceChange>,
     pub gate: &'a GateReport,
     pub coverage_percent: Option<f64>,
+    /// An upgrade job's changed files no test reaches (#756); `None` for
+    /// any other job.
+    pub untested: Option<UntestedChanges>,
     pub cost: Cost,
     /// Embedded instructions the platform found in what the job read.
     pub input_flags: Vec<InputFlagNote>,
@@ -218,6 +222,37 @@ fn spans(t: &PrStrings, items: &[String]) -> String {
         shown.push((t.more)(items.len() - MAX_REFERENCES));
     }
     shown.join(", ")
+}
+
+/// Untested files listed; the rest are counted.
+const MAX_UNTESTED: usize = 50;
+
+/// An upgrade's callout (#756): the changed files no test reaches, which
+/// the gate's passing tests say nothing of.
+fn untested_section(out: &mut String, t: &PrStrings, untested: Option<&UntestedChanges>) {
+    match untested {
+        None => {}
+        Some(UntestedChanges::Unknown) => {
+            let _ = writeln!(out, "\n> [!WARNING]\n> {}", t.untested_unknown);
+        }
+        Some(UntestedChanges::Known(files)) if files.is_empty() => {
+            let _ = writeln!(out, "\n{}", t.untested_none);
+        }
+        Some(UntestedChanges::Known(files)) => {
+            let _ = writeln!(out, "\n> [!WARNING]\n> {}", t.untested_heading);
+            for f in files.iter().take(MAX_UNTESTED) {
+                let why = match &f.reach {
+                    Reach::NotLoaded => t.untested_not_loaded.to_owned(),
+                    Reach::LinesNotRun(lines) => (t.untested_lines)(&line_ranges(lines)),
+                };
+                let _ = writeln!(out, "> - `{}` — {why}", inert(&f.path));
+            }
+            if files.len() > MAX_UNTESTED {
+                let _ = writeln!(out, "> - {}", (t.more)(files.len() - MAX_UNTESTED));
+            }
+            let _ = writeln!(out, "> {}", t.untested_review);
+        }
+    }
 }
 
 /// The platform's own callout (#444): what the job read that speaks to an
@@ -348,6 +383,7 @@ pub fn render(pr: &PrContent<'_>) -> String {
         }
         let _ = writeln!(out, "> {}", t.scope_review);
     }
+    untested_section(&mut out, t, pr.untested.as_ref());
     flags_section(&mut out, t, &pr.input_flags);
     let models: Vec<String> = pr.cost.models.iter().map(|m| inert(m)).collect();
     let _ = write!(
@@ -455,6 +491,7 @@ mod tests {
             }],
             gate: &gate,
             coverage_percent: None,
+            untested: None,
             cost: Cost {
                 models: vec![],
                 model_calls: 0,
@@ -516,6 +553,7 @@ mod tests {
             allowed_reference_changes: vec![],
             gate: &gate,
             coverage_percent: None,
+            untested: None,
             cost: Cost {
                 models: vec![],
                 model_calls: 0,
@@ -579,6 +617,7 @@ mod tests {
             allowed_reference_changes: vec![],
             gate: &gate,
             coverage_percent: None,
+            untested: None,
             cost: Cost {
                 models: vec![],
                 model_calls: 0,
@@ -597,6 +636,89 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("scope ⚠"), "{body}");
+    }
+
+    #[test]
+    fn an_upgrade_names_the_changed_files_no_test_reaches() {
+        use crate::untested::Untested;
+        let gate = GateReport {
+            steps: vec![],
+            tree: "t".into(),
+            base: "b".into(),
+            references: aegis_gate::UpdatedReferences::default(),
+            parts: vec![String::new()],
+            scope_warnings: vec![],
+            secrets_found: 0,
+            sidecars: None,
+        };
+        let body = |untested: Option<UntestedChanges>, locale: Locale| {
+            render(&PrContent {
+                issue_url: "https://github.com/o/r/issues/1".into(),
+                cause: "c".into(),
+                evidence: vec![],
+                changes: vec![],
+                repro_test: None,
+                allowed_test_changes: vec![],
+                allowed_reference_changes: vec![],
+                gate: &gate,
+                coverage_percent: None,
+                untested,
+                cost: Cost {
+                    models: vec![],
+                    model_calls: 0,
+                    usd: 0.0,
+                },
+                input_flags: vec![],
+                locale,
+            })
+        };
+        let files = UntestedChanges::Known(vec![
+            Untested {
+                path: "src/security/Auth`Config.java".into(),
+                reach: Reach::LinesNotRun(vec![4, 5, 6, 9]),
+            },
+            Untested {
+                path: "src/rest/Api.java".into(),
+                reach: Reach::NotLoaded,
+            },
+        ]);
+        let en = body(Some(files.clone()), Locale::En);
+        assert!(
+            en.contains("> [!WARNING]\n> **Changed files no test reaches:**"),
+            "{en}"
+        );
+        // The path is inert: its backtick cannot end the code span.
+        assert!(
+            en.contains("> - `src/security/Auth'Config.java` — changed lines 4–6, 9 never ran"),
+            "{en}"
+        );
+        assert!(
+            en.contains("> - `src/rest/Api.java` — no test loaded it"),
+            "{en}"
+        );
+        let vi = body(Some(files), Locale::Vi);
+        assert!(
+            vi.contains("File đã đổi mà không test nào chạm tới"),
+            "{vi}"
+        );
+        assert!(vi.contains("các dòng đã đổi 4–6, 9 chưa từng chạy"), "{vi}");
+
+        let all = body(Some(UntestedChanges::Known(vec![])), Locale::En);
+        assert!(
+            all.contains("Every changed source file is run by a test."),
+            "{all}"
+        );
+        let unknown = body(Some(UntestedChanges::Unknown), Locale::En);
+        assert!(
+            unknown.contains("> **No coverage report was read:**"),
+            "{unknown}"
+        );
+        // Not an upgrade: nothing said.
+        let other = body(None, Locale::En);
+        assert!(
+            !other.contains("test reaches") && !other.contains("coverage report"),
+            "{other}"
+        );
     }
 
     #[test]
@@ -626,6 +748,7 @@ mod tests {
             allowed_reference_changes: vec![],
             gate: &gate,
             coverage_percent: None,
+            untested: None,
             cost: Cost {
                 models: vec![],
                 model_calls: 0,
@@ -682,6 +805,7 @@ mod tests {
             }],
             gate: &gate,
             coverage_percent: None,
+            untested: None,
             cost: Cost {
                 models: vec!["m".into()],
                 model_calls: 3,

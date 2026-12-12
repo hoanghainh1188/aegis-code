@@ -86,6 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         allowed_reference_changes: vec![],
         gate: &report,
         coverage_percent: None,
+        untested: None,
         cost: Cost {
             models: vec!["(none: demo)".into()],
             model_calls: 0,

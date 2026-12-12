@@ -212,6 +212,7 @@ fn the_body_follows_the_template_and_model_text_is_inert() {
         allowed_reference_changes: vec![],
         gate: &report,
         coverage_percent: Some(82.04),
+        untested: None,
         cost: Cost {
             models: vec!["claude-sonnet-5-5".into(), "claude-haiku-5-5".into()],
             model_calls: 7,

@@ -125,6 +125,70 @@ pub fn changes(repo: &Path, base: &str, index: &Path) -> Result<Vec<Change>, Gat
     Ok(changes)
 }
 
+/// The lines of the new side each changed file of `tree` adds or rewrites
+/// against `base` (#756), by path; a file the patch only shortens maps to
+/// no lines, and a deleted file is left out. Paths git would quote (control
+/// characters, quotes) are left out too: no line of them can be named.
+pub fn changed_lines(
+    repo: &Path,
+    base: &str,
+    tree: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<u32>>, GateError> {
+    let out = git_ok(
+        repo,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--unified=0",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            base,
+            tree,
+            "--",
+        ],
+        None,
+    )?;
+    Ok(parse_changed_lines(&String::from_utf8_lossy(&out)))
+}
+
+/// [`changed_lines`] of a `git diff --unified=0` text.
+fn parse_changed_lines(diff: &str) -> std::collections::BTreeMap<String, Vec<u32>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in diff.lines() {
+        if line.starts_with("diff --git ") {
+            current = None;
+        } else if let Some(path) = line.strip_prefix("+++ ") {
+            // git ends a path holding a space with a tab.
+            current = path
+                .strip_prefix("b/")
+                .map(|p| p.strip_suffix('\t').unwrap_or(p).to_owned());
+            if let Some(path) = &current {
+                files.entry(path.clone()).or_insert_with(Vec::new);
+            }
+        } else if let (Some(path), Some(hunk)) = (&current, line.strip_prefix("@@ ")) {
+            // `@@ -a[,b] +c[,d] @@`: lines c .. c+d of the new side.
+            let new = hunk
+                .split(' ')
+                .find_map(|f| f.strip_prefix('+'))
+                .unwrap_or_default();
+            let mut nums = new.splitn(2, ',').map(|n| n.parse::<u32>().ok());
+            let (Some(Some(start)), count) = (nums.next(), nums.next()) else {
+                continue;
+            };
+            let count = count.flatten().unwrap_or(1);
+            if let Some(lines) = files.get_mut(path) {
+                lines.extend(start..start.saturating_add(count));
+            }
+        }
+    }
+    files
+}
+
 /// Tree id of the scratch index after [`changes`]: exactly the files the
 /// gate checked, for the pull request to commit.
 pub fn write_tree(repo: &Path, index: &Path) -> Result<String, GateError> {
@@ -310,5 +374,45 @@ impl BaseTree {
 impl Drop for BaseTree {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_new_side_lines_of_a_zero_context_diff() {
+        let diff = "diff --git a/src/A.java b/src/A.java
+index 1..2 100644
+--- a/src/A.java
++++ b/src/A.java
+@@ -3 +3 @@ x
+-old
++new
+@@ -10,0 +11,2 @@
++a
++b
+@@ -20,2 +22,0 @@
+-gone
+-gone
+diff --git a/old.txt b/old.txt
+deleted file mode 100644
+--- a/old.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+diff --git a/New.java b/New.java
+new file mode 100644
+--- /dev/null
++++ b/New.java
+@@ -0,0 +1,3 @@
++1
++2
++3
+";
+        let lines = super::parse_changed_lines(diff);
+        assert_eq!(lines["src/A.java"], vec![3, 11, 12]);
+        assert_eq!(lines["New.java"], vec![1, 2, 3]);
+        assert!(!lines.contains_key("old.txt"));
+        assert_eq!(lines.len(), 2);
     }
 }

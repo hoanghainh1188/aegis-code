@@ -21,6 +21,8 @@ The PR body has fixed sections, in the repo's language (`[repo] locale`: `en` by
 | Gate | `## Gate result` / `## Gate 結果` / `## Kết quả gate` | One mark per step: `✔` passed, `✘` failed, `–` skipped. A PR only exists if no step failed. |
 | Cost | `## Cost` / `## コスト` / `## Chi phí` | Models used, number of calls, USD spent. |
 
+An upgrade job's PR (ADR 0020) adds a warning after the Tests section, *Changed files no test reaches* / *テストが到達しない変更ファイル* / *File đã đổi mà không test nào chạm tới* (#756): the changed source files the gate's coverage run never loaded, or whose changed lines never ran. The tests passing says nothing about them (a security configuration the tests switch off, for one). Check each by hand or ask for a test that runs it. If the PR says no coverage report was read, which files those are is not known.
+
 If a gate reference (a stored expected output) was updated, the Tests section adds *Gate references updated, the reviewer should confirm*: the files and tests whose reference changed. Confirm each one is an intended change.
 
 Then read the diff as you would any colleague's. The dashboard's job page (`/jobs/<id>`) shows how the agent got there: every model call, tool call, escalation and gate run.
