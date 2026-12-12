@@ -180,16 +180,24 @@ async fn seed(db: &aegis_store::testing::TestDb) -> RepoId {
     s.update_repo_by(&new_repo("shop", false), &actor)
         .await
         .unwrap();
-    // When each came in: the old one the week before.
+    // When each came in: the old one the week before. The two this week
+    // came in a set time before their run ended, so their time to resolve is
+    // exact however long the seeding took.
     db.raw("UPDATE jobs SET created_at = now() - interval '9 days' WHERE ledger_key = 'SHOP-OLD'")
         .await
         .unwrap();
-    db.raw("UPDATE jobs SET created_at = now() - interval '2 hours' WHERE ledger_key = 'SHOP-1'")
-        .await
-        .unwrap();
-    db.raw("UPDATE jobs SET created_at = now() - interval '4 hours' WHERE ledger_key = 'SHOP-2'")
-        .await
-        .unwrap();
+    db.raw(
+        "UPDATE jobs j SET created_at = (SELECT max(ended_at) FROM runs WHERE job_id = j.id) \
+         - interval '2 hours' WHERE ledger_key = 'SHOP-1'",
+    )
+    .await
+    .unwrap();
+    db.raw(
+        "UPDATE jobs j SET created_at = (SELECT max(ended_at) FROM runs WHERE job_id = j.id) \
+         - interval '4 hours' WHERE ledger_key = 'SHOP-2'",
+    )
+    .await
+    .unwrap();
     shop
 }
 
