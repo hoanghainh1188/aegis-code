@@ -110,8 +110,8 @@ impl Auth {
             .as_ref()
             .map(|o| oidc::Oidc::new(o, &config, secrets))
             .transpose()?;
-        let limiter = RateLimiter::per_minute(config.api_requests_per_minute);
-        let failures = RateLimiter::per_minute(config.api_failures_per_minute);
+        let limiter = RateLimiter::per_minute("service", config.api_requests_per_minute);
+        let failures = RateLimiter::per_minute("client", config.api_failures_per_minute);
         Ok(Self {
             inner: Arc::new(Inner {
                 store,

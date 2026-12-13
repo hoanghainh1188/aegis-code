@@ -35,6 +35,8 @@
 //! - The worker's disk (#593), set by each cache sweep: bytes of the build
 //!   caches and of the jobs' worktrees (`kind`), the caches' limit, and the
 //!   caches a sweep removed, by `reason` (`expired`, `over_limit`).
+//! - Keys an API rate limiter forgot at its cap before their bucket was
+//!   full (#824), by `limiter` (`service`, `client`).
 
 use std::net::SocketAddr;
 use std::sync::OnceLock;
@@ -147,6 +149,12 @@ struct EvictionLabels {
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct LimiterLabels {
+    /// `service` (per token) or `client` (per address, before a token).
+    limiter: &'static str,
+}
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq, EncodeLabelSet)]
 struct ChatLabels {
     /// `slack` or `teams`.
     kind: &'static str,
@@ -193,6 +201,7 @@ pub struct Metrics {
     workspace_disk_bytes: Family<DiskLabels, Gauge>,
     cache_disk_limit_bytes: Gauge,
     cache_evictions: Family<EvictionLabels, Counter>,
+    rate_limit_evictions: Family<LimiterLabels, Counter>,
     chat_messages: Family<ChatLabels, Counter>,
 }
 
@@ -359,6 +368,12 @@ impl Metrics {
             "Repo caches a sweep removed, by reason: expired or over_limit (#593)",
             cache_evictions.clone(),
         );
+        let rate_limit_evictions = Family::default();
+        registry.register(
+            "rate_limit_evictions",
+            "Keys a rate limiter forgot at its cap before their bucket was full, by limiter (#824)",
+            rate_limit_evictions.clone(),
+        );
         let chat_messages = Family::default();
         registry.register(
             "chat_messages",
@@ -370,6 +385,7 @@ impl Metrics {
             workspace_disk_bytes,
             cache_disk_limit_bytes,
             cache_evictions,
+            rate_limit_evictions,
             ams_mttr_seconds,
             ams_on_time_ratio,
             ams_overdue_open,
@@ -448,6 +464,14 @@ impl Metrics {
                 reason: reason.as_str(),
             })
             .inc();
+    }
+
+    /// `count` keys `limiter` forgot at its cap before their bucket was
+    /// full (#824): their clients get a full bucket again.
+    pub fn rate_limit_evicted(&self, limiter: &'static str, count: usize) {
+        self.rate_limit_evictions
+            .get_or_create(&LimiterLabels { limiter })
+            .inc_by(u64::try_from(count).unwrap_or(u64::MAX));
     }
 
     /// A ChatOps message (#594): `kind` `slack` or `teams`, whether it
@@ -744,6 +768,22 @@ mod tests {
         );
         assert!(line_of(&text, r#"aegis_secrets_blocked_total{place="PR"} 1"#).is_some());
         assert!(line_of(&text, r#"aegis_secrets_blocked_total{place="other"} 1"#).is_some());
+    }
+
+    #[test]
+    fn rate_limit_evictions_count_by_limiter() {
+        let m = Metrics::new();
+        m.rate_limit_evicted("client", 1000);
+        m.rate_limit_evicted("client", 1000);
+        let text = m.render().unwrap();
+        assert!(
+            line_of(
+                &text,
+                r#"aegis_rate_limit_evictions_total{limiter="client"} 2000"#
+            )
+            .is_some(),
+            "{text}"
+        );
     }
 
     #[test]

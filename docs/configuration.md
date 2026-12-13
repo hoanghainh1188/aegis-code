@@ -52,7 +52,7 @@ local-airgap = "/etc/aegis/modes/local-airgap.toml"
 | `public_url` | `URL` | `None` | Public dashboard origin (scheme + host only, e.g., `"https://aegis.example.com"`). Must be `https://` unless loopback. Required for OIDC. |
 | `session_hours` | `u32` | `12` | Browser session lifetime in hours. |
 | `api_requests_per_minute` | `u32` | `120` | Rate limit per service token, per API process. |
-| `api_failures_per_minute` | `u32` | `20` | Unauthenticated/invalid-token rate limit per client IP, per API process. |
+| `api_failures_per_minute` | `u32` | `20` | Unauthenticated/invalid-token rate limit per client IP, per API process. Each limiter keeps at most 10,000 keys: idle ones are dropped every minute, and past the cap the longest-untouched are forgotten (`aegis_rate_limit_evictions_total{limiter}`). |
 | `trusted_proxies` | `u8` | `0` | Number of reverse proxies appending `X-Forwarded-For` (`1` behind ALB; `0` ignores the header and uses TCP peer). |
 | `oidc.issuer` | `string` | *(required if `[auth.oidc]` set)* | OIDC issuer URL; discovery reads `<issuer>/.well-known/openid-configuration`. |
 | `oidc.client_id` | `string` | *(required if `[auth.oidc]` set)* | OIDC client ID. Client secret is read from `AEGIS_OIDC_CLIENT_SECRET`. |
