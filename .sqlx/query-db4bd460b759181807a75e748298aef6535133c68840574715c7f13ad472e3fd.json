@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, slug, monthly_budget_usd, tenant_month_spent(id, $1) AS \"spent!\"\n           FROM tenants WHERE monthly_budget_usd IS NOT NULL",
+  "query": "SELECT id, slug, monthly_budget_usd, tenant_month_spent(id, $1) AS \"spent!\"\n           FROM tenants WHERE monthly_budget_usd IS NOT NULL AND id = $2",
   "describe": {
     "columns": [
       {
@@ -45,7 +45,8 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -55,5 +56,5 @@
       null
     ]
   },
-  "hash": "3d8020351e0096f545541928587459949b8c095f910a8b7b7b30ac6e6835768a"
+  "hash": "db4bd460b759181807a75e748298aef6535133c68840574715c7f13ad472e3fd"
 }

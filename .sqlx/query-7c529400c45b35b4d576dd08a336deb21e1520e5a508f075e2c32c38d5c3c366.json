@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET reason = $1\n         WHERE id IN (SELECT id FROM jobs\n                      WHERE status = 'queued' AND reason IS DISTINCT FROM $1\n                      FOR UPDATE SKIP LOCKED)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7c529400c45b35b4d576dd08a336deb21e1520e5a508f075e2c32c38d5c3c366"
+}

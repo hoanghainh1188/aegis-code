@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH tbusy AS (\n                   SELECT r.tenant_id, count(*) AS n FROM jobs rj\n                   JOIN repos r ON r.id = rj.repo_id\n                   WHERE rj.status = 'running'\n                   GROUP BY r.tenant_id\n               )\n               SELECT r.tenant_id AS \"tenant!\" FROM jobs j\n               JOIN repos r ON r.id = j.repo_id\n               LEFT JOIN tbusy tb ON tb.tenant_id = r.tenant_id\n               WHERE j.status = 'queued' AND j.run_after <= now()\n                 AND NOT j.cancel_requested\n               GROUP BY r.tenant_id, tb.n\n               -- The SLA level as `claim_in` reckons it.\n               ORDER BY min(GREATEST(1,\n                          (CASE j.priority WHEN 'P1' THEN 1 WHEN 'P2' THEN 2\n                                           WHEN 'P3' THEN 3 ELSE 4 END)\n                          - floor(extract(epoch FROM now() - j.created_at)::float8 / $1::float8)::int)),\n                        coalesce(tb.n, 0),\n                        min(j.sla_deadline) NULLS LAST,\n                        min(j.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "tenant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2f669fdcd955f682efe6571355cffebf15d5aed9d90b31def251fd301d228df2"
+}

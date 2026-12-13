@@ -1,7 +1,8 @@
-//! The job queue (ADR 0003 §3, #23). A worker claims the next queued job,
-//! by SLA level and then the oldest (#524), with `FOR UPDATE SKIP LOCKED`, in the same statement that applies the
-//! worker's `max_workers` and the repo's `repos.max_concurrent_jobs`, and holds a lease on it that it renews
-//! while the job runs. Every write to a running job is conditioned on that
+//! The job queue (ADR 0003 §3, #23). A worker claims the next queued job
+//! (`claim.rs`: by SLA level and then the oldest, #524, within the
+//! worker's `max_workers` and the repo's and tenant's
+//! `max_concurrent_jobs`), and holds a lease on it that it renews while
+//! the job runs. Every write to a running job is conditioned on that
 //! lease: a worker that lost it (expired, reclaimed) can no longer end it.
 
 use std::time::Duration;
@@ -10,15 +11,10 @@ use aegis_ledger::{IssueId, Outcome};
 
 use crate::audit::{self, Target};
 use crate::budget;
-use crate::jobs::{JobRow, RunRow, live};
+use crate::jobs::{JobRow, live};
 use crate::tx;
 use crate::types::outcome_str;
 use crate::{Actor, Job, JobId, JobStatus, Run, RunStatus, Store, StoreError};
-
-/// Claims take this transaction-scoped advisory lock, one at a time: the
-/// count of a repo's running jobs is then exact when the next claim reads
-/// it. Claims are short and a few per minute; the job runs unlocked.
-const CLAIM_LOCK: i64 = 0x6165_6769_735f_6a6f; // "aegis_jo"
 
 /// Rows one reclaim handles; the rest wait for the next one.
 const RECLAIM_BATCH: i64 = 100;
@@ -176,147 +172,11 @@ impl AttemptEnd {
     }
 }
 
-fn secs(d: Duration) -> f64 {
+pub(crate) fn secs(d: Duration) -> f64 {
     d.as_secs_f64()
 }
 
 impl Store {
-    /// The next queued job `worker` may take, by SLA level (`P1` first; each
-    /// `sla_aging` waited lifts a job one level) and then the oldest, while it holds fewer than
-    /// `max_workers` and the job's repo runs fewer than its
-    /// `max_concurrent_jobs` and has budget left this month (#31), now
-    /// running under a lease of `lease`; `None` when there is none. Queued
-    /// jobs of a repo whose budget is spent, or that is paused (#374), wait,
-    /// and say so; while every agent is paused (#510) none is claimed.
-    pub async fn claim_job(
-        &self,
-        worker: &str,
-        lease: Duration,
-        max_workers: u32,
-    ) -> Result<Option<Claim>, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        let work = async {
-            sqlx::query("SELECT pg_advisory_xact_lock($1)")
-                .bind(CLAIM_LOCK)
-                .execute(&mut *tx)
-                .await?;
-            // Every agent paused (#510): nothing is claimed; the queued
-            // jobs keep the reason written, as they wait for it.
-            if crate::instance_pause::hold_all(&mut tx).await?.is_some() {
-                return Ok(tx::Done::Commit(None));
-            }
-            let mut held = budget::hold_spent(&mut tx, &self.budget).await?;
-            // Then the repos of contracts whose month is spent (#525).
-            held.extend(crate::tenants::hold_spent(&mut tx, &self.budget).await?);
-            // A paused repo's reason is written last: it is the one to act on.
-            held.extend(crate::pause::hold_paused(&mut tx).await?);
-            // Sub-jobs of features whose own budget is spent (#675).
-            let epics = crate::epic::hold_spent(&mut tx, &self.budget).await?;
-            let row = sqlx::query_as!(
-                JobRow,
-                "WITH busy AS (
-                     SELECT repo_id, count(*) AS n FROM jobs WHERE status = 'running'
-                     GROUP BY repo_id
-                 ),
-                 tbusy AS (
-                     SELECT r.tenant_id, count(*) AS n FROM jobs rj
-                     JOIN repos r ON r.id = rj.repo_id
-                     WHERE rj.status = 'running'
-                     GROUP BY r.tenant_id
-                 ),
-                 next AS (
-                     SELECT j.id FROM jobs j
-                     JOIN repos r ON r.id = j.repo_id
-                     JOIN tenants t ON t.id = r.tenant_id
-                     LEFT JOIN busy b ON b.repo_id = j.repo_id
-                     LEFT JOIN tbusy tb ON tb.tenant_id = r.tenant_id
-                     WHERE j.status = 'queued' AND j.run_after <= now()
-                       AND NOT j.cancel_requested
-                       AND coalesce(b.n, 0) < r.max_concurrent_jobs
-                       -- A contract's cap over all its repos (#525).
-                       AND (t.max_concurrent_jobs IS NULL
-                            OR coalesce(tb.n, 0) < t.max_concurrent_jobs)
-                       AND j.repo_id <> ALL($4)
-                       -- A sub-job waits for the jobs it depends on to open
-                       -- their PR (#675), or to be merged into their
-                       -- feature's integration branch (#678); it holds back
-                       -- no other job.
-                       AND NOT EXISTS (
-                           SELECT 1 FROM job_dependencies d
-                           JOIN jobs p ON p.id = d.depends_on
-                           WHERE d.job_id = j.id
-                             AND (p.status <> 'done'
-                                  OR p.outcome IS NULL
-                                  OR p.outcome NOT IN ('pr_opened', 'integrated')))
-                       AND (j.parent_job_id IS NULL OR j.parent_job_id <> ALL($7))
-                       -- A feature's restacks run one at a time (#702).
-                       AND NOT EXISTS (
-                           SELECT 1 FROM feature_restacks fr
-                           JOIN feature_restacks o ON o.parent_job_id = fr.parent_job_id
-                                                  AND o.job_id <> fr.job_id
-                           JOIN jobs oj ON oj.id = o.job_id
-                           WHERE fr.job_id = j.id AND oj.status = 'running')
-                       AND (SELECT count(*) FROM jobs
-                            WHERE status = 'running' AND locked_by = $1) < $3
-                     -- By SLA (#524): P1, P2, P3, then jobs with no level;
-                     -- each $6 seconds a job has waited lifts it one level,
-                     -- so none waits for ever. Then the sooner deadline,
-                     -- then the order they came in: FIFO without SLAs.
-                     ORDER BY GREATEST(1,
-                                (CASE j.priority WHEN 'P1' THEN 1 WHEN 'P2' THEN 2
-                                                 WHEN 'P3' THEN 3 ELSE 4 END)
-                                - floor(extract(epoch FROM now() - j.created_at)::float8 / $6::float8)::int),
-                              -- At the same level, the contract running the
-                              -- fewest jobs first: workers are shared (#525).
-                              coalesce(tb.n, 0),
-                              j.sla_deadline NULLS LAST,
-                              j.id
-                     LIMIT 1
-                     FOR UPDATE OF j SKIP LOCKED
-                 )
-                 UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_by = $1,
-                                 locked_until = now() + make_interval(secs => $2),
-                                 reason = CASE WHEN starts_with(reason, $5) THEN NULL
-                                          ELSE reason END,
-                                 updated_at = now()
-                 FROM next WHERE jobs.id = next.id
-                 RETURNING jobs.id, repo_id, issue_ref, ledger_key, source, priority, sla_deadline,
-                           status, outcome, attempts, locked_by, locked_until, created_at,
-                           updated_at, run_after, retries, cancel_requested, reason, pr_url,
-                           retry_of, review_of, review_round, shadow, publish_of",
-                worker,
-                secs(lease),
-                i64::from(max_workers),
-                &held,
-                budget::waiting_prefix(),
-                self.sla_aging.as_secs_f64().max(1.0),
-                &epics,
-            )
-            .fetch_optional(&mut *tx)
-            .await?;
-            // Nothing to claim: the reasons `hold_spent` wrote go with it, as
-            // before #328.
-            let Some(row) = row else {
-                return Ok(tx::Done::Discard(None));
-            };
-            let run = sqlx::query_as!(
-                RunRow,
-                "INSERT INTO runs (job_id, attempt) VALUES ($1, $2)
-                 RETURNING id, job_id, attempt, status, error, started_at, ended_at",
-                row.id,
-                row.attempts,
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            Ok::<_, StoreError>(tx::Done::Commit(Some(Claim {
-                job: row.try_into()?,
-                run: run.try_into()?,
-            })))
-        }
-        .await;
-        tx::end(tx, work).await
-    }
-
     /// Extends the lease by `lease` from now, and says whether a cancel
     /// was asked for.
     pub async fn renew_lease(

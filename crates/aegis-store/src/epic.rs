@@ -12,7 +12,7 @@ use sqlx::PgConnection;
 use crate::audit::{self, Target};
 use crate::budget::{BudgetRules, BudgetState};
 use crate::tx;
-use crate::{Actor, JobId, Store, StoreError};
+use crate::{Actor, JobId, Store, StoreError, TenantId};
 
 /// How the reason of a sub-job refused, or kept waiting, for its feature's
 /// budget begins.
@@ -96,11 +96,13 @@ pub(crate) async fn check(
 }
 
 /// The features whose budget is spent, by the id of the job that planned
-/// them; their queued sub-jobs say why they wait. For the claim, under its
-/// lock: only features with a sub-job queued are looked at.
+/// them; their queued sub-jobs in `tenant`'s repos say why they wait. For
+/// the claim, under the tenant's lock (#830): only features with a sub-job
+/// of the tenant queued are looked at.
 pub(crate) async fn hold_spent(
     conn: &mut PgConnection,
     rules: &BudgetRules,
+    tenant: TenantId,
 ) -> Result<Vec<i64>, StoreError> {
     let capped = sqlx::query_as!(
         EpicRow,
@@ -108,7 +110,10 @@ pub(crate) async fn hold_spent(
            FROM jobs p
            WHERE p.epic_budget_usd IS NOT NULL
              AND EXISTS (SELECT 1 FROM jobs s
-                         WHERE s.parent_job_id = p.id AND s.status = 'queued')"#,
+                         JOIN repos sr ON sr.id = s.repo_id
+                         WHERE s.parent_job_id = p.id AND s.status = 'queued'
+                           AND sr.tenant_id = $1)"#,
+        tenant.0,
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -124,9 +129,11 @@ pub(crate) async fn hold_spent(
         );
         sqlx::query!(
             "UPDATE jobs SET reason = $2
-             WHERE parent_job_id = $1 AND status = 'queued' AND reason IS DISTINCT FROM $2",
+             WHERE parent_job_id = $1 AND status = 'queued' AND reason IS DISTINCT FROM $2
+               AND repo_id IN (SELECT id FROM repos WHERE tenant_id = $3)",
             budget.parent.0,
             reason,
+            tenant.0,
         )
         .execute(&mut *conn)
         .await?;

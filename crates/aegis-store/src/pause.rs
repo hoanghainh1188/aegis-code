@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use crate::audit::{self, Target};
 use crate::budget::WAITING;
 use crate::tx;
-use crate::{Actor, RepoId, Store, StoreError};
+use crate::{Actor, RepoId, Store, StoreError, TenantId};
 
 /// How the reason of a job kept waiting, or cancelled, for a paused repo
 /// begins, after `waiting: ` for one that waits.
@@ -73,12 +73,17 @@ impl PauseRow {
     }
 }
 
-/// The paused repos; their queued jobs say why they wait. For the claim,
-/// under its lock.
-pub(crate) async fn hold_paused(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+/// The paused repos of `tenant`; their queued jobs say why they wait. For
+/// the claim, under the tenant's lock (#830).
+pub(crate) async fn hold_paused(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+) -> Result<Vec<i64>, StoreError> {
     let rows = sqlx::query_as!(
         PauseRow,
-        "SELECT id, paused_at, paused_by, pause_reason FROM repos WHERE paused_at IS NOT NULL",
+        "SELECT id, paused_at, paused_by, pause_reason FROM repos
+         WHERE paused_at IS NOT NULL AND tenant_id = $1",
+        tenant.0,
     )
     .fetch_all(&mut *conn)
     .await?;
