@@ -10,6 +10,25 @@ use crate::Store;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
 
+/// A tenant's claim lock held by a test (#830).
+pub struct TenantClaimLock {
+    conn: sqlx::PgConnection,
+    tenant: crate::TenantId,
+}
+
+impl TenantClaimLock {
+    /// Releases the lock and closes its connection.
+    pub async fn release(mut self) {
+        sqlx::query("SELECT pg_advisory_unlock(hashtextextended($1, $2))")
+            .bind(crate::claim::TENANT_LOCK)
+            .bind(self.tenant.0)
+            .execute(&mut self.conn)
+            .await
+            .expect("release the tenant's claim lock");
+        self.conn.close().await.expect("close");
+    }
+}
+
 pub struct TestDb {
     pub store: Store,
     admin: PgConnectOptions,
@@ -59,6 +78,19 @@ impl TestDb {
             .execute(&self.store.pool)
             .await
             .map(|r| r.rows_affected())
+    }
+
+    /// `tenant`'s claim lock (#830), held as a claim in progress would
+    /// until [`TenantClaimLock::release`].
+    pub async fn hold_tenant_claims(&self, tenant: crate::TenantId) -> TenantClaimLock {
+        let mut conn = self.options().connect().await.expect("connect");
+        sqlx::query("SELECT pg_advisory_lock(hashtextextended($1, $2))")
+            .bind(crate::claim::TENANT_LOCK)
+            .bind(tenant.0)
+            .execute(&mut conn)
+            .await
+            .expect("take the tenant's claim lock");
+        TenantClaimLock { conn, tenant }
     }
 
     /// How to connect to this database, as another process would.

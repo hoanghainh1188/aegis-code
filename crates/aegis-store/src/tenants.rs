@@ -184,17 +184,19 @@ pub(crate) async fn check(
     }
 }
 
-/// The repos of tenants whose month is spent; their queued jobs say why
-/// they wait. For the claim, under its lock.
+/// The repos of `tenant`, if its month is spent; their queued jobs say
+/// why they wait. For the claim, under the tenant's lock (#830).
 pub(crate) async fn hold_spent(
     conn: &mut PgConnection,
     rules: &BudgetRules,
+    tenant: TenantId,
 ) -> Result<Vec<i64>, StoreError> {
     let capped = sqlx::query_as!(
         BudgetRow,
         r#"SELECT id, slug, monthly_budget_usd, tenant_month_spent(id, $1) AS "spent!"
-           FROM tenants WHERE monthly_budget_usd IS NOT NULL"#,
+           FROM tenants WHERE monthly_budget_usd IS NOT NULL AND id = $2"#,
         rules.time_zone,
+        tenant.0,
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -500,6 +502,21 @@ impl Store {
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         let work = async {
+            // Claims count a repo's running jobs under its tenant's lock
+            // (#830): hold both tenants', in id order, so no claim starts
+            // one of its jobs while it moves.
+            let from = sqlx::query_scalar!(
+                "SELECT tenant_id FROM repos WHERE id = $1 FOR UPDATE",
+                repo.0
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| StoreError::NotFound(format!("repo {}", repo.0)))?;
+            let (low, high) = (from.min(tenant.0), from.max(tenant.0));
+            crate::claim::lock(&mut tx, crate::claim::TENANT_LOCK, low).await?;
+            if high != low {
+                crate::claim::lock(&mut tx, crate::claim::TENANT_LOCK, high).await?;
+            }
             let running = sqlx::query_scalar!(
                 r#"SELECT count(*) AS "n!" FROM jobs WHERE repo_id = $1 AND status = 'running'"#,
                 repo.0

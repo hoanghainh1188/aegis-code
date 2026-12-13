@@ -123,12 +123,23 @@ async fn read(conn: &mut PgConnection, lock: bool) -> Result<Option<InstancePaus
 }
 
 /// The pause, if any; its reason written on every queued job that does
-/// not say it yet, for jobs recorded since. For the claim, under its lock.
+/// not say it yet, for jobs recorded since. For the claim, which holds no
+/// tenant lock here (#830): claims run side by side, so a job another
+/// transaction has locked is skipped, not waited for; the next claim
+/// writes it.
 pub(crate) async fn hold_all(conn: &mut PgConnection) -> Result<Option<InstancePause>, StoreError> {
     let Some(pause) = read(conn, false).await? else {
         return Ok(None);
     };
-    write_waiting(conn, &pause).await?;
+    sqlx::query!(
+        "UPDATE jobs SET reason = $1
+         WHERE id IN (SELECT id FROM jobs
+                      WHERE status = 'queued' AND reason IS DISTINCT FROM $1
+                      FOR UPDATE SKIP LOCKED)",
+        pause.waiting_reason(),
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(Some(pause))
 }
 

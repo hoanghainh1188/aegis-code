@@ -4,6 +4,7 @@
 mod ams;
 mod anomalies;
 mod campaigns;
+mod claim_tenants;
 mod deliveries;
 mod feature_dag;
 mod feature_plans;

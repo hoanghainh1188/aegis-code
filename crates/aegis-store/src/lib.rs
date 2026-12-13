@@ -13,6 +13,7 @@ mod anomalies;
 mod audit;
 mod budget;
 mod campaigns;
+mod claim;
 mod clones;
 mod dag;
 mod deliveries;
