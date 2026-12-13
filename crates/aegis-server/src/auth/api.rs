@@ -21,23 +21,64 @@ use axum::response::{IntoResponse, Response};
 use super::{Access, Auth, token_hash};
 use crate::api::ApiError;
 
-/// Keys a limiter keeps before it forgets those back at a full bucket.
+/// Keys a limiter keeps at most (#824).
 const MAX_KEYS: usize = 10_000;
+
+/// A bucket untouched this long is full again, whatever its rate: a
+/// bucket refills from empty in a minute. Forgetting a full bucket changes
+/// nothing, so each sweep, at most once per `IDLE`, drops them.
+const IDLE: Duration = Duration::from_secs(60);
+
+/// At the cap with no full bucket to drop, a tenth of the keys go at once,
+/// the longest untouched first: one pass over the map makes room for many
+/// new keys, not one.
+const EVICT_SHARE: usize = 10;
 
 /// A token bucket per key (a service, a client address): `per_minute`
 /// requests, refilled evenly. Kept in memory, so each API process counts
-/// its own (ADR 0003 §4).
+/// its own (ADR 0003 §4). At most [`MAX_KEYS`] keys: idle ones are
+/// forgotten, and past the cap the longest untouched are, even before they
+/// are full (#824): a scan from many addresses holds the memory to the cap.
 #[derive(Debug)]
 pub struct RateLimiter<K = UserId> {
+    /// What it limits, for the eviction metric: `service`, `client`.
+    name: &'static str,
     per_minute: u32,
-    buckets: Mutex<HashMap<K, (f64, Instant)>>,
+    max_keys: usize,
+    buckets: Mutex<Buckets<K>>,
+}
+
+#[derive(Debug)]
+struct Buckets<K> {
+    by_key: HashMap<K, (f64, Instant)>,
+    /// When idle buckets were last dropped.
+    swept: Option<Instant>,
+}
+
+impl<K> Default for Buckets<K> {
+    fn default() -> Self {
+        Self {
+            by_key: HashMap::new(),
+            swept: None,
+        }
+    }
 }
 
 impl<K: Eq + Hash + Copy> RateLimiter<K> {
-    pub fn per_minute(per_minute: u32) -> Self {
+    pub fn per_minute(name: &'static str, per_minute: u32) -> Self {
         Self {
+            name,
             per_minute,
+            max_keys: MAX_KEYS,
             buckets: Mutex::default(),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_max_keys(self, max_keys: usize) -> Self {
+        Self {
+            max_keys: max_keys.max(1),
+            ..self
         }
     }
 
@@ -52,11 +93,11 @@ impl<K: Eq + Hash + Copy> RateLimiter<K> {
 
     fn take_at(&self, key: K, now: Instant) -> Result<(), Duration> {
         let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if buckets.len() >= MAX_KEYS && !buckets.contains_key(&key) {
-            // A full bucket is the same as none: forgetting it changes nothing.
-            buckets.retain(|_, b| self.refilled(*b, now) < self.capacity());
+        self.sweep(&mut buckets, now);
+        if !buckets.by_key.contains_key(&key) {
+            self.make_room(&mut buckets.by_key, now);
         }
-        let bucket = buckets.entry(key).or_insert((self.capacity(), now));
+        let bucket = buckets.by_key.entry(key).or_insert((self.capacity(), now));
         let tokens = self.refilled(*bucket, now);
         if tokens >= 1.0 {
             *bucket = (tokens - 1.0, now);
@@ -69,6 +110,42 @@ impl<K: Eq + Hash + Copy> RateLimiter<K> {
         }
     }
 
+    /// Drops the full buckets, at most once per [`IDLE`].
+    fn sweep(&self, buckets: &mut Buckets<K>, now: Instant) {
+        let due = buckets
+            .swept
+            .is_none_or(|at| now.saturating_duration_since(at) >= IDLE);
+        if due {
+            self.drop_full(&mut buckets.by_key, now);
+            buckets.swept = Some(now);
+        }
+    }
+
+    fn drop_full(&self, by_key: &mut HashMap<K, (f64, Instant)>, now: Instant) {
+        by_key.retain(|_, b| self.refilled(*b, now) < self.capacity());
+    }
+
+    /// Room for one more key under the cap: the full buckets go first,
+    /// then the longest untouched, a tenth of the cap at once.
+    fn make_room(&self, by_key: &mut HashMap<K, (f64, Instant)>, now: Instant) {
+        if by_key.len() < self.max_keys {
+            return;
+        }
+        self.drop_full(by_key, now);
+        if by_key.len() < self.max_keys {
+            return;
+        }
+        let count = (by_key.len() + 1 - self.max_keys).max(self.max_keys / EVICT_SHARE);
+        let mut oldest: Vec<(Instant, K)> = by_key.iter().map(|(k, (_, at))| (*at, *k)).collect();
+        if count < oldest.len() {
+            oldest.select_nth_unstable_by_key(count, |(at, _)| *at);
+        }
+        for (_, key) in oldest.iter().take(count) {
+            by_key.remove(key);
+        }
+        crate::metrics::metrics().rate_limit_evicted(self.name, count.min(oldest.len()));
+    }
+
     /// `Err` with how long to wait when `key` has nothing left, without
     /// taking anything.
     pub fn check(&self, key: K) -> Result<(), Duration> {
@@ -77,7 +154,7 @@ impl<K: Eq + Hash + Copy> RateLimiter<K> {
 
     fn check_at(&self, key: K, now: Instant) -> Result<(), Duration> {
         let buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        match buckets.get(&key).map(|b| self.refilled(*b, now)) {
+        match buckets.by_key.get(&key).map(|b| self.refilled(*b, now)) {
             Some(tokens) if tokens < 1.0 => Err(Duration::from_secs_f64(
                 (1.0 - tokens) / (self.capacity() / 60.0),
             )),
@@ -93,7 +170,7 @@ impl<K: Eq + Hash + Copy> RateLimiter<K> {
 
     #[cfg(test)]
     fn keys(&self) -> usize {
-        self.buckets.lock().unwrap().len()
+        self.buckets.lock().unwrap().by_key.len()
     }
 }
 
@@ -206,7 +283,7 @@ mod tests {
 
     #[test]
     fn each_service_has_its_own_bucket_refilled_over_the_minute() {
-        let limiter = RateLimiter::per_minute(2);
+        let limiter = RateLimiter::per_minute("test", 2);
         let t0 = Instant::now();
         let (a, b) = (UserId(1), UserId(2));
         assert!(limiter.take_at(a, t0).is_ok());
@@ -222,7 +299,7 @@ mod tests {
 
     #[test]
     fn check_tells_an_empty_bucket_without_taking() {
-        let limiter = RateLimiter::per_minute(1);
+        let limiter = RateLimiter::per_minute("test", 1);
         let t0 = Instant::now();
         assert!(limiter.check_at(7, t0).is_ok(), "unseen");
         assert!(limiter.check_at(7, t0).is_ok(), "check takes nothing");
@@ -233,7 +310,7 @@ mod tests {
 
     #[test]
     fn keys_back_at_a_full_bucket_are_forgotten_past_the_cap() {
-        let limiter = RateLimiter::per_minute(60);
+        let limiter = RateLimiter::per_minute("test", 60);
         let t0 = Instant::now();
         for key in 0..MAX_KEYS {
             limiter.take_at(key, t0).unwrap();
@@ -244,6 +321,57 @@ mod tests {
             .take_at(MAX_KEYS, t0 + Duration::from_secs(1))
             .unwrap();
         assert_eq!(limiter.keys(), 1);
+    }
+
+    #[test]
+    fn idle_buckets_are_forgotten_within_a_minute_below_the_cap() {
+        let limiter = RateLimiter::per_minute("test", 1);
+        let t0 = Instant::now();
+        for key in 0..5 {
+            limiter.take_at(key, t0).unwrap();
+        }
+        assert_eq!(limiter.keys(), 5);
+        // Under a minute: no sweep yet, though nothing is near the cap.
+        limiter.take_at(10, t0 + Duration::from_secs(30)).unwrap();
+        assert_eq!(limiter.keys(), 6);
+        // A minute after the last sweep: the five are full again, and go.
+        limiter.take_at(11, t0 + IDLE).unwrap();
+        assert_eq!(limiter.keys(), 2, "10 and 11 are not full yet");
+    }
+
+    #[test]
+    fn a_scan_from_many_addresses_holds_the_keys_to_the_cap() {
+        const CAP: usize = 100;
+        let limiter = RateLimiter::<IpAddr>::per_minute("test", 1).with_max_keys(CAP);
+        let t0 = Instant::now();
+        // Each address spends its one request, so none is full again
+        // within the scan: only the cap keeps the map small.
+        for i in 0..20_000u32 {
+            let ip = IpAddr::V4(Ipv4Addr::from(0x0a00_0000 + i));
+            let now = t0 + Duration::from_millis(u64::from(i));
+            assert!(limiter.take_at(ip, now).is_ok(), "an address seen first");
+            assert!(limiter.keys() <= CAP, "{} keys at {i}", limiter.keys());
+        }
+    }
+
+    #[test]
+    fn past_the_cap_the_longest_untouched_go_first() {
+        let limiter = RateLimiter::per_minute("test", 1).with_max_keys(10);
+        let t0 = Instant::now();
+        for key in 0..10u64 {
+            limiter.take_at(key, t0 + Duration::from_secs(key)).unwrap();
+        }
+        // Key 1 is touched again: refused, but now the newest.
+        let now = t0 + Duration::from_secs(10);
+        assert!(limiter.take_at(1, now).is_err());
+        limiter.take_at(100, now).unwrap();
+        assert_eq!(limiter.keys(), 10);
+        assert!(
+            limiter.check_at(0, now).is_ok(),
+            "0, the oldest, was forgotten"
+        );
+        assert!(limiter.check_at(1, now).is_err(), "1 was touched: kept");
+        assert!(limiter.check_at(2, now).is_err(), "2 is still limited");
     }
 
     fn request(peer: Option<&str>, forwarded: &[&str]) -> Request {
