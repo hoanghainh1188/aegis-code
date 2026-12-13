@@ -30,6 +30,7 @@ mod page;
 mod pause;
 mod plans;
 mod polls;
+mod pool;
 mod preflights;
 mod queue;
 mod repos;
@@ -53,7 +54,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgConnectOptions;
 
 pub use ams::{AmsReport, AmsRow};
 pub use anomalies::{AnomalyLimits, AnomalySkipped, FIX_SUFFIX as ANOMALY_FIX_SUFFIX, NewAnomaly};
@@ -82,6 +83,7 @@ pub use memory::{
 pub use page::{Page, PageOf};
 pub use pause::{Paused, REPO_PAUSED, RepoPause};
 pub use plans::{FeaturePlan, MAX_PLAN_BYTES};
+pub use pool::PoolSettings;
 pub use preflights::{
     MAX_PREFLIGHT_ITEMS, PREFLIGHT_STALE_AFTER, PreflightItem, PreflightState, RepoPreflight,
 };
@@ -111,8 +113,6 @@ fn migrator() -> sqlx::migrate::Migrator {
     migrator
 }
 
-const MAX_CONNECTIONS: u32 = 10;
-
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: PgPool,
@@ -129,17 +129,29 @@ pub struct Store {
 }
 
 impl Store {
-    /// Connects and brings the schema up to date.
+    /// Connects with [`PoolSettings::default`] and brings the schema up
+    /// to date.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        Self::connect_pooled(url, &PoolSettings::default()).await
+    }
+
+    /// Connects with the server's `[database]` pool (#823) and brings the
+    /// schema up to date.
+    pub async fn connect_pooled(url: &str, pool: &PoolSettings) -> Result<Self, StoreError> {
         let options = PgConnectOptions::from_str(url)?;
-        Self::connect_with(options).await
+        Self::connect_with_pool(options, pool).await
     }
 
     pub async fn connect_with(options: PgConnectOptions) -> Result<Self, StoreError> {
-        let pool = PgPoolOptions::new()
-            .max_connections(MAX_CONNECTIONS)
-            .connect_with(options)
-            .await?;
+        Self::connect_with_pool(options, &PoolSettings::default()).await
+    }
+
+    pub async fn connect_with_pool(
+        options: PgConnectOptions,
+        pool: &PoolSettings,
+    ) -> Result<Self, StoreError> {
+        pool.check()?;
+        let pool = pool.options().connect_with(options).await?;
         migrator().run(&pool).await?;
         Ok(Self {
             pool,

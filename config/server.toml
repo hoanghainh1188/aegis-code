@@ -116,6 +116,18 @@ sla_aging_s = 3600
 max_cache_disk_gb = 60
 cache_ttl_days = 14
 
+[database]
+# The PostgreSQL pool of this process (#823). Every API and worker replica
+# opens its own: keep max_connections times the replicas below the
+# database's own max_connections.
+max_connections = 10
+# Kept open even when idle; at most max_connections.
+min_connections = 0
+# How long a query waits for a free connection before it fails.
+acquire_timeout_s = 30
+# An idle connection above min_connections is closed after this; 0 keeps it.
+idle_timeout_s = 600
+
 [trackers]
 # The Jira/Backlog filters of the repos (`tracker` in their settings) are
 # polled this often, by one `api` process at a time (#26); 0 polls none.

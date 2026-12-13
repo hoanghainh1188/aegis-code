@@ -140,6 +140,10 @@ check "one namespace is possible" 1 "$(count 'kind: ConfigMap' <<<"$(render --se
 check "no proxy is trusted without an Ingress" 2 "$(count '^    trusted_proxies = 0$' <<<"$all")"
 check "one proxy is trusted with an Ingress" 2 "$(count '^    trusted_proxies = 1$' <<<"$(render --set ingress.enabled=true --set ingress.host=a.example)")"
 check "an explicit 0 stays 0" 2 "$(count '^    trusted_proxies = 0$' <<<"$(render --set ingress.enabled=true --set ingress.host=a.example --set config.auth.trustedProxies=0)")"
+check "the pool is the one before #823 by default" 2 "$(count '^    max_connections = 10$' <<<"$all")"
+pool=$(render --set config.database.maxConnections=40 --set config.database.idleTimeoutSeconds=0)
+check "the pool's size reaches server.toml" 2 "$(count '^    max_connections = 40$' <<<"$pool")"
+check "an idle timeout of 0 stays 0" 2 "$(count '^    idle_timeout_s = 0$' <<<"$pool")"
 long=$(helm template aegis-0123456789012345678901234567890123456789012345 "$chart" -n aegis -f "$values" --set postgresql.enabled=true --set postgresql.secretName=pg)
 longest=$(awk '/^kind: StatefulSet$/ {s=1} s && /^  name: / {print length($2); s=0}' <<<"$long" | sort -n | tail -1)
 check "a long release name leaves room for the revision hash" 1 "$([ "$longest" -le 52 ] && echo 1 || echo "$longest")"

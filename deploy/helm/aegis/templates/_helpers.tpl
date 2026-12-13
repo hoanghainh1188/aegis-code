@@ -116,6 +116,12 @@ server.toml: |
   max_cache_disk_gb = {{ int $c.worker.maxCacheDiskGb }}
   cache_ttl_days = {{ int $c.worker.cacheTtlDays }}
 
+  [database]
+  max_connections = {{ int $c.database.maxConnections }}
+  min_connections = {{ int $c.database.minConnections }}
+  acquire_timeout_s = {{ int $c.database.acquireTimeoutSeconds }}
+  idle_timeout_s = {{ int $c.database.idleTimeoutSeconds }}
+
   [trackers]
   poll_s = {{ int $c.trackers.pollSeconds }}
 

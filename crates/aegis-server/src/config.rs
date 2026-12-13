@@ -17,6 +17,7 @@ use openidconnect::url::Url;
 use serde::{Deserialize, Deserializer};
 
 use crate::chatops::ChatopsSection;
+use crate::database::DatabaseSection;
 use crate::eol::EolSection;
 use crate::secrets::SecretsSection;
 use crate::worker::WorkerConfig;
@@ -32,6 +33,9 @@ pub struct ServerConfig {
     pub api: ApiSection,
     #[serde(default)]
     pub worker: WorkerSection,
+    /// The pool each process keeps to PostgreSQL (#823).
+    #[serde(default)]
+    pub database: DatabaseSection,
     #[serde(default)]
     pub auth: AuthSection,
     #[serde(default)]
@@ -555,6 +559,7 @@ impl ServerConfig {
             return Err("auth: oidc needs public_url, where the SSO sends people back".into());
         }
         config.chatops.check()?;
+        config.database.check()?;
         let b = &config.budget;
         if !(b.warn_ratio > 0.0 && b.warn_ratio <= 1.0) {
             return Err(format!(

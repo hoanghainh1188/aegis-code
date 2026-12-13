@@ -79,6 +79,17 @@ local-airgap = "/etc/aegis/modes/local-airgap.toml"
 | `max_cache_disk_gb` | `u64` | `60` | Total build cache quota on this worker's disk in GB; sweeper evicts LRU caches down to 85% (`0` disables quota). |
 | `cache_ttl_days` | `u64` | `14` | Evict unused repo build caches older than this many days (`0` disables TTL). |
 
+### `[database]` (#823)
+
+The PostgreSQL connection pool of this process. Every API and worker replica opens its own pool, so keep `max_connections` × (API replicas + worker replicas) below the database's own `max_connections`, leaving room for migrations and admin sessions. Left out, the pool is the one every release before #823 had. The one-shot admin commands of `aegis-server` (users, tenants, repos, pausing every agent) keep the default pool.
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `max_connections` | `u32` | `10` | Most connections this process opens at once (at least `1`). |
+| `min_connections` | `u32` | `0` | Connections kept open even when idle (at most `max_connections`). |
+| `acquire_timeout_s` | `u64` | `30` | Seconds a query waits for a free connection before it fails (at least `1`). |
+| `idle_timeout_s` | `u64` | `600` | Seconds before an idle connection above `min_connections` is closed (`0` keeps it open). |
+
 ### `[trackers]`, `[sonar]`, `[reviews]`, `[web]`
 
 | Section & Key | Type | Default | Description |
