@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use aegis_ledger::Outcome;
 use aegis_secrets::{MemorySource, Secrets};
+use aegis_server::notifier::CompositeNotifier;
 use aegis_server::runner::{Attempt, JobRunner};
 use aegis_server::webhook::{
     AZURE_DEVOPS_COMMENT_TOKEN_ENV, AZURE_DEVOPS_SECRET_ENV, AzureDevOpsNotifier,
@@ -478,10 +479,15 @@ async fn a_gitlab_issue_is_told_once_when_its_job_ends() {
         (COMMENT_TOKEN_ENV, "comment-token"),
         (GITLAB_COMMENT_TOKEN_ENV, "gitlab-comment-token"),
     ]);
-    let notifier = (
-        GitHubNotifier::new(&github_api.uri(), secrets.clone()),
-        GitLabNotifier::new(&format!("{}/api/v4", gitlab_api.uri()), secrets),
-    );
+    let notifier = CompositeNotifier::new()
+        .with(
+            "github",
+            GitHubNotifier::new(&github_api.uri(), secrets.clone()),
+        )
+        .with(
+            "gitlab",
+            GitLabNotifier::new(&format!("{}/api/v4", gitlab_api.uri()), secrets),
+        );
     let shutdown = CancellationToken::new();
     let worker = tokio::spawn(run_worker_notifying(
         db.store.clone(),

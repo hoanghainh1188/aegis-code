@@ -50,6 +50,7 @@ use aegis_server::chatops::ChatNotifier;
 use aegis_server::config::ServerConfig;
 use aegis_server::lifecycle::LifecycleRunner;
 use aegis_server::locale::Locales;
+use aegis_server::notifier::CompositeNotifier;
 use aegis_server::secrets::{self, DATABASE_URL};
 use aegis_server::tracker::{self, TrackerNotifier};
 use aegis_server::webhook::{GitHubNotifier, GitLabNotifier};
@@ -194,22 +195,24 @@ async fn run(args: Args) -> Result<(), String> {
             .await?
             .with_github_app(github_app(&config, &secrets, &store)?);
         let locales = Locales::new(store.clone(), config.web.default_locale);
-        let notifier = Arc::new((
-            (
-                (
-                    GitHubNotifier::from_secrets(&secrets)
-                        .await?
-                        .with_app(github_app(&config, &secrets, &store)?, store.clone())
-                        .with_locales(locales.clone()),
-                    GitLabNotifier::from_secrets(&secrets)
-                        .await?
-                        .with_locales(locales.clone()),
-                ),
-                TrackerNotifier::new(store.clone(), secrets.clone()).with_locales(locales),
-            ),
-            // Slack and Teams (#594), when `[chatops]` has channels.
-            ChatNotifier::from_section(&config.chatops, store.clone(), &secrets).await?,
-        ));
+        // Each job's end, told on its issue and in its channels (#825).
+        let github = GitHubNotifier::from_secrets(&secrets)
+            .await?
+            .with_app(github_app(&config, &secrets, &store)?, store.clone())
+            .with_locales(locales.clone());
+        let gitlab = GitLabNotifier::from_secrets(&secrets)
+            .await?
+            .with_locales(locales.clone());
+        let tracker = TrackerNotifier::new(store.clone(), secrets.clone()).with_locales(locales);
+        // Slack and Teams (#594), when `[chatops]` has channels.
+        let chat = ChatNotifier::from_section(&config.chatops, store.clone(), &secrets).await?;
+        let notifier = Arc::new(
+            CompositeNotifier::new()
+                .with("github", github)
+                .with("gitlab", gitlab)
+                .with("tracker", tracker)
+                .with("chatops", chat),
+        );
         // The caches and worktrees on this worker's disk (#593).
         {
             let state_dirs: Vec<PathBuf> = {

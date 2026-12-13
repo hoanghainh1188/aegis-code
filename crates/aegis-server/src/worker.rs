@@ -80,15 +80,6 @@ pub async fn tell<N: JobNotifier>(notifier: &N, job: &Job, diagnosis: Option<&st
     notifier.job_ended(job, diagnosis).await;
 }
 
-/// Tells both, one after the other: a notifier per forge, each skipping
-/// the jobs of the others.
-impl<A: JobNotifier, B: JobNotifier> JobNotifier for (A, B) {
-    async fn job_ended(&self, job: &Job, diagnosis: Option<&str>) {
-        self.0.job_ended(job, diagnosis).await;
-        self.1.job_ended(job, diagnosis).await;
-    }
-}
-
 /// Tells it if there is one.
 impl<N: JobNotifier> JobNotifier for Option<N> {
     async fn job_ended(&self, job: &Job, diagnosis: Option<&str>) {
