@@ -56,9 +56,11 @@
 //! A verified delivery is still untrusted (design §7): only the repo's
 //! URL and path and the issue or run number are read from it.
 
+mod deliver;
 mod events;
 mod installation;
 mod notify;
+mod review;
 mod upgrade_label;
 mod verify;
 
@@ -81,7 +83,9 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use crate::api::default_ledger_key;
+use deliver::deliver;
 use events::{Kind, Skip, Wanted};
+use review::review_round;
 
 pub use aegis_secrets::Secret;
 pub use notify::{
@@ -511,7 +515,17 @@ async fn github(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> R
         )
     } else {
         let wanted = events::github(event, &body, &hooks.config.label);
-        deliver(&hooks, WebhookSource::Github, Some(via), id, event, wanted).await
+        deliver(
+            &hooks,
+            DeliveryMeta {
+                source: WebhookSource::Github,
+                via: Some(via),
+                delivery: id,
+                event,
+            },
+            wanted,
+        )
+        .await
     };
     handled
         .log(&hooks, WebhookSource::Github, id, event, &body)
@@ -539,7 +553,17 @@ async fn gitlab(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> R
         Err(refusal) => return refusal.into_response(),
     };
     let wanted = events::gitlab(event, &body, &hooks.config.label);
-    let handled = deliver(&hooks, WebhookSource::Gitlab, None, id, event, wanted).await;
+    let handled = deliver(
+        &hooks,
+        DeliveryMeta {
+            source: WebhookSource::Gitlab,
+            via: None,
+            delivery: id,
+            event,
+        },
+        wanted,
+    )
+    .await;
     handled
         .log(&hooks, WebhookSource::Gitlab, id, event, &body)
         .await
@@ -575,7 +599,17 @@ async fn bitbucket(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -
         )
     } else {
         let wanted = events::bitbucket(event, &body);
-        deliver(&hooks, WebhookSource::Bitbucket, None, id, event, wanted).await
+        deliver(
+            &hooks,
+            DeliveryMeta {
+                source: WebhookSource::Bitbucket,
+                via: None,
+                delivery: id,
+                event,
+            },
+            wanted,
+        )
+        .await
     };
     handled
         .log(&hooks, WebhookSource::Bitbucket, id, event, &body)
@@ -612,7 +646,17 @@ async fn bitbucket_dc(State(hooks): State<Hooks>, headers: HeaderMap, body: Body
         )
     } else {
         let wanted = events::bitbucket_dc(event, &body);
-        deliver(&hooks, WebhookSource::BitbucketDc, None, id, event, wanted).await
+        deliver(
+            &hooks,
+            DeliveryMeta {
+                source: WebhookSource::BitbucketDc,
+                via: None,
+                delivery: id,
+                event,
+            },
+            wanted,
+        )
+        .await
     };
     handled
         .log(&hooks, WebhookSource::BitbucketDc, id, event, &body)
@@ -673,7 +717,17 @@ async fn azure_devops(State(hooks): State<Hooks>, headers: HeaderMap, body: Body
         )
     } else {
         let wanted = events::azure_devops(event, &body);
-        deliver(&hooks, WebhookSource::AzureDevops, None, id, event, wanted).await
+        deliver(
+            &hooks,
+            DeliveryMeta {
+                source: WebhookSource::AzureDevops,
+                via: None,
+                delivery: id,
+                event,
+            },
+            wanted,
+        )
+        .await
     };
     handled
         .log(&hooks, WebhookSource::AzureDevops, id, event, &body)
@@ -815,317 +869,6 @@ fn issue_trust_policy(config: &serde_json::Value) -> IssueTrustPolicy {
     serde_json::from_value::<Partial>(config.clone())
         .map(|p| p.issue_trust.policy())
         .unwrap_or_default()
-}
-
-async fn deliver(
-    hooks: &Hooks,
-    source: WebhookSource,
-    via: Option<Via>,
-    delivery: &str,
-    event: &str,
-    wanted: Result<Wanted, Skip>,
-) -> Handled {
-    let wanted = match wanted {
-        Ok(wanted) => wanted,
-        Err(Skip::Ignored(why)) => return ignored(delivery, &why),
-        Err(Skip::Malformed(why)) => {
-            tracing::warn!(delivery, why, "webhook delivery not understood");
-            return malformed(why);
-        }
-    };
-    if let Kind::ReviewRound { pr_url, sender } = &wanted.kind {
-        let at = DeliveryMeta {
-            source,
-            via,
-            delivery,
-            event,
-        };
-        return review_round(hooks, at, &wanted.issue_ref, pr_url, sender).await;
-    }
-    if let Kind::PrMerged { pr_url, head_sha } = &wanted.kind {
-        let merged = Merged {
-            pr_url,
-            head_sha: head_sha.as_deref(),
-        };
-        return pr_merged(hooks, source, via, delivery, merged).await;
-    }
-    if let Kind::PrClosed { pr_url } = &wanted.kind {
-        return pr_closed(hooks, source, via, delivery, pr_url).await;
-    }
-    let repo = match hooks.store.repo_by_remote(&wanted.repo_url).await {
-        Ok(Some(repo)) => repo,
-        Ok(None) => return ignored(delivery, "repository not registered"),
-        Err(StoreError::Conflict(why)) => return ignored(delivery, &why),
-        Err(e) => return internal(delivery, &e),
-    };
-    if let Some(skip) = off_path(hooks, via, &repo).await {
-        return match skip {
-            Ok(why) => ignored_in(delivery, &why, Some(repo.id)),
-            Err(e) => internal(delivery, &e),
-        };
-    }
-    if let Kind::Push { branch } = &wanted.kind {
-        return pushed(hooks, source, delivery, &repo, branch).await;
-    }
-    if let Kind::IssueClosed { closer } = &wanted.kind {
-        let closed = ClosedIssue {
-            source,
-            via,
-            delivery,
-            issue_ref: &wanted.issue_ref,
-            closer,
-        };
-        return issue_closed(hooks, closed, &repo).await;
-    }
-    if let Kind::FixSpike { sender } = &wanted.kind {
-        let at = DeliveryMeta {
-            source,
-            via,
-            delivery,
-            event,
-        };
-        return fix_spike(hooks, at, &repo, &wanted.issue_ref, sender).await;
-    }
-    let gate = match &wanted.kind {
-        Kind::Approve { sender, mode } => Some((sender, GateCommand::Approve(mode.as_deref()))),
-        Kind::Revise { sender, feedback } => Some((sender, GateCommand::Revise(feedback))),
-        _ => None,
-    };
-    if let Some((sender, command)) = gate {
-        let at = DeliveryMeta {
-            source,
-            via,
-            delivery,
-            event,
-        };
-        return design_gate(hooks, at, &repo, &wanted.issue_ref, sender, command).await;
-    }
-    let on_app = (via == Some(Via::App)).then_some(repo.tenant_id);
-    let issue_author = match &wanted.kind {
-        Kind::Issue { author } | Kind::Upgrade { author, .. } => Some(author),
-        _ => None,
-    };
-    if let Some(author) = issue_author {
-        let policy = issue_trust_policy(&repo.config);
-        if policy == IssueTrustPolicy::Collaborators {
-            let allowed = match (source, author.as_deref()) {
-                (WebhookSource::Gitlab, Some(author_id)) => {
-                    let Some(notifier) = hooks.config.gitlab_notifier.as_ref() else {
-                        return ignored_in(
-                            delivery,
-                            "no GitLab client to check the author's rights",
-                            Some(repo.id),
-                        );
-                    };
-                    let (Some(project), Ok(user_id)) =
-                        (project_path(&repo.url), author_id.parse::<u64>())
-                    else {
-                        return ignored_in(
-                            delivery,
-                            "the repository's URL names no project",
-                            Some(repo.id),
-                        );
-                    };
-                    notifier.can_develop(project, user_id).await
-                }
-                (WebhookSource::Gitlab, None) => {
-                    tracing::info!(delivery, repo = %repo.slug, "issue labeled but author is unknown");
-                    return ignored_in(delivery, "the issue author is unknown", Some(repo.id));
-                }
-                (_, Some(login)) => {
-                    let Some(notifier) = hooks.config.notifier.as_ref() else {
-                        return ignored_in(
-                            delivery,
-                            "no GitHub client to check the author's rights",
-                            Some(repo.id),
-                        );
-                    };
-                    let Some((owner, name)) = owner_and_name(&repo.url) else {
-                        return ignored_in(
-                            delivery,
-                            "the repository's URL names no owner and name",
-                            Some(repo.id),
-                        );
-                    };
-                    notifier.can_write(owner, name, login, on_app).await
-                }
-                (_, None) => {
-                    tracing::info!(delivery, repo = %repo.slug, "issue labeled but author is unknown");
-                    return ignored_in(delivery, "the issue author is unknown", Some(repo.id));
-                }
-            };
-            match allowed {
-                Ok(true) => {}
-                Ok(false) => {
-                    tracing::info!(delivery, ?author, repo = %repo.slug, "issue labeled but author cannot write");
-                    return ignored_in(
-                        delivery,
-                        "the issue author cannot write to the repository",
-                        Some(repo.id),
-                    );
-                }
-                Err(why) => {
-                    tracing::warn!(delivery, why, "checking the issue author's rights");
-                    return ignored_in(
-                        delivery,
-                        "the issue author's rights could not be checked",
-                        Some(repo.id),
-                    );
-                }
-            }
-        }
-    }
-    // The job's ref: the issue's, or the upgrade a label asked for (#815).
-    let job_ref = match &wanted.kind {
-        Kind::Upgrade { recipe, sender, .. } => {
-            let asked = upgrade_label::Asked {
-                source,
-                delivery,
-                issue_ref: &wanted.issue_ref,
-                recipe,
-                sender,
-                on_app,
-            };
-            match upgrade_label::checked(hooks, &repo, asked).await {
-                Ok(job_ref) => job_ref,
-                Err(why) => return upgrade_label::refused(delivery, &why, Some(repo.id)),
-            }
-        }
-        _ => wanted.issue_ref.clone(),
-    };
-    let job_source = match (&wanted.kind, source) {
-        (Kind::Upgrade { .. }, _) => JobSource::Upgrade,
-        (Kind::CiFailure { branch }, _) if *branch != repo.default_branch => {
-            return ignored_in(
-                delivery,
-                "CI failed on another branch than the default one",
-                Some(repo.id),
-            );
-        }
-        (Kind::CiFailure { .. }, _) => JobSource::Ci,
-        (Kind::Issue { .. }, WebhookSource::Github) => JobSource::Github,
-        (Kind::Issue { .. }, WebhookSource::Gitlab) => JobSource::Gitlab,
-        // Polled (`crate::tracker`), never posted here.
-        (Kind::Issue { .. }, WebhookSource::Jira) => JobSource::Jira,
-        (Kind::Issue { .. }, WebhookSource::Backlog) => JobSource::Backlog,
-        (Kind::Issue { .. }, WebhookSource::Jsm) => JobSource::Jsm,
-        (Kind::Issue { .. }, WebhookSource::Servicenow) => JobSource::Servicenow,
-        // Bitbucket deliveries ask for review rounds only (#634).
-        (Kind::Issue { .. }, WebhookSource::Bitbucket | WebhookSource::BitbucketDc) => {
-            return ignored_in(delivery, "Bitbucket issues make no jobs", Some(repo.id));
-        }
-        // Service hooks ask for review rounds only (#636).
-        (Kind::Issue { .. }, WebhookSource::AzureDevops) => {
-            return ignored_in(
-                delivery,
-                "Azure DevOps work items make no jobs",
-                Some(repo.id),
-            );
-        }
-        (
-            Kind::ReviewRound { .. }
-            | Kind::PrMerged { .. }
-            | Kind::PrClosed { .. }
-            | Kind::Push { .. }
-            | Kind::IssueClosed { .. }
-            | Kind::Approve { .. }
-            | Kind::Revise { .. }
-            | Kind::FixSpike { .. },
-            _,
-        ) => {
-            unreachable!("handled above")
-        }
-    };
-    let ledger_key = match IssueId::parse(default_ledger_key(&job_ref)) {
-        Ok(key) => key,
-        Err(e) => return malformed(e.to_string()),
-    };
-    let delivered = hooks
-        .store
-        .deliver_job(
-            &NewDelivery {
-                source,
-                delivery_id: delivery.to_owned(),
-                event: event.to_owned(),
-            },
-            &NewJob {
-                repo_id: repo.id,
-                issue_ref: job_ref.clone(),
-                ledger_key,
-                source: job_source,
-                priority: None,
-                sla_deadline: None,
-            },
-        )
-        .await;
-    let issue_ref = job_ref.as_str();
-    match delivered {
-        Ok(Delivered::Queued(job)) => {
-            tracing::info!(delivery, job = job.id.0, repo = %repo.slug, issue_ref, "job queued from a webhook");
-            let reason = format!("job {} for {issue_ref}", job.id.0);
-            Handled::new(
-                answer(
-                    StatusCode::ACCEPTED,
-                    json!({ "status": "queued", "job_id": job.id.0 }),
-                ),
-                WebhookOutcome::Queued,
-                Some(reason),
-                Some(repo.id),
-            )
-            .with_job(job.id)
-        }
-        Ok(Delivered::AlreadyLive(job)) => {
-            tracing::info!(
-                delivery,
-                job = job.0,
-                issue_ref,
-                "the issue already has a live job"
-            );
-            Handled::new(
-                answer(
-                    StatusCode::OK,
-                    json!({ "status": "already_queued", "job_id": job.0 }),
-                ),
-                WebhookOutcome::AlreadyLive,
-                Some(format!("{issue_ref} already has job {}", job.0)),
-                Some(repo.id),
-            )
-            .with_job(job)
-        }
-        Ok(Delivered::Refused(job)) => {
-            tracing::info!(delivery, job = job.id.0, repo = %repo.slug, issue_ref, "job refused: the repo's budget is spent");
-            let (job_id, reason) = (job.id.0, job.reason.clone());
-            let notifier = crate::notifier::CompositeNotifier::new()
-                .with("github", hooks.config.notifier.clone())
-                .with("gitlab", hooks.config.gitlab_notifier.clone());
-            // The answer does not wait for GitHub or GitLab.
-            tokio::spawn(async move { crate::worker::tell(&notifier, &job, None).await });
-            let why = reason
-                .clone()
-                .unwrap_or_else(|| "the repo's budget is spent".into());
-            Handled::new(
-                answer(
-                    StatusCode::OK,
-                    json!({ "status": "refused", "job_id": job_id, "reason": reason }),
-                ),
-                WebhookOutcome::Refused,
-                Some(why),
-                Some(repo.id),
-            )
-            .with_job(JobId(job_id))
-        }
-        Ok(Delivered::Duplicate) => {
-            tracing::info!(delivery, "webhook delivery received before");
-            Handled::new(
-                answer(StatusCode::OK, json!({ "status": "duplicate" })),
-                WebhookOutcome::Duplicate,
-                None,
-                Some(repo.id),
-            )
-        }
-        Err(StoreError::Invalid { field, message }) => malformed(format!("{field}: {message}")),
-        Err(e) => internal(delivery, &e),
-    }
 }
 
 /// Why a GitHub delivery verified as `via` makes nothing for `repo`, if
@@ -1820,180 +1563,6 @@ struct DeliveryMeta<'a> {
     via: Option<Via>,
     delivery: &'a str,
     event: &'a str,
-}
-
-/// A review round asked for on the agent's PR (#244): the job that opened
-/// it is found by the PR's URL, the sender must be able to write to the
-/// job's repo, and the store queues the round, within the PR's rounds.
-/// A refused round is told on the PR.
-async fn review_round(
-    hooks: &Hooks,
-    at: DeliveryMeta<'_>,
-    issue_ref: &str,
-    pr_url: &str,
-    sender: &str,
-) -> Handled {
-    let DeliveryMeta {
-        source,
-        via,
-        delivery,
-        event,
-    } = at;
-    let root = match hooks.store.job_by_pr_url(pr_url).await {
-        Ok(Some(job)) => job,
-        Ok(None) => return ignored(delivery, "no job opened this pull request"),
-        Err(e) => return internal(delivery, &e),
-    };
-    let repo = match hooks.store.repo(root.repo_id).await {
-        Ok(Some(repo)) => repo,
-        Ok(None) => return ignored(delivery, "repository not registered"),
-        Err(e) => return internal(delivery, &e),
-    };
-    if let Some(skip) = off_path(hooks, via, &repo).await {
-        return match skip {
-            Ok(why) => ignored_in(delivery, &why, Some(repo.id)),
-            Err(e) => internal(delivery, &e),
-        };
-    }
-    let on_app = (via == Some(Via::App)).then_some(repo.tenant_id);
-    let ignored = |delivery: &str, why: &str| ignored_in(delivery, why, Some(repo.id));
-    let allowed = match sender_can_write(hooks, source, &repo, sender, on_app).await {
-        Ok(allowed) => allowed,
-        Err(why) => return ignored(delivery, why),
-    };
-    match allowed {
-        Ok(true) => {}
-        Ok(false) => {
-            tracing::info!(delivery, sender, repo = %repo.slug, "review round asked by someone who cannot write");
-            return ignored(delivery, "the sender cannot write to the repository");
-        }
-        Err(why) => {
-            tracing::warn!(delivery, why, "checking the sender's rights");
-            return ignored(delivery, "the sender's rights could not be checked");
-        }
-    }
-    let delivered = hooks
-        .store
-        .deliver_review(
-            &NewDelivery {
-                source,
-                delivery_id: delivery.to_owned(),
-                event: event.to_owned(),
-            },
-            root.id,
-        )
-        .await;
-    let locale = hooks.locales.of(root.repo_id).await;
-    let refused = |why: String| async move {
-        tracing::info!(delivery, why, "review round refused");
-        let text = format!(
-            "{}\n{}",
-            aegis_pr::REPLY_MARKER,
-            (locale.strings().review_refused)(&aegis_pr::inert(&why))
-        );
-        // `group/project!iid` on GitLab, `owner/repo#n` on GitHub and
-        // `workspace/repo#n` on Bitbucket, `KEY/slug#n` on its Data Center,
-        // `project/repo#n` on Azure DevOps.
-        match source {
-            WebhookSource::Gitlab => {
-                if let (Some(n), Some((project, Ok(iid)))) = (
-                    &hooks.config.gitlab_notifier,
-                    issue_ref.rsplit_once('!').map(|(p, i)| (p, i.parse())),
-                ) {
-                    n.comment_on_merge_request(project, iid, &text).await;
-                }
-            }
-            WebhookSource::AzureDevops => {
-                if let (Some(n), Ok((project, name, id))) = (
-                    &hooks.config.azure_devops_notifier,
-                    crate::lifecycle::parse_issue_ref(issue_ref),
-                ) {
-                    n.comment_on_pull_request(&project, &name, id, &text).await;
-                }
-            }
-            WebhookSource::BitbucketDc => {
-                if let (Some(n), Ok((project, name, id))) = (
-                    &hooks.config.bitbucket_dc_notifier,
-                    crate::lifecycle::parse_issue_ref(issue_ref),
-                ) {
-                    n.comment_on_pull_request(&project, &name, id, &text).await;
-                }
-            }
-            WebhookSource::Bitbucket => {
-                if let (Some(n), Ok((workspace, name, id))) = (
-                    &hooks.config.bitbucket_notifier,
-                    crate::lifecycle::parse_issue_ref(issue_ref),
-                ) {
-                    n.comment_on_pull_request(&workspace, &name, id, &text)
-                        .await;
-                }
-            }
-            WebhookSource::Github
-            | WebhookSource::Jira
-            | WebhookSource::Backlog
-            | WebhookSource::Jsm
-            | WebhookSource::Servicenow => {
-                if let (Some(n), Ok((owner, name, number))) = (
-                    &hooks.config.notifier,
-                    crate::lifecycle::parse_issue_ref(issue_ref),
-                ) {
-                    n.comment(&owner, &name, number, &text, on_app).await;
-                }
-            }
-        }
-        Handled::new(
-            answer(
-                StatusCode::OK,
-                json!({ "status": "refused", "job_id": root.id.0, "reason": why }),
-            ),
-            WebhookOutcome::Refused,
-            Some(why),
-            Some(repo.id),
-        )
-        .with_job(root.id)
-    };
-    match delivered {
-        Ok(Delivered::Queued(job)) => {
-            tracing::info!(delivery, job = job.id.0, repo = %repo.slug, round = job.review_round, "review round queued from a webhook");
-            let reason = format!("review round {} of job {}", job.review_round, root.id.0);
-            Handled::new(
-                answer(
-                    StatusCode::ACCEPTED,
-                    json!({ "status": "queued", "job_id": job.id.0 }),
-                ),
-                WebhookOutcome::Queued,
-                Some(reason),
-                Some(repo.id),
-            )
-            .with_job(job.id)
-        }
-        Ok(Delivered::Duplicate) => {
-            tracing::info!(delivery, "webhook delivery received before");
-            Handled::new(
-                answer(StatusCode::OK, json!({ "status": "duplicate" })),
-                WebhookOutcome::Duplicate,
-                None,
-                Some(repo.id),
-            )
-        }
-        Ok(other) => internal(
-            delivery,
-            &StoreError::Conflict(format!("unexpected delivery result {other:?}")),
-        ),
-        // A live round is not a refusal: the review is read when it runs.
-        Err(StoreError::Conflict(why)) if why.contains("live review round") => Handled::new(
-            answer(
-                StatusCode::OK,
-                json!({ "status": "already_queued", "job_id": root.id.0, "reason": why }),
-            ),
-            WebhookOutcome::AlreadyLive,
-            Some(why),
-            Some(repo.id),
-        )
-        .with_job(root.id),
-        Err(StoreError::Conflict(why) | StoreError::BudgetSpent(why)) => refused(why).await,
-        Err(e) => internal(delivery, &e),
-    }
 }
 
 #[cfg(test)]
