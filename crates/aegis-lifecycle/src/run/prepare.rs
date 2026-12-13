@@ -30,17 +30,14 @@ where
                 ..issue.clone()
             };
             let profiles = cfg.repo.profiles(&platform.profiles)?;
-            return work_from(
-                platform,
-                ledger,
-                &profiles,
+            let work = Work {
+                profiles: &profiles,
                 issue,
-                String::new(),
-                &Finish::Publish,
-                Some(resume),
-                cancel,
-            )
-            .await;
+                first_message: String::new(),
+                finish: &Finish::Publish,
+                resume: Some(resume),
+            };
+            return work_from(platform, ledger, work, cancel).await;
         }
     }
     // Issue text goes to the model too (design §7).
@@ -185,17 +182,14 @@ where
             body: redact(&issue.body).text,
             ..issue.clone()
         };
-        return work_from(
-            platform,
-            ledger,
-            &profiles,
+        let work = Work {
+            profiles: &profiles,
             issue,
-            String::new(),
-            &finish,
-            Some(resume),
-            cancel,
-        )
-        .await;
+            first_message: String::new(),
+            finish: &finish,
+            resume: Some(resume),
+        };
+        return work_from(platform, ledger, work, cancel).await;
     }
     let (title, body) = (redact(&issue.title), redact(&issue.body));
     ledger
@@ -271,36 +265,35 @@ where
     P: ModelProvider + Send + Sync + 'static,
     S: LedgerStore + Send + Sync + 'static,
 {
-    work_from(
-        platform,
-        ledger,
+    let work = Work {
         profiles,
         issue,
         first_message,
         finish,
-        None,
-        cancel,
-    )
-    .await
+        resume: None,
+    };
+    work_from(platform, ledger, work, cancel).await
 }
 
 /// [`work`], from `resume` when given (#662): a fresh tree at the
 /// checkpoint's commit with its changes applied, its session and state.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn work_from<P, S>(
     platform: &Platform<P, S>,
     ledger: &mut IssueLedger<'_, S>,
-    profiles: &RepoProfiles,
-    issue: &IssueInput,
-    first_message: String,
-    finish: &Finish,
-    resume: Option<checkpoint::Resume>,
+    work: Work<'_>,
     cancel: &CancellationToken,
 ) -> Result<Ending, LifecycleError>
 where
     P: ModelProvider + Send + Sync + 'static,
     S: LedgerStore + Send + Sync + 'static,
 {
+    let Work {
+        profiles,
+        issue,
+        first_message,
+        finish,
+        resume,
+    } = work;
     let cfg = &platform.config;
     // A review round starts from the PR's head and is still checked
     // against the PR's base (#243).
@@ -337,6 +330,17 @@ where
     // However the job ended: its pod goes back to the pool.
     env.release(cfg, &issue.id).await;
     result
+}
+
+/// The job [`work_from`] works on: the repo's profiles, the issue, the
+/// agent's first message, what to do with a patch that passes, and the
+/// checkpoint a resumed job goes on from (#662).
+pub(crate) struct Work<'a> {
+    pub(crate) profiles: &'a RepoProfiles,
+    pub(crate) issue: &'a IssueInput,
+    pub(crate) first_message: String,
+    pub(crate) finish: &'a Finish,
+    pub(crate) resume: Option<checkpoint::Resume>,
 }
 
 /// What [`work_in`] starts the job from.
@@ -516,10 +520,12 @@ where
         policy: &policy,
         saving,
     };
-    let result = drive(
-        platform, ledger, &graph, session, context, prepared, resumed, cancel,
-    )
-    .await;
+    let start = DriveStart {
+        session,
+        prepared,
+        resume: resumed,
+    };
+    let result = drive(platform, ledger, &graph, start, context, cancel).await;
     graph.close().await;
     tools.shutdown().await;
     // What the gate's base copy refreshed goes up for the next host.
