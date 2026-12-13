@@ -1095,10 +1095,9 @@ async fn deliver(
         Ok(Delivered::Refused(job)) => {
             tracing::info!(delivery, job = job.id.0, repo = %repo.slug, issue_ref, "job refused: the repo's budget is spent");
             let (job_id, reason) = (job.id.0, job.reason.clone());
-            let notifier = (
-                hooks.config.notifier.clone(),
-                hooks.config.gitlab_notifier.clone(),
-            );
+            let notifier = crate::notifier::CompositeNotifier::new()
+                .with("github", hooks.config.notifier.clone())
+                .with("gitlab", hooks.config.gitlab_notifier.clone());
             // The answer does not wait for GitHub or GitLab.
             tokio::spawn(async move { crate::worker::tell(&notifier, &job, None).await });
             let why = reason

@@ -32,6 +32,7 @@ pub mod memory;
 pub mod memory_learn;
 pub mod memory_sync;
 pub mod metrics;
+pub mod notifier;
 pub mod pause_all;
 pub mod pilot_report;
 pub mod repo_cli;
