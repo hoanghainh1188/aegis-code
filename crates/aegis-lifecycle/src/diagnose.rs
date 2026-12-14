@@ -244,7 +244,7 @@ pub(crate) fn render(triage: &Triage, checked: &Checked, locale: aegis_pr::Local
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let mut out = (t.diagnosis)(triage.category.as_str(), triage.confidence) + "\n";
+    let mut out = t.diagnosis(triage.category.as_str(), triage.confidence) + "\n";
     if !checked.findings.is_empty() {
         out.push_str(&format!("\n{}\n", t.findings));
         for f in &checked.findings {
@@ -637,7 +637,7 @@ mod tests {
             let t = locale.strings();
             let text = render(&triage(TriageCategory::OpsOrConfig, 0.9), &checked, locale);
             assert!(
-                text.starts_with(&(t.diagnosis)("ops_or_config", 0.9)),
+                text.starts_with(&t.diagnosis("ops_or_config", 0.9)),
                 "{text}"
             );
             for heading in [t.findings, t.steps, t.questions] {

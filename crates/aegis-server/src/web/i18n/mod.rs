@@ -2,14 +2,15 @@
 //! the `aegis_lang` cookie (the masthead's switch), else the browser's
 //! `Accept-Language`, else the server's `[web] default_locale`.
 //!
-//! The words are a static catalog: a template says
+//! The words are a catalog per language, `i18n/<code>.toml` (#828),
+//! embedded at build time and read once: a template says
 //! `{{ crate::t("Jobs") }}`, and [`t`] gives the request's translation of
 //! that English text, or the English itself when none exists. The request's
 //! language is held in a task-local for the handler's future, so every
 //! template, fragment and error page reads it without a field of its own.
 
-mod ja;
-mod vi;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use aegis_pr::Locale;
 use axum::extract::{Path, Request, State};
@@ -50,10 +51,34 @@ pub fn t(en: &'static str) -> &'static str {
 /// The catalog's entry for `en` in `locale`; `None` for a missing one
 /// (`en` has none: it is the key).
 pub fn translate(locale: Locale, en: &str) -> Option<&'static str> {
+    catalog(locale)?.get(en).copied()
+}
+
+type Phrases = HashMap<&'static str, &'static str>;
+
+/// The pages' catalog of `locale`; `None` for `en`, the language of the
+/// keys. A catalog that does not parse panics on first use: `i18n::tests`
+/// reads every one, so that fails the build's tests, not a page.
+fn catalog(locale: Locale) -> Option<&'static Phrases> {
+    fn read(name: &str, src: &str) -> Phrases {
+        aegis_pr::catalog::phrases(name, src).unwrap_or_else(|e| panic!("{e}"))
+    }
+    static JA: LazyLock<Phrases> = LazyLock::new(|| {
+        read(
+            "aegis-server/i18n/ja.toml",
+            include_str!("../../../i18n/ja.toml"),
+        )
+    });
+    static VI: LazyLock<Phrases> = LazyLock::new(|| {
+        read(
+            "aegis-server/i18n/vi.toml",
+            include_str!("../../../i18n/vi.toml"),
+        )
+    });
     match locale {
         Locale::En => None,
-        Locale::Ja => ja::get(en),
-        Locale::Vi => vi::get(en),
+        Locale::Ja => Some(&JA),
+        Locale::Vi => Some(&VI),
     }
 }
 

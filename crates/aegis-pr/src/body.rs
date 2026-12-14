@@ -219,7 +219,7 @@ fn spans(t: &PrStrings, items: &[String]) -> String {
         .map(|i| format!("`{}`", inert(i)))
         .collect();
     if items.len() > MAX_REFERENCES {
-        shown.push((t.more)(items.len() - MAX_REFERENCES));
+        shown.push(t.more(items.len() - MAX_REFERENCES));
     }
     shown.join(", ")
 }
@@ -243,12 +243,12 @@ fn untested_section(out: &mut String, t: &PrStrings, untested: Option<&UntestedC
             for f in files.iter().take(MAX_UNTESTED) {
                 let why = match &f.reach {
                     Reach::NotLoaded => t.untested_not_loaded.to_owned(),
-                    Reach::LinesNotRun(lines) => (t.untested_lines)(&line_ranges(lines)),
+                    Reach::LinesNotRun(lines) => t.untested_lines(&line_ranges(lines)),
                 };
                 let _ = writeln!(out, "> - `{}` — {why}", inert(&f.path));
             }
             if files.len() > MAX_UNTESTED {
-                let _ = writeln!(out, "> - {}", (t.more)(files.len() - MAX_UNTESTED));
+                let _ = writeln!(out, "> - {}", t.more(files.len() - MAX_UNTESTED));
             }
             let _ = writeln!(out, "> {}", t.untested_review);
         }
@@ -272,7 +272,7 @@ fn flags_section(out: &mut String, t: &PrStrings, flags: &[InputFlagNote]) {
         );
     }
     if flags.len() > MAX_FLAGS {
-        let _ = writeln!(out, "> - {}", (t.more)(flags.len() - MAX_FLAGS));
+        let _ = writeln!(out, "> - {}", t.more(flags.len() - MAX_FLAGS));
     }
     let _ = writeln!(out, "> {}", t.flags_review);
 }
@@ -316,7 +316,7 @@ pub fn render(pr: &PrContent<'_>) -> String {
         );
     }
     if pr.changes.len() > MAX_CHANGES {
-        let _ = writeln!(out, "- {}", (t.more)(pr.changes.len() - MAX_CHANGES));
+        let _ = writeln!(out, "- {}", t.more(pr.changes.len() - MAX_CHANGES));
     }
     let _ = writeln!(out, "\n## {}", t.test_heading);
     match &pr.repro_test {
@@ -838,7 +838,7 @@ mod tests {
                 body.contains("off by one @\u{200b}admin"),
                 "{locale}: {body}"
             );
-            assert!(body.contains(&(t.more)(1)), "{locale}: {body}");
+            assert!(body.contains(&t.more(1)), "{locale}: {body}");
             assert!(
                 body.contains(&format!("m · 3 {} · $0.50", t.calls)),
                 "{locale}: {body}"

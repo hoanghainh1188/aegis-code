@@ -145,7 +145,7 @@ impl FeatureDelivery {
         let mut out = format!(
             "## {}\n{}\n",
             t.feature_heading,
-            (t.feature_whole)(self.plan.sub_jobs.len(), issue_url)
+            t.feature_whole(self.plan.sub_jobs.len(), issue_url)
         );
         if !conflicts.is_empty() {
             let summary = conflicts
@@ -162,7 +162,7 @@ impl FeatureDelivery {
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
-            out.push_str(&format!("{}\n", (t.feature_conflicts)(&summary)));
+            out.push_str(&format!("{}\n", t.feature_conflicts(&summary)));
         }
         out.push('\n');
         out

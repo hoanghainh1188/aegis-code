@@ -177,7 +177,7 @@ pub(crate) fn render(found: &DataContract, locale: aegis_pr::Locale) -> String {
     let t = locale.strings();
     let inert = aegis_pr::inert;
     let f = &found.failure;
-    let mut out = (t.data_contract)(&inert(&f.key), f.upstream.as_str(), &inert(&f.node));
+    let mut out = t.data_contract(&inert(&f.key), f.upstream.as_str(), &inert(&f.node));
     // The rows are the database's: in a fence, each inert, so none can
     // close it or render as anything but text.
     if let Some(rows) = &found.rows {

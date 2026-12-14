@@ -307,7 +307,7 @@ fn pushed_nothing(locale: Locale, reason: Option<&str>, job: JobId) -> String {
     let reason = reason.unwrap_or("it stopped");
     format!(
         "{REPLY_MARKER}\n{}\n\n<sub>aegis-code job {}</sub>",
-        (locale.strings().pushed_nothing)(&aegis_pr::inert(reason)),
+        locale.strings().pushed_nothing(&aegis_pr::inert(reason)),
         job.0
     )
 }

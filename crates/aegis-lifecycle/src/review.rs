@@ -248,7 +248,7 @@ impl ReviewRound {
     pub(crate) fn reply(&self, commit: &str, answer: &FinalAnswer, locale: Locale) -> String {
         let t = locale.strings();
         let short: String = commit.chars().take(12).collect();
-        let mut text = format!("{REPLY_MARKER}\n{}\n", (t.pushed)(&short));
+        let mut text = format!("{REPLY_MARKER}\n{}\n", t.pushed(&short));
         for (n, note) in self.notes.iter().enumerate() {
             let n = u32::try_from(n + 1).unwrap_or(u32::MAX);
             let about = match &note.at {
@@ -370,7 +370,7 @@ mod tests {
         for locale in Locale::ALL {
             let t = locale.strings();
             let reply = round().reply("0123456789abcdef", &answer, locale);
-            assert!(reply.contains(&(t.pushed)("0123456789ab")), "{reply}");
+            assert!(reply.contains(&t.pushed("0123456789ab")), "{reply}");
             assert!(reply.contains(t.changes), "{reply}");
             assert!(!reply.contains(" @everyone"), "{locale}: {reply}");
         }
