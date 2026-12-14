@@ -146,7 +146,7 @@ impl Store {
                 message: format!("at most {MAX_REASON_CHARS} characters"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let was = sqlx::query!(
                 "SELECT slug, paused_at FROM repos WHERE id = $1 FOR UPDATE",
@@ -213,7 +213,7 @@ impl Store {
     /// `Conflict` when it is not paused, `NotFound` when there is no such
     /// repo.
     pub async fn resume_repo_by(&self, repo: RepoId, actor: &Actor) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let was = sqlx::query!(
                 "SELECT slug, paused_at FROM repos WHERE id = $1 FOR UPDATE",

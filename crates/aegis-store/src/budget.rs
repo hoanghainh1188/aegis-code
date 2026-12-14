@@ -277,7 +277,7 @@ impl Store {
                 message: format!("{cap}: 0 or above"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let was = sqlx::query_scalar!(
                 "SELECT monthly_budget_usd FROM repos WHERE id = $1 FOR UPDATE",

@@ -347,7 +347,7 @@ impl Store {
         entry: &NewRepoMemory,
         actor: &Actor,
     ) -> Result<RepoMemory, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = upsert_in(&mut tx, entry, actor).await;
         tx::commit(tx, work).await
     }
@@ -393,7 +393,7 @@ impl Store {
         id: MemoryId,
         actor: &Actor,
     ) -> Result<bool, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let Some(row) = sqlx::query!(
                 "DELETE FROM repo_memories

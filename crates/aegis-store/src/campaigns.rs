@@ -222,7 +222,7 @@ impl Store {
                 message: "a library job comes with its recipe, and only then".into(),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let library_job_id = match library_job {
                 None => None,
@@ -418,7 +418,7 @@ impl Store {
         jobs: &[NewJob],
         actor: &Actor,
     ) -> Result<Campaign, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let Some(c) = sqlx::query!(
                 r#"SELECT c.state, c.budget_usd, c.library_repo_id, c.library_job_id,

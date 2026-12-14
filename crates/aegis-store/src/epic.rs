@@ -173,7 +173,7 @@ impl Store {
                 message: format!("{cap}: 0 or above"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let held = sqlx::query!(
                 "SELECT repo_id, parent_job_id, epic_budget_usd FROM jobs WHERE id = $1 FOR UPDATE",

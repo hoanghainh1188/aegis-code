@@ -118,7 +118,7 @@ impl Store {
         created: bool,
         actor: &Actor,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let target = Target {
             repo: Some(repo),
             job: None,

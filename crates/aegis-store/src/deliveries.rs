@@ -26,7 +26,7 @@ impl Store {
                 message: format!("1 to {MAX_DELIVERY_ID_LEN} bytes"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let recorded = sqlx::query_scalar!(
                 "INSERT INTO webhook_deliveries (source, delivery_id, event) VALUES ($1, $2, $3)
@@ -80,7 +80,7 @@ impl Store {
                 message: format!("1 to {MAX_DELIVERY_ID_LEN} bytes"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let recorded = sqlx::query_scalar!(
                 "INSERT INTO webhook_deliveries (source, delivery_id, event) VALUES ($1, $2, $3)

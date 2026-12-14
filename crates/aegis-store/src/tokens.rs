@@ -56,7 +56,7 @@ impl Store {
                 message: format!("1 to {MAX_TOKEN_DAYS}"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let kind =
                 sqlx::query_scalar!("SELECT kind FROM users WHERE id = $1 FOR UPDATE", person.0)
@@ -150,7 +150,7 @@ impl Store {
         id: i64,
         actor: &Actor,
     ) -> Result<bool, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let revoked = sqlx::query!(
                 "UPDATE api_tokens SET revoked_at = now()

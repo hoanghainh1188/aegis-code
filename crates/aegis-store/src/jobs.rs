@@ -117,7 +117,7 @@ impl Store {
 
     /// [`Store::create_job`], audited as done by `actor`.
     pub async fn create_job_by(&self, job: &NewJob, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             budget::check(&mut tx, &self.budget, job.repo_id).await?;
             let created: Job = sqlx::query_as!(
@@ -240,7 +240,7 @@ impl Store {
     /// Starts the job's next attempt. `Conflict` when the job has ended or
     /// a run of it is still live.
     pub async fn start_run(&self, job: JobId) -> Result<Run, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let status = sqlx::query_scalar!("SELECT status FROM jobs WHERE id = $1 FOR UPDATE", job.0)
                 .fetch_optional(&mut *tx)
@@ -355,7 +355,7 @@ impl Store {
             JobEnd::Failed => (JobStatus::Failed, None),
             JobEnd::Cancelled => (JobStatus::Cancelled, None),
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let current =
                 sqlx::query_scalar!("SELECT status FROM jobs WHERE id = $1 FOR UPDATE", job.0)

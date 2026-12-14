@@ -71,7 +71,7 @@ impl Store {
     /// answer, or its PR was asked for already; `BudgetSpent` when its
     /// repo's budget is.
     pub async fn publish_shadow_by(&self, job: JobId, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let shadow = sqlx::query!(
                 "SELECT repo_id, issue_ref, ledger_key, source, priority, sla_deadline,

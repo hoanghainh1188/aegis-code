@@ -209,7 +209,7 @@ impl Store {
         worker: &str,
         end: &AttemptEnd,
     ) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let held = sqlx::query_scalar!(
                 "SELECT id FROM jobs WHERE id = $1 AND locked_by = $2 AND status = 'running'
@@ -361,7 +361,7 @@ impl Store {
 
     /// [`Store::request_cancel`], audited as done by `actor`.
     pub async fn request_cancel_by(&self, job: JobId, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let row = sqlx::query_as!(
                 JobRow,
@@ -407,7 +407,7 @@ impl Store {
 
     /// [`Store::retry_job`], audited as done by `actor`.
     pub async fn retry_job_by(&self, job: JobId, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let old = sqlx::query!(
                 "SELECT repo_id, issue_ref, ledger_key, source, priority, sla_deadline,

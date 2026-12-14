@@ -83,7 +83,7 @@ impl Store {
         repo: RepoId,
         actor: &Actor,
     ) -> Result<bool, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let started = sqlx::query_scalar!(
                 "INSERT INTO repo_preflights (repo_id, state, started_by)

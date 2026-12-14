@@ -98,7 +98,7 @@ impl Store {
         max_workers: u32,
         wait_for: Option<TenantId>,
     ) -> Result<Pass, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(hashtextextended('aegis-claim-worker:' || $1, 0))",

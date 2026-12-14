@@ -184,7 +184,7 @@ impl Store {
         actor: &Actor,
     ) -> Result<InstancePaused, StoreError> {
         let reason = checked(reason)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             if let Some(was) = read(&mut tx, true).await?
                 && was.level >= level
@@ -239,7 +239,7 @@ impl Store {
     /// Resumes every agent, as `actor`: queued jobs are claimed again.
     /// `Conflict` when the instance is not paused.
     pub async fn resume_instance_by(&self, actor: &Actor) -> Result<InstancePause, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let was = read(&mut tx, true)
                 .await?

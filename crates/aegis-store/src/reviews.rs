@@ -101,7 +101,7 @@ impl Store {
     /// when the PR had all its rounds, or when one is live; `BudgetSpent`
     /// when the repo's monthly budget is (#31).
     pub async fn review_job_by(&self, of: JobId, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let job = self
                 .review_in(&mut tx, of, actor, serde_json::json!({}))

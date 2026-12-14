@@ -346,7 +346,7 @@ impl Store {
         tenant: Option<TenantId>,
         actor: &Actor,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let was = sqlx::query_scalar!(
                 "SELECT tenant_id FROM github_installations WHERE id = $1 FOR UPDATE",

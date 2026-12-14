@@ -14,7 +14,7 @@ impl Store {
         &self,
         job: &NewJob,
     ) -> Result<Option<Delivered>, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             sqlx::query!(
                 "SELECT pg_advisory_xact_lock(hashtextextended('deprecations', $1))",
