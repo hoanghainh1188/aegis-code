@@ -241,7 +241,7 @@ impl Store {
              FROM repos WHERE id = $1",
             id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Repo::try_from)
         .transpose()
@@ -254,7 +254,7 @@ impl Store {
              FROM repos WHERE slug = $1",
             slug,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Repo::try_from)
         .transpose()
@@ -286,7 +286,7 @@ impl Store {
             url,
             path,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         match <[RepoRow; 2]>::try_from(rows) {
             Ok([a, b]) => Err(StoreError::Conflict(format!(
@@ -307,7 +307,7 @@ impl Store {
             page.cursor(),
             page.fetch(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let repos = rows
             .into_iter()

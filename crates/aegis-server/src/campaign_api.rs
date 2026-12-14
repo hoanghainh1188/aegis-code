@@ -1,12 +1,13 @@
 //! The API of upgrade campaigns (#757): make one, read where it is, and say
 //! its library is merged and published.
 
+use crate::auth::TenantStore;
 use std::sync::Arc;
 
 use aegis_lifecycle::Modes;
-use aegis_store::{CampaignId, Store};
+use aegis_store::CampaignId;
+use axum::extract::Path;
 use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 
@@ -21,7 +22,7 @@ pub(crate) type CampaignModes = Option<Arc<Modes>>;
 const LIST_LIMIT: i64 = 100;
 
 pub(crate) async fn create(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(modes): Extension<CampaignModes>,
     body: Result<Json<CampaignRequest>, JsonRejection>,
@@ -32,7 +33,7 @@ pub(crate) async fn create(
 }
 
 pub(crate) async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
 ) -> ApiResult {
     let mut views = Vec::new();
@@ -45,7 +46,7 @@ pub(crate) async fn list(
 }
 
 pub(crate) async fn show(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -62,7 +63,7 @@ pub(crate) async fn show(
 }
 
 pub(crate) async fn publish(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {

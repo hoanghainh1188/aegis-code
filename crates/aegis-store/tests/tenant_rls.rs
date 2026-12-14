@@ -6,7 +6,8 @@
 use aegis_ledger::IssueId;
 use aegis_store::testing::test_db;
 use aegis_store::{
-    Actor, JobSource, ModeName, NewJob, NewRepo, PoolSettings, RepoId, Store, StoreError, TenantId,
+    Actor, JobFilter, JobSource, ModeName, NewJob, NewRepo, Page, PoolSettings, RepoId, Store,
+    StoreError, TenantId,
 };
 
 /// "new row violates row-level security policy".
@@ -131,7 +132,7 @@ async fn a_store_for_a_tenant_finds_only_its_repos() {
     let Some(db) = test_db().await else { return };
     let (a, ra, _, rb) = two_tenants(&db.store).await;
     let scoped = db.store.for_tenant(a);
-    assert_eq!(scoped.scope(), Some(a));
+    assert_eq!(scoped.scope(), Some(&[a][..]));
 
     let refused = scoped.pause_repo_by(rb, None, false, &Actor::cli()).await;
     assert!(
@@ -179,6 +180,81 @@ async fn a_pooled_connection_goes_back_held_to_no_tenant() {
         .await
         .unwrap();
     assert!(store.repo_pause(rb).await.unwrap().is_some());
+    store.close().await;
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_store_for_tenants_holds_its_queries_outside_transactions_too() {
+    let Some(db) = test_db().await else { return };
+    let (a, ra, b, rb) = two_tenants(&db.store).await;
+
+    // `repo` and `list_jobs` run on the pool, not in a transaction (#847).
+    let only_a = db.store.for_tenant(a);
+    assert!(only_a.repo(ra).await.unwrap().is_some());
+    assert!(only_a.repo(rb).await.unwrap().is_none());
+    let jobs = only_a
+        .list_jobs(&JobFilter::default(), Page::first(50))
+        .await
+        .unwrap();
+    assert_eq!(jobs.items.len(), 2);
+
+    // A user with rights in both tenants sees both.
+    let both = db.store.for_tenants(&[a, b]);
+    assert!(both.repo(rb).await.unwrap().is_some());
+    let jobs = both
+        .list_jobs(&JobFilter::default(), Page::first(50))
+        .await
+        .unwrap();
+    assert_eq!(jobs.items.len(), 3);
+
+    // One with rights nowhere sees nothing.
+    let none = db.store.for_tenants(&[]);
+    assert!(none.repo(ra).await.unwrap().is_none());
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_tenants_user_audits_platform_actions_it_cannot_read_back() {
+    let Some(db) = test_db().await else { return };
+    let (a, _, _, _) = two_tenants(&db.store).await;
+    let only_a = db.store.for_tenant(a);
+    only_a
+        .audit_event(&Actor::cli(), "provider.check", serde_json::json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        db.count_as(
+            a,
+            "SELECT count(*) FROM audit_log WHERE action = 'provider.check'"
+        )
+        .await,
+        0
+    );
+    assert!(
+        db.store
+            .audit_actions()
+            .await
+            .unwrap()
+            .contains(&"provider.check".to_string())
+    );
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_pooled_connection_comes_back_from_a_tenants_query_held_to_no_tenant() {
+    let Some(db) = test_db().await else { return };
+    let (a, _, _, rb) = two_tenants(&db.store).await;
+    let one = PoolSettings {
+        max_connections: 1,
+        ..PoolSettings::default()
+    };
+    let store = Store::connect_with_pool(db.options(), &one).await.unwrap();
+    for _ in 0..5 {
+        assert!(store.for_tenant(a).repo(rb).await.unwrap().is_none());
+        // The same connection, reset before it went back.
+        assert!(store.repo(rb).await.unwrap().is_some());
+    }
     store.close().await;
     db.drop().await;
 }

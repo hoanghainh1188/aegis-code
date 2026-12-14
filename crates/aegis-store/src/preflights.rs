@@ -139,7 +139,7 @@ impl Store {
             value,
             MAX_PREFLIGHT_ITEMS as i32,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -162,7 +162,7 @@ impl Store {
             repo.0,
             state.as_str(),
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -174,7 +174,7 @@ impl Store {
                FROM repo_preflights WHERE repo_id = $1",
             repo.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         else {
             return Ok(None);

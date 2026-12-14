@@ -13,6 +13,7 @@
 //! of the GitHub App. Both fragments answer 200 whatever happens, so the
 //! form never breaks on a forge that does not answer.
 
+use crate::auth::TenantStore;
 use std::collections::HashSet;
 
 use aegis_lifecycle::{ForkPlatform, IssueInput, IssueSummary, open_github_issues, upstream_of};
@@ -21,7 +22,7 @@ use crate::repo_issue::{issues_of, resolve};
 use aegis_store::{JobFilter, JobSource, Page, Repo, RepoId, RepoRole, Store};
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use serde::Deserialize;
 
 use super::repo_admin::{RepoAdmin, RepoAdminExt};
@@ -98,7 +99,7 @@ struct ChoicesPart {
 }
 
 pub async fn choices(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(admin): RepoAdminExt,
     Query(q): Query<ChoicesQuery>,
@@ -203,7 +204,7 @@ struct PreviewPart {
 }
 
 pub async fn preview(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(admin): RepoAdminExt,
     Query(q): Query<PreviewQuery>,

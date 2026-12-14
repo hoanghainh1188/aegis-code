@@ -243,7 +243,7 @@ impl Store {
             "SELECT approved_by, approved_at, delivery_mode FROM job_approvals WHERE job_id = $1",
             job.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(|r| {
             let delivery_mode = match r.delivery_mode.as_deref() {
@@ -361,7 +361,7 @@ impl Store {
              WHERE job_id = $1 ORDER BY revision DESC LIMIT 1",
             job.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(|r| RevisionRequest {
             revision: r.revision,
@@ -378,7 +378,7 @@ impl Store {
              WHERE job_id = $1 ORDER BY revision",
             job.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(|r| RevisionRequest {

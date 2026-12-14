@@ -3,9 +3,10 @@
 //! click. Only an admin: for anyone else the page and its forms are not
 //! found.
 
-use aegis_store::{PauseLevel, Store};
+use crate::auth::TenantStore;
+use aegis_store::PauseLevel;
 use askama::Template;
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -60,7 +61,7 @@ pub struct PauseForm {
 }
 
 pub async fn pause(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Form(form): Form<PauseForm>,
 ) -> WebResult {
@@ -91,7 +92,10 @@ pub async fn pause(
     Ok(Redirect::to(&format!("/admin/pause?done={done}")).into_response())
 }
 
-pub async fn resume(State(store): State<Store>, Extension(access): Extension<Access>) -> WebResult {
+pub async fn resume(
+    TenantStore(store): TenantStore,
+    Extension(access): Extension<Access>,
+) -> WebResult {
     admin_only(&access)?;
     store.resume_instance_by(&access.actor).await?;
     tracing::warn!(by = %access.actor.name, "every agent resumed");

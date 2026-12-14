@@ -10,10 +10,11 @@
 //! Needs the reviewer role in the job's repo. The review and its audit
 //! entry are written in one transaction ([`Store::record_review`]).
 
+use crate::auth::TenantStore;
 use aegis_ledger::{Outcome, Review, ReviewVerdict};
 use aegis_store::{Job, JobId, RepoRole, Store, StoreError, UserId};
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -180,7 +181,7 @@ async fn page(
 }
 
 pub async fn form(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(auth): Extension<Auth>,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
@@ -263,7 +264,7 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Drawn {
 }
 
 pub async fn submit(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(auth): Extension<Auth>,
     Drawn { nonce, me }: Drawn,
     Extension(access): Extension<Access>,

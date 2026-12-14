@@ -2,14 +2,15 @@
 //! `/auth/logout` and `/auth/signed-out`, through the SSO client of
 //! [`aegis_app::auth::oidc`].
 
+use crate::auth::TenantStore;
 use aegis_app::auth::oidc::{
     LOGIN_COOKIE, LOGIN_TTL_S, clear_cookie, cookie, cookie_value, local_path, send,
 };
 use aegis_app::auth::{Access, Auth, SESSION_COOKIE, random_token, token_hash};
-use aegis_store::{ActorKind, PendingLogin, Store};
+use aegis_store::{ActorKind, PendingLogin};
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use openidconnect::core::CoreAuthenticationFlow;
@@ -226,7 +227,7 @@ async fn start_session(auth: &Auth, user: &aegis_store::User, next: &str) -> Res
 
 /// Ends the session; the guard has checked it and its CSRF token.
 pub async fn logout(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(SessionToken(token)): Extension<SessionToken>,
 ) -> Result<Response, WebError> {

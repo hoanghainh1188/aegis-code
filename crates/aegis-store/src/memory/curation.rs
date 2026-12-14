@@ -64,7 +64,7 @@ impl Store {
               ORDER BY r.rank",
             job.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(|r| {

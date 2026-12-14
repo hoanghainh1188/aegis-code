@@ -24,7 +24,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aegis_secrets::{Secret, Secrets};
-use aegis_store::{Actor, ActorKind, RepoId, RepoRole, Store, StoreError, TokenHash, User};
+use aegis_store::{
+    Actor, ActorKind, RepoId, RepoRole, Store, StoreError, TenantId, TokenHash, User,
+};
 use sha2::{Digest, Sha256};
 
 use crate::config::AuthSection;
@@ -202,33 +204,42 @@ pub struct Access {
     /// The repos of the tenants this one administers (#525): every right
     /// in them, roles, pauses and budgets included; none elsewhere.
     tenant_repos: std::collections::BTreeSet<RepoId>,
+    /// The tenants this one may act in (#847): those it administers and
+    /// those of the repos it has a role in. Postgres holds its requests
+    /// to them.
+    tenants: Vec<TenantId>,
 }
 
 impl Access {
     /// `user`'s roles, read now: a role taken away counts at once.
     pub async fn load(store: &Store, user: &User, kind: ActorKind) -> Result<Self, StoreError> {
-        let (roles, tenant_repos) = if user.is_admin {
-            (BTreeMap::new(), Default::default())
+        let (roles, tenant_repos, tenants) = if user.is_admin {
+            (BTreeMap::new(), Default::default(), Vec::new())
         } else {
-            let tenants = store.tenants_administered(user.id).await?;
-            let tenant_repos = match tenants.is_empty() {
+            let administered = store.tenants_administered(user.id).await?;
+            let tenant_repos = match administered.is_empty() {
                 true => Default::default(),
                 false => store
-                    .repos_of_tenants(&tenants)
+                    .repos_of_tenants(&administered)
                     .await?
                     .into_iter()
                     .collect(),
             };
-            (
-                store.repo_roles(user.id).await?.into_iter().collect(),
-                tenant_repos,
-            )
+            let roles: BTreeMap<RepoId, RepoRole> =
+                store.repo_roles(user.id).await?.into_iter().collect();
+            let role_repos: Vec<RepoId> = roles.keys().copied().collect();
+            let mut tenants = store.tenants_of_repos(&role_repos).await?;
+            tenants.extend(administered);
+            tenants.sort();
+            tenants.dedup();
+            (roles, tenant_repos, tenants)
         };
         Ok(Self {
             actor: Actor::user(user, kind),
             admin: user.is_admin,
             roles,
             tenant_repos,
+            tenants,
         })
     }
 
@@ -246,6 +257,20 @@ impl Access {
 
     pub fn is_admin(&self) -> bool {
         self.admin
+    }
+
+    /// The tenants Postgres holds this one's queries to (#847); `None`
+    /// for the platform's admin, who sees every tenant.
+    pub fn tenants(&self) -> Option<&[TenantId]> {
+        (!self.admin).then_some(self.tenants.as_slice())
+    }
+
+    /// `store`, held to [`Access::tenants`].
+    pub fn store(&self, store: &Store) -> Store {
+        match self.tenants() {
+            Some(tenants) => store.for_tenants(tenants),
+            None => store.clone(),
+        }
     }
 
     /// Whether this may do in `repo` what `needed` allows.
@@ -276,6 +301,30 @@ impl Access {
     }
 }
 
+/// The store a request works with (#847): held by Postgres to the
+/// tenants of its [`Access`], so a query that forgot its `WHERE
+/// tenant_id` still cannot reach another tenant's rows. For a handler
+/// behind the sign-in layers, which put the `Access` there.
+pub struct TenantStore(pub Store);
+
+impl axum::extract::FromRequestParts<Store> for TenantStore {
+    type Rejection = axum::http::StatusCode;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        store: &Store,
+    ) -> Result<Self, Self::Rejection> {
+        match parts.extensions.get::<Access>() {
+            Some(access) => Ok(Self(access.store(store))),
+            None => {
+                // A route given this extractor without the sign-in layer.
+                tracing::error!(path = %parts.uri.path(), "no Access for a tenant's store");
+                Err(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +344,7 @@ mod tests {
             admin,
             roles: roles.iter().map(|(r, role)| (RepoId(*r), *role)).collect(),
             tenant_repos: Default::default(),
+            tenants: Vec::new(),
         }
     }
 

@@ -122,7 +122,7 @@ impl Store {
             seen.selection.as_str(),
             &repos,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -139,7 +139,7 @@ impl Store {
             id,
             suspended,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(done.rows_affected() == 1)
     }
@@ -155,7 +155,7 @@ impl Store {
             id,
             account,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -189,7 +189,7 @@ impl Store {
             &added,
             &removed,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -210,7 +210,7 @@ impl Store {
              ORDER BY removed, suspended, updated_at DESC",
             owner,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let state = |r: &RowState| {
             let has = r.selection == "all" || r.repositories.contains(&full);
@@ -252,7 +252,7 @@ impl Store {
                ORDER BY 1
                LIMIT 500"#,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows)
     }
@@ -303,7 +303,7 @@ impl Store {
                     tenant_id, updated_at
              FROM github_installations ORDER BY lower(account), id LIMIT 1000"
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows
             .into_iter()
@@ -331,7 +331,7 @@ impl Store {
             "SELECT tenant_id FROM github_installations WHERE id = $1",
             id
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         Ok(row.map(|t| t.map(TenantId)))
     }

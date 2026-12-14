@@ -4,6 +4,7 @@
 //! the background; the repo's page says whether it is being made, is
 //! there, or failed, with the end of git's output.
 
+use crate::auth::TenantStore;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -13,7 +14,7 @@ use aegis_lifecycle::{LifecycleError, Modes};
 use aegis_secrets::Secrets;
 use aegis_store::{CloneState, Repo, RepoClone, RepoId, Store, StoreError};
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -256,7 +257,7 @@ pub struct Prefill {
 }
 
 pub async fn new_form(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -299,7 +300,7 @@ pub async fn new_form(
 }
 
 pub async fn create(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -367,7 +368,7 @@ fn bad_repo(repo: &Repo, why: String) -> WebError {
 }
 
 pub async fn edit_form(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -384,7 +385,7 @@ pub async fn edit_form(
 }
 
 pub async fn update(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -530,7 +531,7 @@ pub async fn clone_part_of(store: &Store, repo: RepoId) -> Result<ClonePart, Web
 }
 
 pub async fn clone_part(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

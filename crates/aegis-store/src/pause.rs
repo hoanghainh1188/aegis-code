@@ -110,7 +110,7 @@ impl Store {
             "SELECT id, paused_at, paused_by, pause_reason FROM repos WHERE id = $1",
             repo.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .and_then(PauseRow::pause))
     }
@@ -122,7 +122,7 @@ impl Store {
             "SELECT id, paused_at, paused_by, pause_reason FROM repos
              WHERE paused_at IS NOT NULL ORDER BY id",
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows.into_iter().filter_map(PauseRow::pause).collect())
     }

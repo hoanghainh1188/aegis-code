@@ -3,9 +3,10 @@
 //! ([`Store::set_repo_role`], which checks the name and audits). Only an
 //! admin: for anyone else `/admin/*` is not found, page or form.
 
+use crate::auth::TenantStore;
 use aegis_store::{Repo, RepoId, RepoMember, RepoPause, RepoRole, Store, UserKind};
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -68,7 +69,7 @@ impl ReposPage<'_> {
 }
 
 pub async fn repos(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -159,7 +160,7 @@ pub struct RepoQuery {
 }
 
 pub async fn repo(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -228,7 +229,7 @@ pub struct GrantForm {
 }
 
 pub async fn grant(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<GrantForm>,
@@ -254,7 +255,7 @@ pub struct RevokeForm {
 }
 
 pub async fn revoke(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<RevokeForm>,
@@ -279,7 +280,7 @@ pub struct PauseForm {
 
 /// Pauses the repo (#374), as `aegis-server repo pause` does.
 pub async fn pause(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<PauseForm>,
@@ -299,7 +300,7 @@ pub async fn pause(
 
 /// Resumes the repo (#374), as `aegis-server repo resume` does.
 pub async fn resume(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

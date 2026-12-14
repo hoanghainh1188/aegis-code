@@ -31,6 +31,7 @@ mod repos;
 mod secrets;
 mod shadow_publish;
 mod sonar_poll;
+mod tenant_requests;
 mod tenants;
 mod trackers;
 mod upgrade_campaign;

@@ -4,6 +4,7 @@
 //! it comes (htmx polling). A repo added from the pages waits, paused, for
 //! a check that passes; then its admin turns it on, with no `add-repo.sh`.
 
+use crate::auth::TenantStore;
 use std::sync::Arc;
 
 use aegis_lifecycle::{CheckItem, CheckStatus, PreflightOptions, PreflightReport, run_preflight};
@@ -12,7 +13,7 @@ use aegis_store::{
 };
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use tokio::sync::Semaphore;
@@ -156,7 +157,7 @@ pub(super) async fn start(
 }
 
 pub async fn start_check(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(admin): RepoAdminExt,
     Path(id): Path<i64>,
@@ -175,7 +176,7 @@ pub async fn start_check(
 /// Turns on a repo paused for its check, once its last check passed
 /// (warnings allowed) and nothing runs.
 pub async fn activate(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {
@@ -286,7 +287,7 @@ pub async fn part_of(
 }
 
 pub async fn part(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
     Extension(admin): RepoAdminExt,

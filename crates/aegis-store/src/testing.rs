@@ -84,7 +84,7 @@ impl TestDb {
     /// `tenant` (#832), as [`Store::for_tenant`] runs its own: a query
     /// that forgot its `WHERE tenant_id`, to see what Postgres lets out.
     pub async fn count_as(&self, tenant: crate::TenantId, sql: &'static str) -> i64 {
-        let mut tx = crate::tx::begin(&self.store.pool, Some(tenant))
+        let mut tx = crate::tx::begin(&self.store.pool, Some(&[tenant][..]))
             .await
             .expect("open a tenant's transaction");
         let n = sqlx::query_scalar(sql)
@@ -102,7 +102,7 @@ impl TestDb {
         tenant: crate::TenantId,
         sql: String,
     ) -> Result<u64, sqlx::Error> {
-        let mut tx = crate::tx::begin(&self.store.pool, Some(tenant))
+        let mut tx = crate::tx::begin(&self.store.pool, Some(&[tenant][..]))
             .await
             .expect("open a tenant's transaction");
         let done = sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut *tx).await;

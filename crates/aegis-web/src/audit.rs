@@ -3,12 +3,13 @@
 //! URL so a view can be shared. Only an admin: for anyone else it is not
 //! found.
 
+use crate::auth::TenantStore;
 use std::collections::HashMap;
 
-use aegis_store::{ActorKind, AuditEntry, AuditFilter, Page, RepoId, Store};
+use aegis_store::{ActorKind, AuditEntry, AuditFilter, Page, RepoId};
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use axum::http::StatusCode;
 use serde::Deserialize;
 
@@ -123,7 +124,7 @@ fn encoded(value: &str) -> String {
 }
 
 pub async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,

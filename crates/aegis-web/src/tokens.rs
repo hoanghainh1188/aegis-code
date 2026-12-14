@@ -3,9 +3,10 @@
 //! and never in a URL; only its hash is kept. A request with it acts as
 //! its person, with their roles.
 
+use crate::auth::TenantStore;
 use aegis_store::{MAX_PERSONAL_TOKENS, MAX_TOKEN_DAYS, PersonalToken, Store, StoreError, UserId};
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -116,7 +117,7 @@ async fn page(
 }
 
 pub async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(auth): Extension<Auth>,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
@@ -127,7 +128,7 @@ pub async fn list(
 }
 
 pub async fn create(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(auth): Extension<Auth>,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
@@ -177,7 +178,7 @@ pub async fn create(
 }
 
 pub async fn revoke(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

@@ -82,7 +82,7 @@ impl Store {
             repo.0,
             batch,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?)
     }
 }

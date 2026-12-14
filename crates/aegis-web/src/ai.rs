@@ -6,6 +6,7 @@
 //! once a minute per mode since each costs a little. Only an admin: for
 //! anyone else it is not found.
 
+use crate::auth::TenantStore;
 use std::time::{Duration, Instant};
 
 use aegis_lifecycle::ModeConfig;
@@ -13,10 +14,10 @@ use aegis_provider::{
     CachePlan, Message, ModelPolicy, ModelProvider, Provider, ProviderConfig, ProviderError,
     Request,
 };
-use aegis_store::{ModeName, Store};
+use aegis_store::ModeName;
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use serde_json::json;
 
@@ -371,7 +372,7 @@ async fn run_check(admin: &RepoAdmin, name: &ModeName, mode: &ModeConfig) -> Che
 }
 
 pub async fn check(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,

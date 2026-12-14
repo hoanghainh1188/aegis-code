@@ -220,7 +220,7 @@ impl Store {
              ORDER BY id DESC LIMIT 1",
             url,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Job::try_from)
         .transpose()
@@ -237,7 +237,7 @@ impl Store {
              FROM jobs WHERE review_of = $1 ORDER BY review_round, id LIMIT 100",
             root.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(Job::try_from)

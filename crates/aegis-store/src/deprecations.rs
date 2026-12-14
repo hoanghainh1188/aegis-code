@@ -65,7 +65,7 @@ impl Store {
                ORDER BY 1"#,
             repo.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?)
     }
 }

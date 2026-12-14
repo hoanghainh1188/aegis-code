@@ -165,7 +165,7 @@ impl Store {
              FROM jobs WHERE id = $1",
             id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Job::try_from)
         .transpose()
@@ -188,7 +188,7 @@ impl Store {
             repo.0,
             issue_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Job::try_from)
         .transpose()
@@ -228,7 +228,7 @@ impl Store {
             page.fetch(),
             within.as_deref(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let jobs = rows
             .into_iter()
@@ -299,7 +299,7 @@ impl Store {
             end.status().as_str(),
             end.error(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         match row {
             Some(row) => row.try_into(),
@@ -321,7 +321,7 @@ impl Store {
              FROM runs WHERE id = $1",
             id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Run::try_from)
         .transpose()
@@ -338,7 +338,7 @@ impl Store {
             page.cursor(),
             page.fetch(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let runs = rows
             .into_iter()

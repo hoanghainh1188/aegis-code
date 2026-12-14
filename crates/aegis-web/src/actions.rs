@@ -5,10 +5,11 @@
 //! the signed-in user; the guard has checked the session and its CSRF
 //! token. Each ends on the job's page with what was done.
 
-use aegis_store::{JobId, JobStatus, RepoId, RepoRole, Store};
+use crate::auth::TenantStore;
+use aegis_store::{JobId, JobStatus, RepoId, RepoRole};
 use axum::Extension;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use serde::Deserialize;
@@ -137,7 +138,7 @@ pub struct CreateForm {
 }
 
 pub async fn create(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Form(form): Form<CreateForm>,
 ) -> WebResult {
@@ -175,7 +176,7 @@ pub struct CreateCveForm {
 
 /// A CVE job from the form on the jobs page (#502): maintainers only.
 pub async fn create_cve(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Form(form): Form<CreateCveForm>,
 ) -> WebResult {
@@ -223,7 +224,7 @@ pub struct CreateEolUpgradeForm {
 /// explicit approval (`approve_major = true`). An approved major upgrade
 /// is an `upgrade` job running the recipe it names (#809).
 pub async fn create_eol_upgrade(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(repos): Extension<Option<RepoAdmin>>,
     Form(form): Form<CreateEolUpgradeForm>,
@@ -260,7 +261,7 @@ pub async fn create_eol_upgrade(
 }
 
 pub async fn cancel(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {
@@ -287,7 +288,7 @@ pub(super) fn may_curate(access: &Access, memory: &aegis_store::RepoMemory) -> b
 /// out until its text changes. Only a memory of this job's, by who may
 /// curate it.
 pub async fn mark_memory_obsolete(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path((id, memory_id)): Path<(i64, i64)>,
 ) -> WebResult {
@@ -320,7 +321,7 @@ pub async fn mark_memory_obsolete(
 /// it found is kept as a `confirmed_diagnosis` memory of its repo, for
 /// the next tickets like it. Takes the reviewer role, as a PR's review.
 pub async fn confirm_diagnosis(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(admin): super::repo_admin::RepoAdminExt,
     Path(id): Path<i64>,
@@ -343,7 +344,7 @@ pub async fn confirm_diagnosis(
 /// As retry, for the repo's maintainers, since it will spend the repo's
 /// budget.
 pub async fn approve(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {
@@ -356,7 +357,7 @@ pub async fn approve(
 /// (#699). As retry, for the repo's maintainers: it writes to the forge
 /// and spends the repo's budget.
 pub async fn open_pr(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {
@@ -368,7 +369,7 @@ pub async fn open_pr(
 /// Queues the job that fixes in the code the error spike job `id`
 /// diagnosed (#706). As retry, for the repo's maintainers.
 pub async fn fix_spike(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {
@@ -378,7 +379,7 @@ pub async fn fix_spike(
 }
 
 pub async fn retry(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

@@ -5,8 +5,9 @@
 //! the request that made it; only its hash is kept, and the audit log
 //! keeps its ID. Only an admin: for anyone else it is not found.
 
+use crate::auth::TenantStore;
 use aegis_store::{Store, UserKind};
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -24,7 +25,7 @@ pub struct NewService {
 
 /// Adds the service `name`; its page follows.
 pub async fn create(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Form(form): Form<NewService>,
 ) -> WebResult {
@@ -48,7 +49,7 @@ async fn service_of(store: &Store, id: i64) -> Result<aegis_store::User, WebErro
 
 /// Makes a token of service `id` and shows it, this once.
 pub async fn make(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -68,7 +69,7 @@ pub async fn make(
 
 /// Revokes token `token` of service `id`.
 pub async fn revoke(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path((id, token)): Path<(i64, i64)>,
 ) -> WebResult {
@@ -82,7 +83,7 @@ pub async fn revoke(
 
 /// Revokes every token of service `id`.
 pub async fn revoke_all(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

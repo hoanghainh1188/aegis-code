@@ -133,7 +133,7 @@ impl Store {
              WHERE job_id = $1",
             job.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(|r| Restack {
             parent: JobId(r.parent_job_id),
@@ -151,7 +151,7 @@ impl Store {
              ORDER BY 1",
             parent.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(JobId)
@@ -179,7 +179,7 @@ impl Store {
             below.0,
             MAX_STACK,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let mut stack = Vec::with_capacity(rows.len());
         for row in rows {
@@ -206,7 +206,7 @@ impl Store {
             repo.0,
             key,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Job::try_from)
         .transpose()

@@ -169,7 +169,7 @@ fn checked(reason: Option<&str>) -> Result<Option<&str>, StoreError> {
 impl Store {
     /// Who paused the instance and how far; `None` while it runs.
     pub async fn instance_pause(&self) -> Result<Option<InstancePause>, StoreError> {
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.db().await?;
         read(&mut conn, false).await
     }
 

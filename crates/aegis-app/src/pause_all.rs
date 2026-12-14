@@ -16,10 +16,10 @@
 //! each stops at its worker's next lease renewal. See
 //! `docs/runbook/incident.md`.
 
+use crate::auth::TenantStore;
 use aegis_store::{Actor, InstancePause, InstancePaused, PauseLevel, Store};
 use axum::Extension;
 use axum::Json;
-use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -116,7 +116,10 @@ fn level_of(text: Option<&str>) -> Result<PauseLevel, ApiError> {
 }
 
 /// `GET /api/v1/admin/pause`.
-pub async fn show(State(store): State<Store>, Extension(access): Extension<Access>) -> ApiResult {
+pub async fn show(
+    TenantStore(store): TenantStore,
+    Extension(access): Extension<Access>,
+) -> ApiResult {
     admin_only(&access)?;
     let pause = store.instance_pause().await?;
     Ok(ok(StatusCode::OK, PauseView::of(pause)))
@@ -124,7 +127,7 @@ pub async fn show(State(store): State<Store>, Extension(access): Extension<Acces
 
 /// `POST /api/v1/admin/pause`.
 pub async fn pause(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     body: Result<Json<PauseBody>, JsonRejection>,
 ) -> ApiResult {
@@ -144,7 +147,10 @@ pub async fn pause(
 }
 
 /// `POST /api/v1/admin/resume`.
-pub async fn resume(State(store): State<Store>, Extension(access): Extension<Access>) -> ApiResult {
+pub async fn resume(
+    TenantStore(store): TenantStore,
+    Extension(access): Extension<Access>,
+) -> ApiResult {
     admin_only(&access)?;
     store.resume_instance_by(&access.actor).await?;
     tracing::warn!(by = %access.actor.name, "every agent resumed");

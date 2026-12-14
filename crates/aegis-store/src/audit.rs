@@ -184,7 +184,7 @@ impl Store {
             prefix,
             filter.tenant.map(|t| t.0),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let entries = rows
             .into_iter()
@@ -215,7 +215,7 @@ impl Store {
         action: &str,
         detail: serde_json::Value,
     ) -> Result<(), StoreError> {
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.db().await?;
         record(&mut conn, actor, action, Target::default(), detail).await
     }
 
@@ -223,7 +223,7 @@ impl Store {
     pub async fn audit_actions(&self) -> Result<Vec<String>, StoreError> {
         Ok(
             sqlx::query_scalar!("SELECT DISTINCT action FROM audit_log ORDER BY action LIMIT 200")
-                .fetch_all(&self.pool)
+                .fetch_all(&mut *self.db().await?)
                 .await?,
         )
     }

@@ -240,7 +240,7 @@ impl Store {
             "SELECT id, slug, name, monthly_budget_usd, max_concurrent_jobs, default_locale, created_at
              FROM tenants ORDER BY id"
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(Tenant::from)
@@ -254,7 +254,7 @@ impl Store {
              FROM tenants WHERE id = $1",
             id.0
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Tenant::from))
     }
@@ -266,7 +266,7 @@ impl Store {
              FROM tenants WHERE slug = $1",
             slug
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Tenant::from))
     }
@@ -410,7 +410,7 @@ impl Store {
             tenant.0,
             self.budget.time_zone,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .ok_or_else(|| StoreError::NotFound(format!("tenant {}", tenant.0)))?
         .into())
@@ -470,7 +470,7 @@ impl Store {
             "SELECT tenant_id FROM tenant_admins WHERE user_id = $1 ORDER BY tenant_id",
             user.0
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(TenantId)
@@ -484,10 +484,24 @@ impl Store {
             "SELECT id FROM repos WHERE tenant_id = ANY($1) ORDER BY id",
             &ids
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(RepoId)
+        .collect())
+    }
+
+    /// The tenants `repos` belong to, each once.
+    pub async fn tenants_of_repos(&self, repos: &[RepoId]) -> Result<Vec<TenantId>, StoreError> {
+        let ids: Vec<i64> = repos.iter().map(|r| r.0).collect();
+        Ok(sqlx::query_scalar!(
+            "SELECT DISTINCT tenant_id FROM repos WHERE id = ANY($1) ORDER BY tenant_id",
+            &ids
+        )
+        .fetch_all(&mut *self.db().await?)
+        .await?
+        .into_iter()
+        .map(TenantId)
         .collect())
     }
 

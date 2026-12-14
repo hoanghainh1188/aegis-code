@@ -375,7 +375,7 @@ impl Store {
             page.cursor(),
             page.fetch(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
 
         let items = rows
@@ -441,7 +441,7 @@ impl Store {
             id.0,
             repo_id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         scope
             .map(|s| MemoryScope::decode("repo_memories.scope", &s))
@@ -464,7 +464,7 @@ impl Store {
             kind.as_str(),
             source_ref.trim(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         scope
             .map(|s| MemoryScope::decode("repo_memories.scope", &s))

@@ -20,7 +20,7 @@ impl Store {
             name,
             every.as_secs_f64(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         Ok(claimed.is_some())
     }

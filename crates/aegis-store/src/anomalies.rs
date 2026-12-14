@@ -159,7 +159,7 @@ impl Store {
             repo.0,
             issue_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(|row| (row.title, row.body)))
     }
@@ -181,7 +181,7 @@ impl Store {
             issue_ref,
             ticket_ref,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(StoreError::from_db)?;
         Ok(())
@@ -198,7 +198,7 @@ impl Store {
             repo.0,
             issue_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .flatten())
     }
@@ -219,7 +219,7 @@ impl Store {
             repo.0,
             ticket_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(JobId))
     }
@@ -238,7 +238,7 @@ impl Store {
             repo.0,
             issue_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?)
     }
 

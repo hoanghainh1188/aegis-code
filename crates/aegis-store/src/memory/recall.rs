@@ -206,7 +206,7 @@ impl Store {
               WHERE id = ANY($1) AND obsolete_at IS NULL",
             ids,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter().map(RepoMemory::try_from).collect()
     }
@@ -292,7 +292,7 @@ impl Store {
             CHANNEL_DEPTH,
             query.min_substring_hits(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(<(RepoMemory, RecallScores)>::try_from)

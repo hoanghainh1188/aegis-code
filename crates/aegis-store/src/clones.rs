@@ -66,7 +66,7 @@ impl Store {
              SET state = 'cloning', log_tail = NULL, started_at = now(), finished_at = NULL",
             repo.0,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(StoreError::from_db)?;
         Ok(())
@@ -90,7 +90,7 @@ impl Store {
             state.as_str(),
             log,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await?;
         Ok(())
     }
@@ -102,7 +102,7 @@ impl Store {
             "SELECT state, log_tail, started_at, finished_at FROM repo_clones WHERE repo_id = $1",
             repo.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         row.map(|r| {
             Ok(RepoClone {
