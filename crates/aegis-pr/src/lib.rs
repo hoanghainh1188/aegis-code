@@ -19,6 +19,7 @@ mod bitbucket;
 mod bitbucket_dc;
 mod body;
 mod branch;
+pub mod catalog;
 mod commit_message;
 mod coverage;
 mod error;

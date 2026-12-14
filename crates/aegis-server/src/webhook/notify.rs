@@ -807,8 +807,8 @@ fn status_parts(job: &Job, locale: Locale) -> (String, Option<String>) {
     // What a job the platform failed says; why is for its operators.
     let platform_failed = || t.platform_failed.to_owned();
     let (what, reason) = match (job.status, job.outcome) {
-        (JobStatus::Done, Some(Outcome::PrOpened)) => ((t.opened)(request, pr_url(job)), None),
-        (JobStatus::Done, Some(Outcome::Diagnosed)) => ((t.looked_into)(request), None),
+        (JobStatus::Done, Some(Outcome::PrOpened)) => (t.opened(request, pr_url(job)), None),
+        (JobStatus::Done, Some(Outcome::Diagnosed)) => (t.looked_into(request), None),
         (JobStatus::Done, Some(Outcome::StoppedSteps))
             if job
                 .reason
@@ -818,7 +818,7 @@ fn status_parts(job: &Job, locale: Locale) -> (String, Option<String>) {
             (platform_failed(), None)
         }
         (JobStatus::Done, Some(outcome)) => (
-            (t.stopped)(request, stop(outcome, locale)),
+            t.stopped(request, stop(outcome, locale)),
             job.reason.as_deref(),
         ),
         (JobStatus::Cancelled, _) => match job.reason.as_deref() {

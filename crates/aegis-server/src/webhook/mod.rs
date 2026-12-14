@@ -1451,10 +1451,10 @@ async fn design_gate(
     let text = format!(
         "{}\n{}",
         aegis_pr::REPLY_MARKER,
-        (match command {
-            GateCommand::Approve(_) => locale.strings().approve_refused,
-            GateCommand::Revise(_) => locale.strings().revise_refused,
-        })(&aegis_pr::inert(&why))
+        match command {
+            GateCommand::Approve(_) => locale.strings().approve_refused(&aegis_pr::inert(&why)),
+            GateCommand::Revise(_) => locale.strings().revise_refused(&aegis_pr::inert(&why)),
+        }
     );
     match source {
         WebhookSource::Gitlab => {

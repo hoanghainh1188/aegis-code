@@ -396,7 +396,7 @@ async fn tell<P, S>(platform: &Platform<P, S>, stopped: &Stopped) {
     let body = format!(
         "{}\n{}",
         aegis_pr::REPLY_MARKER,
-        (t.restack_stopped)(
+        t.restack_stopped(
             &aegis_pr::inert(&stopped.below),
             &aegis_pr::inert(&stopped.why)
         )

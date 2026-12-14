@@ -378,10 +378,10 @@ fn check_plan(raw: RawPlan) -> Result<FeaturePlan, String> {
 pub fn render(plan: &FeaturePlan, revision: u32, locale: aegis_pr::Locale) -> String {
     let t = locale.strings();
     let inert = |t: &str| aegis_pr::inert(t);
-    let mut out = (t.rfc)(plan.sub_jobs.len(), plan.delivery.as_str());
+    let mut out = t.rfc(plan.sub_jobs.len(), plan.delivery.as_str());
     if revision > 1 {
         out.push(' ');
-        out.push_str(&(t.rfc_revision)(revision));
+        out.push_str(&t.rfc_revision(revision));
     }
     out.push_str(&format!("\n\n{}\n", inert(&plan.summary)));
     out.push_str(&format!("\n{}\n", t.rfc_criteria));
@@ -430,7 +430,7 @@ pub fn render(plan: &FeaturePlan, revision: u32, locale: aegis_pr::Locale) -> St
                 .map(|d| format!("`{}`", inert(d)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            line.push_str(&format!(", {}", (t.rfc_after)(&ids)));
+            line.push_str(&format!(", {}", t.rfc_after(&ids)));
         }
         out.push_str(&line);
         out.push('\n');

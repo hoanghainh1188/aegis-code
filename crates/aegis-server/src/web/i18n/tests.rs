@@ -267,3 +267,28 @@ fn the_scanners_see_what_they_should() {
     assert_eq!(wrapped(src), ["a \"b\""]);
     assert_eq!(bare_english(src), ["Hi", "there", "Bare"]);
 }
+
+#[test]
+fn every_catalog_parses_and_has_the_same_keys() {
+    let keys = |l| {
+        let mut k: Vec<_> = catalog(l).unwrap().keys().copied().collect();
+        k.sort_unstable();
+        k
+    };
+    let ja = keys(Locale::Ja);
+    assert!(!ja.is_empty());
+    let vi = keys(Locale::Vi);
+    let only = |a: &[&str], b: &[&str]| -> Vec<String> {
+        a.iter()
+            .filter(|k| !b.contains(k))
+            .map(|k| format!("{k:?}"))
+            .collect()
+    };
+    assert!(
+        ja == vi,
+        "only in ja.toml: {:?}\nonly in vi.toml: {:?}",
+        only(&ja, &vi),
+        only(&vi, &ja)
+    );
+    assert!(catalog(Locale::En).is_none());
+}

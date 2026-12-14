@@ -175,7 +175,7 @@ async fn refused(hooks: &Hooks, at: DeliveryMeta<'_>, round: Round<'_>, why: Str
     let text = format!(
         "{}\n{}",
         aegis_pr::REPLY_MARKER,
-        (locale.strings().review_refused)(&aegis_pr::inert(&why))
+        locale.strings().review_refused(&aegis_pr::inert(&why))
     );
     tell_pull(hooks, at.source, round, &text).await;
     Handled::new(

@@ -172,10 +172,10 @@ impl FeatureTask {
         let mut out = format!(
             "## {}\n{}\n",
             t.feature_heading,
-            (t.feature_part)(at, of, issue_url, &title)
+            t.feature_part(at, of, issue_url, &title)
         );
         if let Some(pr) = self.stacked_on.as_ref().and_then(|s| s.pr_url.as_deref()) {
-            out.push_str(&format!("{}\n", (t.stacked_on)(pr)));
+            out.push_str(&format!("{}\n", t.stacked_on(pr)));
         }
         out.push('\n');
         out
