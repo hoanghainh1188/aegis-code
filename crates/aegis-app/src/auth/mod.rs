@@ -145,30 +145,30 @@ impl Auth {
         &self.inner.signer
     }
 
-    pub(crate) fn oidc(&self) -> Option<&oidc::Oidc> {
+    pub fn oidc(&self) -> Option<&oidc::Oidc> {
         self.inner.oidc.as_ref()
     }
 
-    pub(crate) fn limiter(&self) -> &RateLimiter {
+    pub fn limiter(&self) -> &RateLimiter {
         &self.inner.limiter
     }
 
     /// Requests without a live token, per client address.
-    pub(crate) fn failure_limiter(&self) -> &RateLimiter<IpAddr> {
+    pub fn failure_limiter(&self) -> &RateLimiter<IpAddr> {
         &self.inner.failures
     }
 
-    pub(crate) fn trusted_proxies(&self) -> u8 {
+    pub fn trusted_proxies(&self) -> u8 {
         self.inner.config.trusted_proxies
     }
 
-    pub(crate) fn session_ttl(&self) -> Duration {
+    pub fn session_ttl(&self) -> Duration {
         Duration::from_secs(u64::from(self.inner.config.session_hours) * 3600)
     }
 
     /// Where people reach the server (`[auth] public_url`), without a
     /// trailing `/`; empty when unset.
-    pub(crate) fn public_url(&self) -> String {
+    pub fn public_url(&self) -> String {
         self.inner
             .config
             .public_url
@@ -181,7 +181,7 @@ impl Auth {
     /// Whether pages answer to `host` (a `Host` header without its port):
     /// loopback, or the host of `public_url`. This also stops DNS
     /// rebinding.
-    pub(crate) fn serves_host(&self, host: &str) -> bool {
+    pub fn serves_host(&self, host: &str) -> bool {
         matches!(host, "localhost" | "127.0.0.1" | "::1")
             || self
                 .inner

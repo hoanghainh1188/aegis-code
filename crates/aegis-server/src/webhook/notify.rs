@@ -20,57 +20,13 @@ use crate::locale::Locales;
 
 use crate::lifecycle::parse_issue_ref;
 use crate::worker::JobNotifier;
-
-/// The GitHub API root, `https://api.github.com` when unset.
-pub const GITHUB_API_ENV: &str = "AEGIS_GITHUB_API";
-/// The secret: a token that may comment on the issues of the registered
-/// repos; no comments while the store has none.
-pub const COMMENT_TOKEN_ENV: &str = "AEGIS_GITHUB_COMMENT_TOKEN";
-
-/// The GitLab API root, `https://gitlab.com/api/v4` when unset; a
-/// self-hosted instance's otherwise.
-pub const GITLAB_API_ENV: &str = "AEGIS_GITLAB_API";
-/// The secret: a token that may comment on the issues of the registered
-/// GitLab projects; no comments while the store has none.
-pub const GITLAB_COMMENT_TOKEN_ENV: &str = "AEGIS_GITLAB_COMMENT_TOKEN";
-
-/// The Bitbucket Cloud API root, [`aegis_pr::BITBUCKET_API`] when unset
-/// (#634).
-pub const BITBUCKET_API_ENV: &str = "AEGIS_BITBUCKET_API";
-/// The secret: a token of the registered Bitbucket repositories that may
-/// read who may write to them (repository admin scope) and comment on
-/// their pull requests.
-pub const BITBUCKET_COMMENT_TOKEN_ENV: &str = "AEGIS_BITBUCKET_COMMENT_TOKEN";
-
-/// The Bitbucket Data Center API root (`https://<host>/rest/api/1.0`,
-/// #635); no Data Center webhook queues a round while it is unset.
-pub const BITBUCKET_DC_API_ENV: &str = "AEGIS_BITBUCKET_DC_API";
-/// The secret: an HTTP access token of the instance that may read who may
-/// write to the registered repositories and comment on their pull
-/// requests.
-pub const BITBUCKET_DC_COMMENT_TOKEN_ENV: &str = "AEGIS_BITBUCKET_DC_COMMENT_TOKEN";
-
-/// The Azure DevOps organization or collection URL
-/// (`https://dev.azure.com/<org>`, #636); no Azure DevOps service hook
-/// queues a round while it is unset.
-pub const AZURE_DEVOPS_URL_ENV: &str = "AEGIS_AZURE_DEVOPS_URL";
-/// The secret: a personal access token of the organization that may read
-/// its identities and comment on the registered repositories' pull
-/// requests; with [`AZURE_DEVOPS_TENANT_ENV`] and
-/// [`AZURE_DEVOPS_CLIENT_ID_ENV`], the client secret of a Microsoft Entra
-/// service principal that may (#643).
-pub const AZURE_DEVOPS_COMMENT_TOKEN_ENV: &str = "AEGIS_AZURE_DEVOPS_COMMENT_TOKEN";
-/// The service principal's tenant (ID or domain), with
-/// [`AZURE_DEVOPS_CLIENT_ID_ENV`] (#643).
-pub const AZURE_DEVOPS_TENANT_ENV: &str = "AEGIS_AZURE_DEVOPS_TENANT";
-/// The service principal's application (client) ID (#643).
-pub const AZURE_DEVOPS_CLIENT_ID_ENV: &str = "AEGIS_AZURE_DEVOPS_CLIENT_ID";
-/// Where the service principal's tokens are issued;
-/// [`aegis_pr::ENTRA_AUTHORITY`] when unset (#643).
-pub const AZURE_DEVOPS_AUTHORITY_ENV: &str = "AEGIS_AZURE_DEVOPS_AUTHORITY";
-
-pub(crate) const DEFAULT_GITHUB_API: &str = "https://api.github.com";
-pub(crate) const DEFAULT_GITLAB_API: &str = "https://gitlab.com/api/v4";
+pub use aegis_app::forge::{
+    AZURE_DEVOPS_AUTHORITY_ENV, AZURE_DEVOPS_CLIENT_ID_ENV, AZURE_DEVOPS_COMMENT_TOKEN_ENV,
+    AZURE_DEVOPS_TENANT_ENV, AZURE_DEVOPS_URL_ENV, AzureServicePrincipal, BITBUCKET_API_ENV,
+    BITBUCKET_COMMENT_TOKEN_ENV, BITBUCKET_DC_API_ENV, BITBUCKET_DC_COMMENT_TOKEN_ENV,
+    COMMENT_TOKEN_ENV, DEFAULT_GITHUB_API, DEFAULT_GITLAB_API, GITHUB_API_ENV, GITLAB_API_ENV,
+    GITLAB_COMMENT_TOKEN_ENV,
+};
 
 #[derive(Debug, Clone)]
 pub struct GitHubNotifier {
@@ -570,36 +526,6 @@ impl BitbucketDataCenterNotifier {
         if let Err(e) = posted {
             tracing::warn!(error = %e, "commenting on the pull request");
         }
-    }
-}
-
-/// A Microsoft Entra service principal the Azure DevOps notifier is
-/// (#643): [`AZURE_DEVOPS_COMMENT_TOKEN_ENV`] is then its client secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AzureServicePrincipal {
-    pub tenant: String,
-    pub client_id: String,
-    pub authority: String,
-}
-
-impl AzureServicePrincipal {
-    /// From [`AZURE_DEVOPS_TENANT_ENV`] and [`AZURE_DEVOPS_CLIENT_ID_ENV`],
-    /// both set; none while either is unset or empty.
-    pub fn from_env() -> Option<Self> {
-        let var = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        Some(Self {
-            tenant: var(AZURE_DEVOPS_TENANT_ENV)?,
-            client_id: var(AZURE_DEVOPS_CLIENT_ID_ENV)?,
-            authority: var(AZURE_DEVOPS_AUTHORITY_ENV)
-                .unwrap_or_else(|| aegis_pr::ENTRA_AUTHORITY.to_owned()),
-        })
-    }
-
-    /// An access token for its client secret `secret`, issued now.
-    pub async fn token(&self, secret: &str) -> Result<String, String> {
-        aegis_pr::entra_token(&self.authority, &self.tenant, &self.client_id, secret)
-            .await
-            .map_err(|e| e.to_string())
     }
 }
 

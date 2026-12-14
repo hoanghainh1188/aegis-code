@@ -214,7 +214,7 @@ fn period(rows: &[(&IssueRecord, &KpiJob)], query: &PilotQuery) -> Period {
 }
 
 fn pct(part: usize, whole: usize) -> String {
-    crate::web::view::pct(part, whole)
+    crate::view::pct(part, whole)
 }
 
 fn dollars(v: Option<f64>) -> String {
@@ -337,12 +337,7 @@ fn metrics(current: &Period, previous: &Period) -> Vec<Metric> {
                 .map(|m| m <= REVIEW_MINUTES_MAX),
         ),
         // As the AMS report shows it: `40s`, `14m`, `2h 05m`.
-        line(
-            "MTTR",
-            |p| crate::web::ams::duration(p.mttr_s),
-            tracked,
-            None,
-        ),
+        line("MTTR", |p| crate::ams::duration(p.mttr_s), tracked, None),
         line("Shadow jobs", |p| p.shadow_jobs.to_string(), tracked, None),
         line(
             "Shadow jobs a reviewer would merge",
@@ -383,7 +378,7 @@ pub async fn pilot_report(
     };
     let only = (query.repo.is_some() || within.is_some()).then_some(scope.as_slice());
     let rows = store.kpi_records(only).await?;
-    let (records, _) = crate::web::dashboard::fold_rounds(&rows);
+    let (records, _) = crate::dashboard::fold_rounds(&rows);
     let jobs: std::collections::BTreeMap<&str, &KpiJob> = rows
         .iter()
         .filter_map(|r| Some((r.record.issue_id.as_str(), r.job.as_ref()?)))
@@ -559,7 +554,7 @@ mod tests {
         for m in metrics(&empty, &empty) {
             for text in [m.name, m.threshold] {
                 for l in [Locale::Ja, Locale::Vi] {
-                    if crate::web::i18n::translate(l, text).is_none() {
+                    if crate::i18n::translate(l, text).is_none() {
                         missing.push(format!("{}: {text:?}", l.as_str()));
                     }
                 }

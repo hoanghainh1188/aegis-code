@@ -63,18 +63,10 @@ fn catalog(locale: Locale) -> Option<&'static Phrases> {
     fn read(name: &str, src: &str) -> Phrases {
         aegis_pr::catalog::phrases(name, src).unwrap_or_else(|e| panic!("{e}"))
     }
-    static JA: LazyLock<Phrases> = LazyLock::new(|| {
-        read(
-            "aegis-server/i18n/ja.toml",
-            include_str!("../../../i18n/ja.toml"),
-        )
-    });
-    static VI: LazyLock<Phrases> = LazyLock::new(|| {
-        read(
-            "aegis-server/i18n/vi.toml",
-            include_str!("../../../i18n/vi.toml"),
-        )
-    });
+    static JA: LazyLock<Phrases> =
+        LazyLock::new(|| read("aegis-web/i18n/ja.toml", include_str!("../../i18n/ja.toml")));
+    static VI: LazyLock<Phrases> =
+        LazyLock::new(|| read("aegis-web/i18n/vi.toml", include_str!("../../i18n/vi.toml")));
     match locale {
         Locale::En => None,
         Locale::Ja => Some(&JA),

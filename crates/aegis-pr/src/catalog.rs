@@ -2,7 +2,7 @@
 //! `i18n/`, embedded at compile time and read once, when its language is
 //! first used. The platform's posts (`aegis-pr/i18n`) are keyed by the
 //! field of [`crate::PrStrings`] they fill; the pages
-//! (`aegis-server/i18n`) by their English text, which is why that crate
+//! (`aegis-web/i18n`) by their English text, which is why that crate
 //! has no `en.toml`. Text with arguments names them as `{name}`
 //! placeholders, the same in every language.
 

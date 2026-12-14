@@ -51,6 +51,19 @@ pub enum CampaignError {
     Store(StoreError),
 }
 
+/// What the API answers a campaign it refuses.
+impl From<CampaignError> for crate::api::ApiError {
+    fn from(e: CampaignError) -> Self {
+        match e {
+            CampaignError::Refused(why) => crate::api::ApiError::invalid(why),
+            CampaignError::Forbidden(repo) => {
+                crate::api::ApiError::forbidden(repo, RepoRole::Maintainer)
+            }
+            CampaignError::Store(e) => crate::api::ApiError::from(e),
+        }
+    }
+}
+
 impl From<StoreError> for CampaignError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)

@@ -1,4 +1,5 @@
-//! The dashboard and the reviewer's pages (ADR 0003 §5, #28): HTML
+//! The dashboard and the reviewer's pages (ADR 0003 §5, #28), in a crate
+//! of their own (#831) that `aegis-server` mounts with [`router`]: HTML
 //! rendered here with `askama`, `htmx` for the filters, no SPA. Data comes
 //! from `aegis-store` directly, not through the API.
 //!
@@ -9,12 +10,12 @@
 mod actions;
 mod admin;
 mod ai;
-pub(crate) mod ams;
+pub mod ams;
 mod audit;
 mod budget;
 mod campaigns;
 mod connection;
-pub(crate) mod dashboard;
+pub mod dashboard;
 mod fonts;
 mod guard;
 pub mod i18n;
@@ -32,7 +33,7 @@ mod review;
 mod service_tokens;
 mod tokens;
 mod users;
-pub(crate) mod view;
+pub mod view;
 mod webhooks;
 
 use aegis_store::{Job, JobId, RepoRole, Store, StoreError};
@@ -45,15 +46,31 @@ use axum::{Extension, Router, middleware};
 use serde::Deserialize;
 use std::sync::LazyLock;
 
-use crate::auth::{Access, Auth, oidc};
+use crate::auth::{Access, Auth};
+
+// The shared layer under its old names, so the pages' `crate::auth`,
+// `crate::eol`… paths read as they did inside `aegis-server` (#831).
+use aegis_app::{
+    api, auth, campaign, eol, feature_gate, github_app, memory_learn, memory_sync, repo_cli,
+    repo_issue, when,
+};
+
+pub mod pilot_report;
+mod sign_in;
+
+/// The page's text for `en`, in the request's language (#590); what
+/// templates call as `crate::t("…")`.
+pub fn t(en: &'static str) -> &'static str {
+    i18n::t(en)
+}
 
 pub use dashboard::{Dashboard, Group, dashboard_kpis, dashboard_kpis_within};
 pub use guard::{Me, Nonce, PausedBand, SessionToken};
 pub use repo_admin::RepoAdmin;
 pub use review::{REVIEW_MAX_AGE_MS, opened_at_signature, review_minutes};
 
-const HTMX: &[u8] = include_bytes!("../../static/htmx-2.0.11.min.js");
-const CSS: &[u8] = include_bytes!("../../static/app.css");
+const HTMX: &[u8] = include_bytes!("../static/htmx-2.0.11.min.js");
+const CSS: &[u8] = include_bytes!("../static/app.css");
 
 /// For a URL that names its content: htmx by its version in the file name,
 /// the stylesheet by its hash in `?v=`.
@@ -104,10 +121,10 @@ async fn css(Query(q): Query<AssetQuery>) -> Response {
 /// The pages, under the API's state; `api::router` merges them in.
 pub fn router(auth: Auth, repos: Option<RepoAdmin>) -> Router<Store> {
     Router::new()
-        .route("/auth/login", get(oidc::login))
-        .route("/auth/callback", get(oidc::callback))
-        .route("/auth/logout", post(oidc::logout))
-        .route("/auth/signed-out", get(oidc::signed_out))
+        .route("/auth/login", get(sign_in::login))
+        .route("/auth/callback", get(sign_in::callback))
+        .route("/auth/logout", post(sign_in::logout))
+        .route("/auth/signed-out", get(sign_in::signed_out))
         .route("/", get(dashboard::page))
         .route("/ams", get(ams::page))
         .route("/campaigns", get(campaigns::page))

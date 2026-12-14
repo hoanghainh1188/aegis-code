@@ -73,7 +73,7 @@ mod tests {
     use super::*;
     use aegis_pr::Locale;
 
-    use crate::web::i18n::translate;
+    use crate::i18n::translate;
 
     const STATUSES: [&str; 7] = [
         "queued",

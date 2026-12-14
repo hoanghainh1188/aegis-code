@@ -87,7 +87,12 @@ use deliver::deliver;
 use events::{Kind, Skip, Wanted};
 use review::review_round;
 
+pub use aegis_app::forge::{
+    AZURE_DEVOPS_SECRET_ENV, BITBUCKET_DC_SECRET_ENV, BITBUCKET_SECRET_ENV, GITHUB_SECRET_ENV,
+    GITLAB_TOKEN_ENV, azure_project_and_repo, owner_and_name, project_path,
+};
 pub use aegis_secrets::Secret;
+pub(crate) use notify::pr_url;
 pub use notify::{
     AZURE_DEVOPS_AUTHORITY_ENV, AZURE_DEVOPS_CLIENT_ID_ENV, AZURE_DEVOPS_COMMENT_TOKEN_ENV,
     AZURE_DEVOPS_TENANT_ENV, AZURE_DEVOPS_URL_ENV, AzureDevOpsNotifier, AzureServicePrincipal,
@@ -97,13 +102,7 @@ pub use notify::{
     GitLabNotifier, comment_with, on_app_path, plain_comment_with, plain_status_comment,
     status_comment,
 };
-pub(crate) use notify::{DEFAULT_GITHUB_API, DEFAULT_GITLAB_API, pr_url};
 
-pub const GITHUB_SECRET_ENV: &str = "AEGIS_GITHUB_WEBHOOK_SECRET";
-pub const GITLAB_TOKEN_ENV: &str = "AEGIS_GITLAB_WEBHOOK_TOKEN";
-pub const BITBUCKET_SECRET_ENV: &str = "AEGIS_BITBUCKET_WEBHOOK_SECRET";
-pub const BITBUCKET_DC_SECRET_ENV: &str = "AEGIS_BITBUCKET_DC_WEBHOOK_SECRET";
-pub const AZURE_DEVOPS_SECRET_ENV: &str = "AEGIS_AZURE_DEVOPS_WEBHOOK_SECRET";
 pub const LABEL_ENV: &str = "AEGIS_WEBHOOK_LABEL";
 pub const MAX_BODY_ENV: &str = "AEGIS_WEBHOOK_MAX_BODY_BYTES";
 /// GitHub sends up to 25 MB, but an issue body is at most 65,536
@@ -899,39 +898,6 @@ async fn off_path(
             .map(Ok),
         Err(e) => Some(Err(e)),
     }
-}
-
-/// The project path of a GitLab repo URL: what follows the host, without
-/// `.git` (`https://gitlab.com/group/sub/app` → `group/sub/app`).
-pub(crate) fn project_path(url: &str) -> Option<&str> {
-    let path = url.trim_end_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let after = path.split_once("://").map_or(path, |(_, r)| r);
-    let (_, project) = after.split_once('/')?;
-    project.contains('/').then_some(project)
-}
-
-/// `owner/name` of a repo URL (`https://github.com/owner/name`, with or
-/// without `.git`).
-/// The project and repository of an Azure Repos URL,
-/// `…/<project>/_git/<repo>` (#636), by their names: `%20` read as a
-/// space (#641).
-pub(crate) fn azure_project_and_repo(url: &str) -> Option<(String, String)> {
-    let path = url.trim_end_matches('/');
-    let (front, repo) = path.rsplit_once("/_git/")?;
-    let (_, project) = front.rsplit_once('/')?;
-    Some((
-        aegis_pr::azure_unescaped(project)?,
-        aegis_pr::azure_unescaped(repo)?,
-    ))
-}
-
-pub(crate) fn owner_and_name(url: &str) -> Option<(&str, &str)> {
-    let path = url.trim_end_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let (rest, name) = path.rsplit_once('/')?;
-    let owner = rest.rsplit('/').next()?;
-    (!owner.is_empty() && !name.is_empty()).then_some((owner, name))
 }
 
 /// A push to `repo`'s default branch syncs its runbooks and business

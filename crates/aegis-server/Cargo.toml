@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 aegis-lang = { path = "../aegis-lang" }
+aegis-app = { path = "../aegis-app" }
 aegis-ledger = { path = "../aegis-ledger" }
 aegis-lifecycle = { path = "../aegis-lifecycle" }
 aegis-pr = { path = "../aegis-pr" }
@@ -17,18 +18,15 @@ aegis-secrets = { path = "../aegis-secrets", features = ["aws"] }
 aegis-sonar-batch = { path = "../aegis-sonar-batch" }
 aegis-store = { path = "../aegis-store" }
 aegis-tracker = { path = "../aegis-tracker" }
-askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }
-axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "tracing"] }
+aegis-web = { path = "../aegis-web" }
+axum.workspace = true
 base64.workspace = true
-getrandom = "0.4.3"
-hmac = "0.13.0"
-openidconnect = { version = "4.1.0", default-features = false }
-prometheus-client = "0.25.1"
+hmac.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-sha2 = "0.11.1"
-subtle = "2.6.1"
+sha2.workspace = true
+subtle.workspace = true
 time = { workspace = true, features = ["formatting", "macros", "parsing"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util.workspace = true
@@ -54,6 +52,8 @@ aegis-gate = { path = "../aegis-gate" }
 aegis-secrets = { path = "../aegis-secrets" }
 aegis-store = { path = "../aegis-store", features = ["testing"] }
 http-body-util.workspace = true
+# Builds the SSO's discovery and ID tokens in the sign-in tests.
+openidconnect.workspace = true
 rsa = { version = "0.9.10", features = ["getrandom"] }
 tower = { version = "0.5.3", features = ["util"] }
 wiremock.workspace = true

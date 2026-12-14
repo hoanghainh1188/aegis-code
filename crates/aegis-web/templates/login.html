@@ -1,11 +1,11 @@
 {#- Sign-in messages (#29): no session, so no script and no nonce. -#}
 <!doctype html>
-<html lang="{{ crate::web::i18n::lang() }}">
+<html lang="{{ crate::i18n::lang() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ crate::t("Sign in · aegis") }}</title>
-<link rel="stylesheet" href="{{ crate::web::css_href() }}">
+<link rel="stylesheet" href="{{ crate::css_href() }}">
 </head>
 <body>
 <header class="masthead"><a class="brand" href="/">aegis<span>ledger</span></a></header>
