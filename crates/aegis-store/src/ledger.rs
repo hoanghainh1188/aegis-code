@@ -239,7 +239,7 @@ impl Store {
         let event = LedgerEvent::Reviewed(review);
         event.ensure_finite()?;
         let key = &job.ledger_key;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             // Two reviews of one job at once: the second waits, then sees the first.
             sqlx::query!("SELECT id FROM jobs WHERE id = $1 FOR UPDATE", job.id.0)

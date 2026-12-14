@@ -29,7 +29,7 @@ impl Store {
         memories: &[MemoryId],
     ) -> Result<(), StoreError> {
         let ids: Vec<i64> = memories.iter().map(|m| m.0).collect();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             sqlx::query!("DELETE FROM job_recalled_memories WHERE job_id = $1", job.0)
                 .execute(&mut *tx)
@@ -103,7 +103,7 @@ impl Store {
         actor: &Actor,
         job: Option<JobId>,
     ) -> Result<bool, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let Some(row) = sqlx::query!(
                 "UPDATE repo_memories

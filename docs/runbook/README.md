@@ -132,6 +132,14 @@ Rollback procedures revert container images without rolling back the database sc
 - Never rename or alter column types in a single step; never drop entities still referenced by the previous version.
 - Aegis server automatically skips already applied migrations that are unfamiliar to its current binary (#176). Consequently, an older binary safely boots against a database migrated by a newer expand release. Modifying an existing migration checksum causes startup termination with `VersionMismatch`. Never alter an already released migration; author a new migration file instead. Never manually delete rows from `_sqlx_migrations`.
 
+### Database Role for Tenant Isolation (#832)
+
+Migration `20261214090000_tenant_rls` turns on PostgreSQL Row-Level Security for `repos` and the tables that point at a repo, and creates the role `aegis_tenant` (`NOLOGIN`). Work done for one tenant runs as that role with `app.tenant_id` set, so Postgres shows it only that tenant's rows, even if a query forgets its `WHERE tenant_id`. The platform's own work (worker, webhooks, platform admins) sets no tenant and still sees every row.
+
+- The user in `AEGIS_DATABASE_URL` must be able to create the role once: a superuser (the compose and Helm PostgreSQL), the RDS master user, or any user with `CREATEROLE`. Without it the migration stops startup with `permission denied to create role`. Create it by hand instead, then restart: `CREATE ROLE aegis_tenant NOLOGIN; GRANT aegis_tenant TO <aegis user>;`
+- The role belongs to the whole PostgreSQL server and is shared by every database on it; never drop it while an aegis database uses it.
+- A superuser skips RLS, which is why tenant work switches to `aegis_tenant` rather than relying on the login user.
+
 ---
 
 ## 2. Rollback

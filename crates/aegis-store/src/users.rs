@@ -154,7 +154,7 @@ impl Store {
         email_verified: bool,
     ) -> Result<User, StoreError> {
         let email = user_name(UserKind::Person, email)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let known = sqlx::query_as!(
                 UserRow,
@@ -224,7 +224,7 @@ impl Store {
         login: &PendingLogin,
         expires_at: OffsetDateTime,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             sqlx::query!("DELETE FROM pending_logins WHERE expires_at < now()")
                 .execute(&mut *tx)
@@ -274,7 +274,7 @@ impl Store {
         csrf_token: &str,
         expires_at: OffsetDateTime,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             sqlx::query!("DELETE FROM sessions WHERE expires_at < now()")
                 .execute(&mut *tx)
@@ -333,7 +333,7 @@ impl Store {
 
     /// Signs the session out; nothing when it is already gone.
     pub async fn end_session(&self, token: &TokenHash, actor: &Actor) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let ended = sqlx::query!(
                 "DELETE FROM sessions WHERE token_hash = $1",
@@ -365,7 +365,7 @@ impl Store {
         name: &str,
         actor: &Actor,
     ) -> Result<u64, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user = ensure_user(&mut tx, kind, name, false).await?;
             end_sessions_in(&mut tx, &user, actor).await
@@ -384,7 +384,7 @@ impl Store {
         tokens: bool,
         actor: &Actor,
     ) -> Result<(u64, u64), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user: User = sqlx::query_as!(
                 UserRow,
@@ -499,7 +499,7 @@ impl Store {
         role: Option<RepoRole>,
         actor: &Actor,
     ) -> Result<User, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user = ensure_user(&mut tx, kind, name, role.is_some()).await?;
             let target = Target {
@@ -553,7 +553,7 @@ impl Store {
         admin: bool,
         actor: &Actor,
     ) -> Result<User, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user = ensure_user(&mut tx, kind, name, admin).await?;
             if !admin && user.is_admin {
@@ -597,7 +597,7 @@ impl Store {
                 message: format!("`{name}`: a service's name has no `@`; that is a person"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user: User = sqlx::query_as!(
                 UserRow,
@@ -627,7 +627,7 @@ impl Store {
         token: &TokenHash,
         actor: &Actor,
     ) -> Result<User, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user = ensure_user(&mut tx, UserKind::Service, service, true).await?;
             let id = sqlx::query_scalar!(
@@ -649,7 +649,7 @@ impl Store {
     /// Revokes every token of the service `service`; how many were live.
     pub async fn revoke_tokens(&self, service: &str, actor: &Actor) -> Result<u64, StoreError> {
         let name = user_name(UserKind::Service, service)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let revoked = sqlx::query!(
                 "UPDATE api_tokens SET revoked_at = now()

@@ -205,7 +205,7 @@ impl Store {
                 message: format!("at most {}", crate::MAX_SUB_JOBS),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let held = waiting(&mut tx, job).await?;
             budget::check(&mut tx, &self.budget, RepoId(held.repo_id)).await?;
@@ -282,7 +282,7 @@ impl Store {
                 message: format!("1 to {MAX_FEEDBACK_CHARS} characters"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let held = waiting(&mut tx, job).await?;
             let asked = sqlx::query_scalar!(

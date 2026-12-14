@@ -127,6 +127,9 @@ pub struct Store {
     sla_aging: std::time::Duration,
     /// Which embedding dimensions pgvector searches (#655).
     vectors: Arc<memory::VectorIndexes>,
+    /// The tenant this handle works for (#832); `None`: the platform's
+    /// own work, which sees every tenant.
+    tenant: Option<TenantId>,
 }
 
 impl Store {
@@ -160,6 +163,7 @@ impl Store {
             max_review_rounds: reviews::DEFAULT_MAX_REVIEW_ROUNDS,
             sla_aging: queue::DEFAULT_SLA_AGING,
             vectors: Arc::default(),
+            tenant: None,
         })
     }
 
@@ -169,6 +173,29 @@ impl Store {
         self.pool
             .set_connect_options(PgConnectOptions::from_str(url)?);
         Ok(())
+    }
+
+    /// The same store, working for `tenant` only (#832): its
+    /// transactions run under Postgres' Row-Level Security, which shows
+    /// and accepts that tenant's repos and their rows, whatever a query's
+    /// `WHERE` says. Queries outside a transaction are not held yet.
+    pub fn for_tenant(&self, tenant: TenantId) -> Self {
+        Self {
+            tenant: Some(tenant),
+            ..self.clone()
+        }
+    }
+
+    /// The tenant [`Store::for_tenant`] holds this handle to.
+    pub fn scope(&self) -> Option<TenantId> {
+        self.tenant
+    }
+
+    /// Opens a transaction held to [`Store::scope`].
+    pub(crate) async fn begin(
+        &self,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, StoreError> {
+        tx::begin(&self.pool, self.tenant).await
     }
 
     /// The ledger in this database.

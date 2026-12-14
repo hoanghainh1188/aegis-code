@@ -138,7 +138,7 @@ impl Store {
         for (_, vector) in embeddings {
             space.check(vector)?;
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         for (id, vector) in embeddings {
             sqlx::query!(
                 "INSERT INTO repo_memory_embeddings (memory_id, model, dimensions, embedding)
@@ -276,7 +276,7 @@ impl Store {
               WHERE distance <= $5"
         );
         let max_distance = f64::from(1.0 - near.min_similarity.clamp(0.0, 1.0));
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         // The index finds the nearest vectors of every repo first, and the
         // repo's filter runs after: from pgvector 0.8 the scan goes on until
         // enough of this repo's are found. An older one has no such setting.

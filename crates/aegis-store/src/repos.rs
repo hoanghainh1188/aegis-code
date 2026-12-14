@@ -164,7 +164,7 @@ impl Store {
     ) -> Result<Repo, StoreError> {
         check_slug(&repo.slug)?;
         let max_jobs = max_jobs(repo.max_concurrent_jobs)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let created: Repo = sqlx::query_as!(
                 RepoRow,
@@ -197,7 +197,7 @@ impl Store {
     /// `NotFound` when there is no such repo.
     pub async fn update_repo_by(&self, repo: &NewRepo, actor: &Actor) -> Result<Repo, StoreError> {
         let max_jobs = max_jobs(repo.max_concurrent_jobs)?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let before = sqlx::query_scalar!(
                 "SELECT config FROM repos WHERE slug = $1 FOR UPDATE",

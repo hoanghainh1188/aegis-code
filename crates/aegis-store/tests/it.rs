@@ -25,6 +25,7 @@ mod repo_modes;
 mod reviews;
 mod sla_queue;
 mod sonar;
+mod tenant_rls;
 mod tenants;
 mod tokens;
 mod users;

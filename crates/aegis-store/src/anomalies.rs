@@ -87,7 +87,7 @@ impl Store {
     ) -> Result<Result<Delivered, AnomalySkipped>, StoreError> {
         check(anomaly)?;
         let dedupe_s = i64::try_from(limits.dedupe.as_secs()).unwrap_or(i64::MAX);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             // One repo's spikes in turn, so two polls keep to the cap.
             sqlx::query!(
@@ -247,7 +247,7 @@ impl Store {
     /// Refused unless `job` diagnosed a spike, or while a fix of it is live
     /// or opened a PR; the repo's budget is checked as for any job.
     pub async fn fix_anomaly_by(&self, job: JobId, actor: &Actor) -> Result<Job, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let spike = sqlx::query!(
                 "SELECT repo_id, issue_ref, ledger_key, source, status, outcome

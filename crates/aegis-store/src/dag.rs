@@ -43,7 +43,7 @@ impl Store {
                 message: format!("at most {MAX_SUB_JOBS} jobs"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = insert_sub_job(&mut tx, self, parent, &deps, job, None, actor);
         let work = work.await;
         tx::commit(tx, work).await

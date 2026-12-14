@@ -51,7 +51,7 @@ impl Store {
                 message: "not a full commit id".into(),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let Some(part) = sqlx::query!(
                 "SELECT parent_job_id, repo_id, ledger_key FROM jobs WHERE id = $1",

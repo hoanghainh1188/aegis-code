@@ -80,6 +80,44 @@ impl TestDb {
             .map(|r| r.rows_affected())
     }
 
+    /// Counts with `sql` (`SELECT count(*) …`) in a transaction held to
+    /// `tenant` (#832), as [`Store::for_tenant`] runs its own: a query
+    /// that forgot its `WHERE tenant_id`, to see what Postgres lets out.
+    pub async fn count_as(&self, tenant: crate::TenantId, sql: &'static str) -> i64 {
+        let mut tx = crate::tx::begin(&self.store.pool, Some(tenant))
+            .await
+            .expect("open a tenant's transaction");
+        let n = sqlx::query_scalar(sql)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("count");
+        tx.commit().await.expect("commit");
+        n
+    }
+
+    /// Runs `sql` in a transaction held to `tenant` (#832), committed
+    /// when it succeeds.
+    pub async fn execute_as(
+        &self,
+        tenant: crate::TenantId,
+        sql: String,
+    ) -> Result<u64, sqlx::Error> {
+        let mut tx = crate::tx::begin(&self.store.pool, Some(tenant))
+            .await
+            .expect("open a tenant's transaction");
+        let done = sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut *tx).await;
+        match done {
+            Ok(r) => {
+                tx.commit().await?;
+                Ok(r.rows_affected())
+            }
+            Err(e) => {
+                tx.rollback().await?;
+                Err(e)
+            }
+        }
+    }
+
     /// `tenant`'s claim lock (#830), held as a claim in progress would
     /// until [`TenantClaimLock::release`].
     pub async fn hold_tenant_claims(&self, tenant: crate::TenantId) -> TenantClaimLock {

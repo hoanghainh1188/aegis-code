@@ -287,7 +287,7 @@ impl Store {
                 message: format!("1-{MAX_NAME_CHARS} characters"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let tenant: Tenant = sqlx::query_as!(
                 TenantRow,
@@ -336,7 +336,7 @@ impl Store {
             })?),
             None => None,
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let tenant: Tenant = sqlx::query_as!(
                 TenantRow,
@@ -378,7 +378,7 @@ impl Store {
                 message: format!("one of {}", LOCALES.join(", ")),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let tenant: Tenant = sqlx::query_as!(
                 TenantRow,
@@ -430,7 +430,7 @@ impl Store {
             .tenant(tenant)
             .await?
             .ok_or_else(|| StoreError::NotFound(format!("tenant {}", tenant.0)))?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let user = ensure_user(&mut tx, kind, name, admin).await?;
             if admin {
@@ -500,7 +500,7 @@ impl Store {
         tenant: TenantId,
         actor: &Actor,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             // Claims count a repo's running jobs under its tenant's lock
             // (#830): hold both tenants', in id order, so no claim starts

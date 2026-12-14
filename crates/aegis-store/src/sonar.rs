@@ -36,7 +36,7 @@ impl Store {
                 message: format!("each key 1 to {MAX_WARNING_KEY_LEN} bytes"),
             });
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin().await?;
         let work = async {
             let mut taken = sqlx::query_scalar!(
                 "INSERT INTO sonar_warnings (repo_id, warning_key, batch)
