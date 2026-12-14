@@ -233,7 +233,7 @@ mod tests {
     /// the bias table's sections and flags, as `aegis_ledger::bias` names them.
     #[test]
     fn budget_states_and_bias_words_have_a_japanese_and_a_vietnamese_entry() {
-        let bias = include_str!("../../../aegis-ledger/src/bias.rs");
+        let bias = include_str!("../../aegis-ledger/src/bias.rs");
         let mut words: Vec<&str> = vec!["Unlimited", "OK", "Near cap", "Exhausted: no new jobs"];
         for opener in ["build(\"", "alerts.push(\""] {
             let mut rest = bias;
@@ -246,7 +246,7 @@ mod tests {
         for en in words {
             for l in [aegis_pr::Locale::Ja, aegis_pr::Locale::Vi] {
                 assert!(
-                    crate::web::i18n::translate(l, en).is_some(),
+                    crate::i18n::translate(l, en).is_some(),
                     "{}: {en:?}",
                     l.as_str()
                 );

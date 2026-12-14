@@ -14,7 +14,7 @@ macro_rules! fonts {
     ($($name:literal),* $(,)?) => {
         /// Every font file, by the name it is served under.
         pub(super) const FONTS: &[(&str, &[u8])] = &[
-            $(($name, include_bytes!(concat!("../../static/fonts/", $name)))),*
+            $(($name, include_bytes!(concat!("../static/fonts/", $name)))),*
         ];
     };
 }

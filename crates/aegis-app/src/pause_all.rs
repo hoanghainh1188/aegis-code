@@ -95,7 +95,7 @@ fn admin_only(access: &Access) -> Result<(), ApiError> {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PauseBody {
+pub struct PauseBody {
     #[serde(default)]
     level: Option<String>,
     #[serde(default)]
@@ -116,17 +116,14 @@ fn level_of(text: Option<&str>) -> Result<PauseLevel, ApiError> {
 }
 
 /// `GET /api/v1/admin/pause`.
-pub(crate) async fn show(
-    State(store): State<Store>,
-    Extension(access): Extension<Access>,
-) -> ApiResult {
+pub async fn show(State(store): State<Store>, Extension(access): Extension<Access>) -> ApiResult {
     admin_only(&access)?;
     let pause = store.instance_pause().await?;
     Ok(ok(StatusCode::OK, PauseView::of(pause)))
 }
 
 /// `POST /api/v1/admin/pause`.
-pub(crate) async fn pause(
+pub async fn pause(
     State(store): State<Store>,
     Extension(access): Extension<Access>,
     body: Result<Json<PauseBody>, JsonRejection>,
@@ -147,10 +144,7 @@ pub(crate) async fn pause(
 }
 
 /// `POST /api/v1/admin/resume`.
-pub(crate) async fn resume(
-    State(store): State<Store>,
-    Extension(access): Extension<Access>,
-) -> ApiResult {
+pub async fn resume(State(store): State<Store>, Extension(access): Extension<Access>) -> ApiResult {
     admin_only(&access)?;
     store.resume_instance_by(&access.actor).await?;
     tracing::warn!(by = %access.actor.name, "every agent resumed");

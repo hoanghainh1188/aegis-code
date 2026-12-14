@@ -1,0 +1,31 @@
+[package]
+name = "aegis-web"
+description = "The platform's pages: the dashboard and admin UI rendered on the server (Askama), in en, ja or vi (#831)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+aegis-app = { path = "../aegis-app" }
+aegis-lang = { path = "../aegis-lang" }
+aegis-ledger = { path = "../aegis-ledger" }
+aegis-lifecycle = { path = "../aegis-lifecycle" }
+aegis-pr = { path = "../aegis-pr" }
+aegis-provider = { path = "../aegis-provider" }
+aegis-secrets = { path = "../aegis-secrets", features = ["aws"] }
+aegis-store = { path = "../aegis-store" }
+askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }
+axum.workspace = true
+getrandom.workspace = true
+openidconnect.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+subtle.workspace = true
+time = { workspace = true, features = ["formatting", "macros", "parsing"] }
+toml.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+aegis-store = { path = "../aegis-store", features = ["testing"] }

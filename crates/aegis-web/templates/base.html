@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="{{ crate::web::i18n::lang() }}">
+<html lang="{{ crate::i18n::lang() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
 <title>{% block title %}aegis{% endblock %} · aegis</title>
-<link rel="stylesheet" href="{{ crate::web::css_href() }}">
+<link rel="stylesheet" href="{{ crate::css_href() }}">
 <script src="/static/htmx-2.0.11.min.js" nonce="{{ nonce }}" defer></script>
 </head>
 <body>
@@ -23,8 +23,8 @@
     {%- endif %}
   </nav>
   <nav class="lang" aria-label="{{ crate::t("Language") }}">
-    {%- for (code, name) in crate::web::i18n::SWITCH %}
-    {%- if code == crate::web::i18n::lang() %}
+    {%- for (code, name) in crate::i18n::SWITCH %}
+    {%- if code == crate::i18n::lang() %}
     <span aria-current="true">{{ name }}</span>
     {%- else %}
     <a href="/lang/{{ code }}" referrerpolicy="same-origin" hreflang="{{ code }}" lang="{{ code }}">{{ name }}</a>

@@ -7,47 +7,33 @@
 pub mod anomaly;
 pub mod api;
 
-/// The page's text for `en`, in the request's language (#590); what
-/// templates call as `crate::t("…")`.
-pub fn t(en: &'static str) -> &'static str {
-    web::i18n::t(en)
-}
+// Split out in #831: the layer the API and the pages share, and the
+// pages; under their old names so `aegis_server::auth`, `crate::web`…
+// still name them.
+pub use aegis_app::{
+    auth, campaign, eol, feature_gate, github_app, memory, memory_learn, memory_sync, metrics,
+    pause_all, repo_cli, repo_issue, runner, upgrade_job, when,
+};
+pub use aegis_web::{self as web, pilot_report, t};
 
-pub mod auth;
 pub mod cache_sweeper;
-pub mod campaign;
 mod campaign_api;
 pub mod chatops;
 pub mod config;
 pub mod database;
 pub mod deprecations;
-pub mod eol;
-pub mod feature_gate;
 pub mod feature_restack;
-pub mod github_app;
 pub mod lifecycle;
 pub mod locale;
 pub mod logs;
-pub mod memory;
-pub mod memory_learn;
-pub mod memory_sync;
-pub mod metrics;
 pub mod notifier;
-pub mod pause_all;
-pub mod pilot_report;
-pub mod repo_cli;
-pub(crate) mod repo_issue;
-pub mod runner;
 pub mod secrets;
 pub mod sonar;
 pub mod tenant_cli;
 pub mod tracker;
 #[cfg(unix)]
 pub mod umask;
-pub mod upgrade_job;
-pub mod web;
 pub mod webhook;
-pub mod when;
 pub mod worker;
 
 /// What a process runs.

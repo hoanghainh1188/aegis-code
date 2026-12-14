@@ -9,18 +9,18 @@ use aegis_store::{JobSource, Repo};
 use crate::repo_cli::RepoFile;
 
 /// The form's source that means "an issue of the chosen repo".
-pub(crate) const REPO_SOURCE: &str = "repo";
+pub const REPO_SOURCE: &str = "repo";
 /// Where a repo's issues are: the forge's source and the project's path
 /// (`owner/repo` on GitHub, `group/sub/project` on GitLab).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RepoIssues {
-    pub(crate) source: JobSource,
-    pub(crate) project: String,
+pub struct RepoIssues {
+    pub source: JobSource,
+    pub project: String,
 }
 
 /// The forge of `repo`'s issues, from its URL and its fork's platform;
 /// `None` for a URL that is neither GitHub's nor GitLab's shape.
-pub(crate) fn issues_of(repo: &Repo) -> Option<RepoIssues> {
+pub fn issues_of(repo: &Repo) -> Option<RepoIssues> {
     let on_gitlab = RepoFile::of(repo)
         .ok()
         .and_then(|f| f.settings.fork)
@@ -50,7 +50,7 @@ fn host_of(url: &str) -> Option<&str> {
 /// The source and issue reference a job is created with. With the source
 /// [`REPO_SOURCE`], `12`, `#12` or a whole reference, on the repo's forge;
 /// any other source as it was given.
-pub(crate) fn resolve(repo: &Repo, source: &str, input: &str) -> Result<(String, String), String> {
+pub fn resolve(repo: &Repo, source: &str, input: &str) -> Result<(String, String), String> {
     let input = input.trim();
     if source != REPO_SOURCE {
         return Ok((source.to_owned(), input.to_owned()));

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use aegis_lifecycle::Modes;
-use aegis_store::{CampaignId, RepoRole, Store};
+use aegis_store::{CampaignId, Store};
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -12,23 +12,13 @@ use axum::{Extension, Json};
 
 use crate::api::{ApiError, ApiResult, ok};
 use crate::auth::Access;
-use crate::campaign::{self, CampaignError, CampaignRequest};
+use crate::campaign::{self, CampaignRequest};
 
 /// What the API reads the repos' recipes with.
 pub(crate) type CampaignModes = Option<Arc<Modes>>;
 
 /// The most campaigns one list shows.
 const LIST_LIMIT: i64 = 100;
-
-impl From<CampaignError> for ApiError {
-    fn from(e: CampaignError) -> Self {
-        match e {
-            CampaignError::Refused(why) => ApiError::invalid(why),
-            CampaignError::Forbidden(repo) => ApiError::forbidden(repo, RepoRole::Maintainer),
-            CampaignError::Store(e) => ApiError::from(e),
-        }
-    }
-}
 
 pub(crate) async fn create(
     State(store): State<Store>,

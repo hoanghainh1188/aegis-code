@@ -100,7 +100,7 @@ Performed once per AWS account using temporary administrator credentials (SSO), 
    ```bash
    sudo docker exec aegis aegis-server --config /etc/aegis/server.toml grant <email> admin
    ```
-   For service tokens: `... token <service_name>` (reference: [auth/cli.rs](../../crates/aegis-server/src/auth/cli.rs)).
+   For service tokens: `... token <service_name>` (reference: [auth/cli.rs](../../crates/aegis-app/src/auth/cli.rs)).
 
 10. **Onboard First Repository:** Follow [6. Adding Repositories](#6-adding-repositories).
 

@@ -294,7 +294,7 @@ pub async fn enrich_with_memory_for(
 /// tracked job).
 /// The Light model of `repo`'s mode and its id, when the modes are known
 /// and the provider can be made; `None` keeps the ledger's summary.
-pub(crate) async fn light_of(
+pub async fn light_of(
     modes: Option<&Modes>,
     secrets: &Secrets,
     repo: &Repo,
@@ -421,10 +421,7 @@ pub async fn extract_and_store(
     Ok(saved)
 }
 
-pub(crate) async fn read_record(
-    store: &Store,
-    key: &IssueId,
-) -> Result<Option<IssueRecord>, StoreError> {
+pub async fn read_record(store: &Store, key: &IssueId) -> Result<Option<IssueRecord>, StoreError> {
     let events = store.ledger().events(key).await?;
     if events.is_empty() {
         return Ok(None);
@@ -432,7 +429,7 @@ pub(crate) async fn read_record(
     Ok(Some(IssueRecord::from_events(key.clone(), &events)))
 }
 
-pub(crate) fn summarize_root_record(
+pub fn summarize_root_record(
     issue_ref: &str,
     record: Option<&IssueRecord>,
 ) -> (String, Option<String>, Option<String>, Vec<String>) {
@@ -454,7 +451,7 @@ pub(crate) fn summarize_root_record(
     (title, cause, changes_text, paths)
 }
 
-pub(crate) fn summarize_review_rounds(rounds: &[IssueRecord]) -> (Vec<String>, Vec<String>) {
+pub fn summarize_review_rounds(rounds: &[IssueRecord]) -> (Vec<String>, Vec<String>) {
     let mut notes = Vec::new();
     let mut paths = Vec::new();
     for rec in rounds {

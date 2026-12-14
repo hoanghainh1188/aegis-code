@@ -1,5 +1,5 @@
 # Cảnh báo vận hành của aegis-server (#32), trên metric ở `/metrics`
-# (crates/aegis-server/src/metrics.rs). Kiểm bằng `promtool test rules
+# (crates/aegis-app/src/metrics.rs). Kiểm bằng `promtool test rules
 # aegis.rules.test.yml` trong CI. Triển khai: máy giám sát của mỗi bản
 # triển khai (deploy/tofu/modules/aegis/monitoring.tf, #33) nạp file này.
 groups:

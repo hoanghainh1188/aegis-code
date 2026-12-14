@@ -178,7 +178,7 @@ impl<K: Eq + Hash + Copy> RateLimiter<K> {
 /// proxies in front, the address the outermost of them saw, which is
 /// `trusted`-th from the right in `X-Forwarded-For` (each proxy appends
 /// the address it saw). Without either, all such requests share one key.
-pub(crate) fn client_address(request: &Request, trusted: u8) -> IpAddr {
+pub fn client_address(request: &Request, trusted: u8) -> IpAddr {
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()

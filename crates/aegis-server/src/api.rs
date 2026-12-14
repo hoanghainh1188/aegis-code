@@ -22,19 +22,17 @@
 //! `GET /api/v1/jobs/{id}/epic-budget` and its ceiling set with `PUT`
 //! (maintainer); its sub-jobs then wait while it is spent.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use aegis_ledger::IssueId;
-use aegis_lifecycle::CveTarget;
 use aegis_store::{
-    EpicBudget, GIT_SOURCE_PREFIX, Job, JobFilter, JobId, JobSource, JobStatus, MemoryId,
-    MemoryKind, MemoryScope, NewJob, NewRepoMemory, Page, PageOf, RepoBudget, RepoId, RepoMemory,
-    RepoRole, Run, SlaPriority, Store, StoreError,
+    EpicBudget, GIT_SOURCE_PREFIX, Job, JobFilter, JobId, JobStatus, MemoryId, MemoryKind,
+    MemoryScope, NewRepoMemory, Page, RepoBudget, RepoId, RepoMemory, RepoRole, Run, SlaPriority,
+    Store,
 };
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -42,12 +40,16 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
+pub use aegis_app::api::{
+    ApiError, ApiResult, CreateCveJob, Envelope, ErrorBody, Meta, cve_job, default_ledger_key,
+    new_job, ok, page,
+};
+
 use crate::auth::{Access, Auth};
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_LIMIT: u32 = 50;
-const MAX_ISSUE_REF_LEN: usize = 256;
 
 pub fn router(store: Store, auth: Auth) -> Router {
     router_with(store, auth, None)
@@ -159,85 +161,6 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         .with_state(store)
 }
 
-#[derive(Debug, Serialize)]
-struct Envelope<T> {
-    data: Option<T>,
-    error: Option<ErrorBody>,
-    meta: Option<Meta>,
-}
-
-#[derive(Debug, Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    message: String,
-}
-
-#[derive(Debug, Serialize)]
-struct Meta {
-    limit: u32,
-    /// Pass as `cursor` for the next page; absent on the last one.
-    next_cursor: Option<i64>,
-}
-
-pub(crate) fn ok<T: Serialize>(status: StatusCode, data: T) -> Response {
-    let body = Envelope {
-        data: Some(data),
-        error: None,
-        meta: None,
-    };
-    (status, Json(body)).into_response()
-}
-
-fn page<T, V: Serialize>(items: PageOf<T>, limit: u32, view: impl Fn(T) -> V) -> Response {
-    let meta = Meta {
-        limit,
-        next_cursor: items.next_page().and_then(Page::cursor),
-    };
-    let body = Envelope {
-        data: Some(items.items.into_iter().map(view).collect::<Vec<_>>()),
-        error: None,
-        meta: Some(meta),
-    };
-    Json(body).into_response()
-}
-
-#[derive(Debug)]
-pub struct ApiError {
-    status: StatusCode,
-    code: &'static str,
-    message: String,
-}
-
-impl ApiError {
-    pub(crate) fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            code,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn invalid(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message)
-    }
-
-    fn job_not_found(id: i64) -> Self {
-        Self::new(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            format!("job {id} not found"),
-        )
-    }
-
-    pub(crate) fn forbidden(repo: RepoId, needed: RepoRole) -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            format!("needs the {} role in repo {}", needed.as_str(), repo.0),
-        )
-    }
-}
-
 /// Job `id` when `access` may do what `needed` allows in its repo; a job
 /// of a repo it cannot see is not found.
 async fn job_for(
@@ -256,65 +179,6 @@ async fn job_for(
     }
     Ok(job)
 }
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let body = Envelope::<()> {
-            data: None,
-            error: Some(ErrorBody {
-                code: self.code,
-                message: self.message,
-            }),
-            meta: None,
-        };
-        (self.status, Json(body)).into_response()
-    }
-}
-
-impl From<StoreError> for ApiError {
-    fn from(e: StoreError) -> Self {
-        match e {
-            StoreError::NotFound(what) => Self::new(
-                StatusCode::NOT_FOUND,
-                "not_found",
-                format!("{what} not found"),
-            ),
-            StoreError::Conflict(why) => Self::new(StatusCode::CONFLICT, "conflict", why),
-            StoreError::BudgetSpent(why) => Self::new(StatusCode::CONFLICT, "budget_spent", why),
-            StoreError::Invalid { field, message } => Self::invalid(format!("{field}: {message}")),
-            StoreError::Ledger(e) => Self::invalid(e.to_string()),
-            // Database details stay in the log.
-            other => {
-                tracing::error!(error = %other, "store");
-                Self::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal",
-                    "internal error",
-                )
-            }
-        }
-    }
-}
-
-impl From<JsonRejection> for ApiError {
-    fn from(e: JsonRejection) -> Self {
-        Self::new(e.status(), "bad_request", e.body_text())
-    }
-}
-
-impl From<QueryRejection> for ApiError {
-    fn from(e: QueryRejection) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "bad_request", e.body_text())
-    }
-}
-
-impl From<PathRejection> for ApiError {
-    fn from(e: PathRejection) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "bad_request", e.body_text())
-    }
-}
-
-pub(crate) type ApiResult = Result<Response, ApiError>;
 
 #[derive(Debug, Serialize)]
 struct JobView {
@@ -488,78 +352,6 @@ async fn create_job(
     Ok(ok(StatusCode::CREATED, JobView::from(job)))
 }
 
-/// The job a client asks for, checked as the API and the pages both check
-/// it (#309): an issue ref of 1 to 256 bytes, a known source that is not a
-/// review round, a valid ledger key. `Err` says which field is wrong.
-pub(crate) fn new_job(
-    repo_id: RepoId,
-    issue_ref: &str,
-    source: &str,
-    ledger_key: Option<String>,
-) -> Result<NewJob, String> {
-    let issue_ref = issue_ref.trim();
-    if issue_ref.is_empty() || issue_ref.len() > MAX_ISSUE_REF_LEN {
-        return Err(format!("issue_ref: 1 to {MAX_ISSUE_REF_LEN} bytes"));
-    }
-    let source = JobSource::parse(source).ok_or_else(|| format!("source: unknown `{source}`"))?;
-    if source == JobSource::Review {
-        return Err("source: a review round is asked for at POST /api/v1/jobs/{id}/review".into());
-    }
-    if source == JobSource::Cve {
-        return Err(
-            "source: a CVE job is asked for at POST /api/v1/repos/{id}/cve-jobs, which checks \
-             its target"
-                .into(),
-        );
-    }
-    if source == JobSource::Apm {
-        return Err(
-            "source: an `apm` job diagnoses an error spike the platform found itself (#706); \
-             it is not asked for"
-                .into(),
-        );
-    }
-    let key = ledger_key.unwrap_or_else(|| default_ledger_key(issue_ref));
-    let ledger_key = IssueId::parse(key).map_err(|e| e.to_string())?;
-    Ok(NewJob {
-        repo_id,
-        issue_ref: issue_ref.to_owned(),
-        ledger_key,
-        source,
-        priority: None,
-        sla_deadline: None,
-    })
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CreateCveJob {
-    pub(crate) package: String,
-    pub(crate) version: String,
-    pub(crate) advisory: String,
-}
-
-/// A CVE job (#502, ADR 0015) of `repo_id`: its target checked as `aegis
-/// cve` checks it, and kept as the job's `issue_ref`.
-pub(crate) fn cve_job(repo_id: RepoId, target: &CreateCveJob) -> Result<NewJob, String> {
-    let target = CveTarget {
-        package: target.package.trim().to_owned(),
-        version: target.version.trim().to_owned(),
-        advisory: target.advisory.trim().to_owned(),
-    };
-    target.check()?;
-    let issue_ref = target.to_ref();
-    let ledger_key = IssueId::parse(default_ledger_key(&issue_ref)).map_err(|e| e.to_string())?;
-    Ok(NewJob {
-        repo_id,
-        issue_ref,
-        ledger_key,
-        source: JobSource::Cve,
-        priority: None,
-        sla_deadline: None,
-    })
-}
-
 async fn create_cve_job(
     State(store): State<Store>,
     Extension(access): Extension<Access>,
@@ -626,20 +418,6 @@ async fn create_eol_upgrade(
         })?;
     let job = store.create_job_by(&new, &access.actor).await?;
     Ok(ok(StatusCode::CREATED, JobView::from(job)))
-}
-
-/// `owner/repo#12` → `owner-repo-12-<ms>`: a ledger of its own for each
-/// job, even of the same issue.
-pub(crate) fn default_ledger_key(issue_ref: &str) -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let stem: String = issue_ref
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .take(100)
-        .collect();
-    format!("{}-{millis}", stem.trim_matches('-'))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1269,17 +1047,4 @@ async fn delete_repo_memory(
         StatusCode::OK,
         serde_json::json!({ "deleted": true, "id": memory_id }),
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_ledger_key_is_a_valid_id() {
-        let key = default_ledger_key("typst/typst#6123");
-        assert!(key.starts_with("typst-typst-6123-"), "{key}");
-        IssueId::parse(key).unwrap();
-        IssueId::parse(default_ledger_key(&"é#".repeat(200))).unwrap();
-    }
 }

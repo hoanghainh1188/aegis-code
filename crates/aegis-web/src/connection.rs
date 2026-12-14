@@ -28,7 +28,7 @@ use super::webhooks::{self, WebhookRow};
 use super::{Me, Nonce, WebError, WebResult, render};
 use crate::auth::{Access, Auth};
 use crate::repo_cli::RepoFile;
-use crate::webhook::{
+use aegis_app::forge::{
     AZURE_DEVOPS_COMMENT_TOKEN_ENV, AZURE_DEVOPS_SECRET_ENV, BITBUCKET_COMMENT_TOKEN_ENV,
     BITBUCKET_DC_COMMENT_TOKEN_ENV, BITBUCKET_DC_SECRET_ENV, BITBUCKET_SECRET_ENV,
     COMMENT_TOKEN_ENV, GITHUB_SECRET_ENV, GITLAB_COMMENT_TOKEN_ENV, GITLAB_TOKEN_ENV,
@@ -707,8 +707,8 @@ pub(super) async fn run_checks(store: &Store, admin: &RepoAdmin, repo: &Repo) ->
     };
     if api.is_empty() {
         let env = match fork.platform {
-            ForkPlatform::AzureDevOps => crate::webhook::AZURE_DEVOPS_URL_ENV,
-            _ => crate::webhook::BITBUCKET_DC_API_ENV,
+            ForkPlatform::AzureDevOps => aegis_app::forge::AZURE_DEVOPS_URL_ENV,
+            _ => aegis_app::forge::BITBUCKET_DC_API_ENV,
         };
         rows.push(skip(COMMENT, format!("set `{env}` to ask the forge")));
         rows.push(skip(URL, "the instance's API root is not set"));
@@ -734,7 +734,7 @@ pub(super) async fn run_checks(store: &Store, admin: &RepoAdmin, repo: &Repo) ->
         return rows;
     };
     // A service principal's client secret is exchanged for a token (#643).
-    let t = match crate::webhook::AzureServicePrincipal::from_env()
+    let t = match aegis_app::forge::AzureServicePrincipal::from_env()
         .filter(|_| fork.platform == ForkPlatform::AzureDevOps)
     {
         None => t,

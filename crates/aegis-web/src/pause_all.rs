@@ -1,5 +1,5 @@
 //! Pausing every agent from the dashboard (#510), as `aegis-server
-//! pause-all` does ([`crate::pause_all`]): each step behind a second
+//! pause-all` does ([`aegis_app::pause_all`]): each step behind a second
 //! click. Only an admin: for anyone else the page and its forms are not
 //! found.
 
