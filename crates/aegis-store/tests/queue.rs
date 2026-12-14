@@ -206,18 +206,34 @@ async fn an_infrastructure_failure_waits_its_backoff_then_runs_again() {
     let a = repo(s, "a").await;
     job(s, a, 1).await;
     let c = s.claim_job("w1", LEASE, ANY).await.unwrap().unwrap();
+    // A backoff no slow run outlasts (#842): the test checks where it ends,
+    // then moves that end to now instead of sleeping until it.
+    let backoff = Duration::from_secs(3600);
     let retry = AttemptEnd::Retry {
         error: "docker: container died".into(),
-        after: Duration::from_millis(300),
+        after: backoff,
     };
+    let before = time::OffsetDateTime::now_utc();
     let queued = s.finish_attempt(&c.run, "w1", &retry).await.unwrap();
+    let after = time::OffsetDateTime::now_utc();
     assert_eq!((queued.status, queued.retries), (JobStatus::Queued, 1));
     assert_eq!(queued.reason.as_deref(), Some("docker: container died"));
+    // The database's clock may drift a little from the test's.
+    let slack = time::Duration::seconds(5);
+    assert!(
+        queued.run_after >= before + backoff - slack && queued.run_after <= after + backoff + slack,
+        "the backoff ends an hour on: {} not in [{before}, {after}] + 1h",
+        queued.run_after
+    );
     assert!(
         s.claim_job("w1", LEASE, ANY).await.unwrap().is_none(),
         "still in its backoff"
     );
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let ended = db
+        .raw("UPDATE jobs SET run_after = now() WHERE status = 'queued'")
+        .await
+        .unwrap();
+    assert_eq!(ended, 1);
     let again = s.claim_job("w1", LEASE, ANY).await.unwrap().unwrap();
     assert_eq!(again.run.attempt, 2);
     let runs = s.list_runs(c.job.id, Page::first(10)).await.unwrap();
