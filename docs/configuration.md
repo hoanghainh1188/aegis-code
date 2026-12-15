@@ -214,13 +214,13 @@ Enforces data residency both at startup (fail-fast) and before every model reque
 
 ### `[memory.embedding]` (Optional, #655)
 
-Enables semantic recall of repository and tenant memories via `pgvector`. Without `[memory.embedding]` (or on PostgreSQL without `pgvector`), recall uses the three lexical channels (paths, full-text, substring) only.
+Enables semantic recall of repository and tenant memories via `pgvector`. Without `[memory.embedding]` (or on PostgreSQL without `pgvector`), recall uses the three lexical channels (paths, full-text, substring) only. The search is exact over the memories a repository may recall (its own and its tenant's shared ones), so it needs the `vector` extension but no vector index (#854): its cost grows with a repository's memories, not with the whole table.
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `provider` | `ProviderConfig` | *(required)* | Embedding endpoint (`kind`: `"local"`, `"open_ai_compat"`, `"vertex_ai"`, or `"bedrock"`; `"claude_api"` and `"failover"` are rejected). |
 | `model` | `string` | *(required)* | Embedding model ID or Azure deployment (e.g., `"nomic-embed-text"`, `"text-multilingual-embedding-002"`, `"amazon.titan-embed-text-v2:0"`). |
-| `dimensions` | `u32` | *(required)* | Vector length (`1..=2000`, matching pgvector's HNSW limit). |
+| `dimensions` | `u32` | *(required)* | Vector length (`1..=2000`). |
 | `min_similarity` | `f32` | `0.5` | Minimum cosine similarity (`0.0..=1.0`) for a memory to be included. |
 
 ```toml

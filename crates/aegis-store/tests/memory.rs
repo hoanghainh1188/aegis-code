@@ -693,6 +693,86 @@ async fn semantic_recall_finds_a_lesson_with_no_word_in_common() {
     db.drop().await;
 }
 
+/// #854: the search is exact over the memories a repo may recall. A repo's
+/// one memory is found though the memories of 60 other repos are nearer:
+/// an approximate index searched before the repo's filter (40 nearest, by
+/// default) would have none of the repo's. Readiness makes no such index,
+/// and one left by an older version is not searched first.
+#[tokio::test]
+async fn semantic_recall_finds_a_repos_memory_behind_nearer_ones_of_other_repos() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    if !s.vector_search_ready(SPACE.dimensions).await {
+        eprintln!("skipped: the test server has no pgvector");
+        db.drop().await;
+        return;
+    }
+    let hnsw = "SELECT 1 FROM pg_indexes WHERE indexname LIKE 'repo_memory_embeddings_hnsw_%'";
+    assert_eq!(db.raw(hnsw).await.unwrap(), 0, "readiness makes no index");
+    db.raw(
+        "CREATE INDEX repo_memory_embeddings_hnsw_3 ON repo_memory_embeddings
+             USING hnsw ((embedding::vector(3)) vector_cosine_ops) WHERE dimensions = 3",
+    )
+    .await
+    .unwrap();
+
+    let shop = s.create_repo(&repo("shop")).await.unwrap().id;
+    let mine = s
+        .upsert_repo_memory(&memory(
+            shop,
+            MemoryKind::MergedPr,
+            "https://github.com/acme/shop/pull/7",
+            "Stop paying customers back twice",
+            "A retried request reimbursed the same order again.",
+            &[],
+            "",
+        ))
+        .await
+        .unwrap();
+    s.save_memory_embeddings(SPACE, &[(mine.id, vec![0.8, 0.6, 0.0])])
+        .await
+        .unwrap();
+    for n in 0..60 {
+        let other = s
+            .create_repo(&repo(&format!("other-{n}")))
+            .await
+            .unwrap()
+            .id;
+        let theirs = s
+            .upsert_repo_memory(&memory(
+                other,
+                MemoryKind::MergedPr,
+                "https://github.com/acme/other/pull/1",
+                "Refunds keyed by order",
+                "Reimbursements are idempotent.",
+                &[],
+                "",
+            ))
+            .await
+            .unwrap();
+        s.save_memory_embeddings(SPACE, &[(theirs.id, vec![1.0, 0.01 * n as f32, 0.0])])
+            .await
+            .unwrap();
+    }
+
+    let query = [1.0_f32, 0.0, 0.0];
+    let near = NearQuery {
+        space: SPACE,
+        vector: &query,
+        min_similarity: 0.5,
+    };
+    let recalled = s
+        .recall_repo_memories_near(shop, "返金が二重に発生", "", 5, Some(near))
+        .await
+        .unwrap();
+    assert_eq!(
+        recalled.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [mine.id],
+        "{recalled:#?}"
+    );
+    db.drop().await;
+}
+
 /// #655: without pgvector the vector channel is off, and recall stays the
 /// lexical one of #596. Skipped where the server has pgvector.
 #[tokio::test]

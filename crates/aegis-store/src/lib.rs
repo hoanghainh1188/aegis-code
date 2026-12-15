@@ -135,7 +135,7 @@ pub struct Store {
     /// higher (#524), so none waits for ever behind newer `P1`s.
     sla_aging: std::time::Duration,
     /// Which embedding dimensions pgvector searches (#655).
-    vectors: Arc<memory::VectorIndexes>,
+    vectors: Arc<memory::VectorSearch>,
     /// Whom this handle works for (#832, #847, #849): the platform's own
     /// work ([`Store::system`]), some tenants ([`Store::for_tenants`]), or
     /// unscoped: what a fresh connection gives, which sees every tenant

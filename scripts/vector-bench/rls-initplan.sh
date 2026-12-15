@@ -4,7 +4,8 @@
 # instead of per row. Compares system and tenant-held runs before and
 # after; puts the migrations' policies back at the end.
 set -eu
-B=postgres://postgres:aegis@127.0.0.1:${PORT:-55432}/m829
+db=${DB:-m829}
+B=postgres://postgres:aegis@127.0.0.1:${PORT:-55432}/$db
 T="{$(psql "$B" -qAt -c "SELECT string_agg(id::text, ',') FROM tenants")}"
 bench() { psql "$B" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE aegis_tenant; $2 SET hnsw.iterative_scan=relaxed_order;" -c "SELECT bench_run('$1', 0.5)" >/dev/null; echo "$1 done"; }
 bench tenant_current "SET app.tenant_ids = '$T';"
