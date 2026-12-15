@@ -117,7 +117,7 @@ impl Store {
     pub async fn diagnosis(&self, job: JobId) -> Result<Option<String>, StoreError> {
         Ok(
             sqlx::query_scalar!("SELECT report FROM job_diagnoses WHERE job_id = $1", job.0)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *self.db().await?)
                 .await?,
         )
     }
@@ -128,7 +128,7 @@ impl Store {
             "SELECT diff, truncated FROM job_patches WHERE job_id = $1",
             job.0
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         Ok(row.map(|r| Patch {
             diff: r.diff,
@@ -193,7 +193,7 @@ impl Store {
             worker,
             secs(lease),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         Ok(match cancel {
             Some(cancel_requested) => Lease::Held { cancel_requested },
@@ -347,7 +347,7 @@ impl Store {
             max,
             RECLAIM_BATCH,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(ids.into_iter().map(JobId).collect())
     }
@@ -512,7 +512,7 @@ impl Store {
                WHERE ledger_key = $1"#,
             ledger_key.as_str(),
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?;
         Ok(spent)
     }

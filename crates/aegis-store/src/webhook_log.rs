@@ -71,7 +71,7 @@ impl Store {
             KEPT_DAYS,
             event.job.map(|j| j.0),
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(StoreError::from_db)?;
         Ok(())
@@ -90,7 +90,7 @@ impl Store {
             repo.0,
             i64::from(limit),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(|r| {
@@ -138,7 +138,7 @@ impl Store {
                GROUP BY source ORDER BY source"#,
             hours,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(|r| {

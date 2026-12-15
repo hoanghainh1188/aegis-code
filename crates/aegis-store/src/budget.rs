@@ -198,7 +198,7 @@ impl Store {
             r#"SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1) AS "known!""#,
             rules.time_zone,
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?;
         if !known {
             return Err(StoreError::Invalid {
@@ -236,7 +236,7 @@ impl Store {
             repo.0,
             self.budget.time_zone,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(RepoBudget::from))
     }
@@ -256,7 +256,7 @@ impl Store {
             self.budget.time_zone,
             within.as_deref(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows.into_iter().map(RepoBudget::from).collect())
     }

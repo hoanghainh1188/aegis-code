@@ -43,7 +43,7 @@ impl Store {
                    AS "oldest_ready_s!"
                FROM jobs WHERE status IN ('queued', 'running')"#
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?;
         let levels = sqlx::query!(
             r#"SELECT coalesce(priority, 'none') AS "priority!",
@@ -53,7 +53,7 @@ impl Store {
                FROM jobs WHERE status = 'queued' AND run_after <= now()
                GROUP BY 1"#
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let by_priority = PRIORITY_LEVELS
             .iter()

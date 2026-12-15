@@ -86,7 +86,7 @@ impl Store {
                ORDER BY k.ledger_key"#,
             within.as_deref(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let ledger = self.ledger();
         let mut out = Vec::with_capacity(rows.len());

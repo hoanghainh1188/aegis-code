@@ -2,10 +2,11 @@
 //! every consumer's job and PR, what it spent against its ceiling, and the
 //! button a maintainer presses once the library is merged and published.
 
-use aegis_store::{CampaignId, Store, StoreError};
+use crate::auth::TenantStore;
+use aegis_store::{CampaignId, StoreError};
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use serde::Deserialize;
@@ -44,7 +45,7 @@ pub struct CampaignsQuery {
 }
 
 pub async fn page(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -78,7 +79,7 @@ pub async fn page(
 }
 
 pub async fn publish(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
 ) -> WebResult {

@@ -71,7 +71,7 @@ impl Store {
             page.cursor(),
             page.fetch(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(UserSummary::try_from)
@@ -90,7 +90,7 @@ impl Store {
                FROM users u WHERE u.id = $1"#,
             id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(UserSummary::try_from)
         .transpose()

@@ -322,7 +322,7 @@ impl Store {
              FROM upgrade_campaigns WHERE id = $1",
             id.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         else {
             return Ok(None);
@@ -340,7 +340,7 @@ impl Store {
              WHERE campaign_id = $1 ORDER BY position",
             id.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(|r| CampaignConsumer {
@@ -360,7 +360,7 @@ impl Store {
              FROM upgrade_campaigns ORDER BY id DESC LIMIT $1",
             limit.clamp(1, 500),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
@@ -381,7 +381,7 @@ impl Store {
                               WHERE campaign_id = $1)"#,
             id.0,
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?)
     }
 
@@ -398,7 +398,7 @@ impl Store {
              RETURNING c.id",
             pr_url,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(CampaignId)

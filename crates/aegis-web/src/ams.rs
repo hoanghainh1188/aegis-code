@@ -3,11 +3,11 @@
 //! person sees the tenants of the repos they have a role in; the platform's
 //! admins see every one.
 
+use crate::auth::TenantStore;
 use aegis_lang::EolStatus;
 use aegis_store::{AmsReport, AmsRow, BudgetState, RepoId, RepoRole, Store, TenantBudget};
 use askama::Template;
 use axum::Extension;
-use axum::extract::State;
 
 use super::{Me, Nonce, RepoAdmin, WebError, WebResult, render};
 use crate::auth::Access;
@@ -134,7 +134,7 @@ struct AmsPage<'a> {
 }
 
 pub async fn page(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,

@@ -150,7 +150,7 @@ impl Store {
             r#"SELECT id, epic_budget_usd, epic_spent(id) AS "spent!" FROM jobs WHERE id = $1"#,
             parent.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .ok_or_else(|| StoreError::NotFound(format!("job {}", parent.0)))?
         .into())

@@ -8,6 +8,7 @@
 //! secret they are signed with is the server's and never reaches the
 //! browser.
 
+use crate::auth::TenantStore;
 use aegis_lifecycle::ForkPlatform;
 use aegis_pr::{
     AzureDevOps, Bitbucket, BitbucketDataCenter, GitHub, GitLab, HookDone, PrError, RepoAccess,
@@ -15,7 +16,7 @@ use aegis_pr::{
 use aegis_store::{BadSignatures, Repo, Store};
 use askama::Template;
 use axum::extract::rejection::ExtensionRejection;
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{FromRequestParts, Path, Query};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect};
@@ -340,7 +341,7 @@ async fn page(
 }
 
 pub async fn show(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     viewer: Viewer,
     Extension(admin): RepoAdminExt,
@@ -370,7 +371,7 @@ pub struct MadeQuery {
 }
 
 pub async fn check(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     viewer: Viewer,
     Extension(admin): RepoAdminExt,
@@ -401,7 +402,7 @@ fn bad(message: impl Into<String>) -> WebError {
 /// Makes, or updates, the repo's or the fork's webhook to this server,
 /// with the token the admin gave for that once.
 pub async fn make_webhooks(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(auth): Extension<Auth>,
     Extension(admin): RepoAdminExt,

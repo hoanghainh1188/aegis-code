@@ -256,7 +256,7 @@ impl Store {
              RETURNING state, nonce, verifier, next, expires_at > now() AS \"live!\"",
             id.as_slice(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         Ok(row.filter(|r| r.live).map(|r| PendingLogin {
             state: r.state,
@@ -313,7 +313,7 @@ impl Store {
              WHERE s.token_hash = $1 AND s.expires_at > now()",
             token.as_slice(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         row.map(|row| {
             let user = UserRow {
@@ -426,7 +426,7 @@ impl Store {
              ORDER BY created_at DESC LIMIT 100",
             user.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?)
     }
 
@@ -441,7 +441,7 @@ impl Store {
                AND (t.expires_at IS NULL OR t.expires_at > now())",
             token.as_slice(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(User::try_from)
         .transpose()
@@ -456,7 +456,7 @@ impl Store {
              ORDER BY u.kind, u.name",
             repo.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(|r| {
@@ -476,7 +476,7 @@ impl Store {
             "SELECT repo_id, role FROM repo_roles WHERE user_id = $1 ORDER BY repo_id",
             user.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         rows.into_iter()
             .map(|r| {

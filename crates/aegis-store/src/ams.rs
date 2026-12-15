@@ -121,7 +121,7 @@ impl Store {
             self.budget.time_zone,
             within.as_deref(),
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         let rows: Vec<AmsRow> = rows
             .into_iter()
@@ -144,7 +144,7 @@ impl Store {
                 "SELECT DISTINCT tenant_id FROM repos WHERE id = ANY($1) ORDER BY tenant_id",
                 repos
             )
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *self.db().await?)
             .await?
             .into_iter()
             .map(TenantId)

@@ -60,7 +60,7 @@ impl Store {
                 job.id.0
             )));
         }
-        let mut conn = self.pool.acquire().await?;
+        let mut conn = self.db().await?;
         refusal(&mut conn, job.id, job.ledger_key.as_str()).await
     }
 

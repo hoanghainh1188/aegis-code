@@ -4,9 +4,10 @@
 //! token; a bound one only for its tenant's repos. Audited. Only a
 //! platform admin: for anyone else the page and its form are not found.
 
-use aegis_store::{Store, StoreError, Tenant, TenantId};
+use crate::auth::TenantStore;
+use aegis_store::{StoreError, Tenant, TenantId};
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -56,7 +57,7 @@ fn slug_of(tenants: &[Tenant], id: TenantId) -> String {
 }
 
 pub async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -100,7 +101,7 @@ pub struct BindForm {
 }
 
 pub async fn bind(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<BindForm>,

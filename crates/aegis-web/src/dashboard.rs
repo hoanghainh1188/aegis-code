@@ -7,6 +7,7 @@
 //! #170). Someone who is not an admin sees only the runs of the repos they
 //! have a role in.
 
+use crate::auth::TenantStore;
 use std::collections::BTreeMap;
 
 use aegis_ledger::{
@@ -16,7 +17,6 @@ use aegis_ledger::{
 use aegis_store::{KpiJob, KpiRecord, Page, Repo, RepoId, RepoRole, Store};
 use askama::Template;
 use axum::Extension;
-use axum::extract::State;
 
 use super::view::{BudgetRow, KpiRow, dollars, pct};
 use super::{Me, Nonce, WebError, WebResult, render};
@@ -253,7 +253,7 @@ fn bar(rate: f64) -> u32 {
 }
 
 pub async fn page(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,

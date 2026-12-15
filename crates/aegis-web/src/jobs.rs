@@ -5,11 +5,12 @@
 //! Hidden test results are never shown (ADR 0005): the reviewer must not
 //! know them before giving a verdict.
 
+use crate::auth::TenantStore;
 use aegis_ledger::{AnswerSummary, InputFlag, IssueRecord, LedgerEvent, LedgerStore, Outcome};
 use aegis_store::{Job, JobFilter, JobSource, JobStatus, Page, RepoId, RepoRole, Store};
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, HeaderValue, header};
 use serde::Deserialize;
 
@@ -121,7 +122,7 @@ fn optional<T>(text: &str, parse: impl Fn(&str) -> Option<T>) -> Result<Option<T
 }
 
 pub async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -612,7 +613,7 @@ pub struct DetailQuery {
 }
 
 pub async fn detail(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -672,7 +673,7 @@ pub struct HeadQuery {
 /// ended since the page showed it live makes the page load once more,
 /// with its final runs and history and no poll.
 pub async fn head(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
     Path(id): Path<i64>,

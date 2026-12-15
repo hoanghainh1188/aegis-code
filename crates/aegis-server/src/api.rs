@@ -22,6 +22,7 @@
 //! `GET /api/v1/jobs/{id}/epic-budget` and its ceiling set with `PUT`
 //! (maintainer); its sub-jobs then wait while it is spent.
 
+use crate::auth::TenantStore;
 use std::time::Duration;
 
 use aegis_store::{
@@ -30,7 +31,7 @@ use aegis_store::{
     Store,
 };
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{delete, get, post};
@@ -287,7 +288,7 @@ struct RepoView {
 
 /// The repos the caller has a role in, with that role (#231), oldest
 /// first: what `aegis repos` lists and `submit` resolves a slug with.
-async fn repos(State(store): State<Store>, Extension(access): Extension<Access>) -> ApiResult {
+async fn repos(TenantStore(store): TenantStore, Extension(access): Extension<Access>) -> ApiResult {
     let mut out = Vec::new();
     let mut page = Some(Page::first(Page::MAX_LIMIT));
     while let Some(p) = page {
@@ -323,7 +324,7 @@ struct CreateJob {
 }
 
 async fn create_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     body: Result<Json<CreateJob>, JsonRejection>,
 ) -> ApiResult {
@@ -353,7 +354,7 @@ async fn create_job(
 }
 
 async fn create_cve_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<CreateCveJob>, JsonRejection>,
@@ -370,7 +371,7 @@ async fn create_cve_job(
 }
 
 async fn eol_report(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(eol_ctx): Extension<
         Option<(
@@ -392,7 +393,7 @@ async fn eol_report(
 }
 
 async fn create_eol_upgrade(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(eol_ctx): Extension<
         Option<(
@@ -447,7 +448,7 @@ struct PilotParams {
 /// The pilot's report (#700) of a repo, or of every repo the caller sees:
 /// its figures, and the same as Markdown and CSV for `aegis report`.
 async fn pilot_report(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     query: Result<Query<PilotParams>, QueryRejection>,
 ) -> ApiResult {
@@ -471,7 +472,7 @@ async fn pilot_report(
 }
 
 async fn list_jobs(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     query: Result<Query<ListJobs>, QueryRejection>,
 ) -> ApiResult {
@@ -495,7 +496,7 @@ async fn list_jobs(
 }
 
 async fn job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -512,7 +513,7 @@ struct ListRuns {
 }
 
 async fn list_runs(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     query: Result<Query<ListRuns>, QueryRejection>,
@@ -526,7 +527,7 @@ async fn list_runs(
 }
 
 async fn cancel_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -543,7 +544,7 @@ async fn cancel_job(
 }
 
 async fn retry_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -556,7 +557,7 @@ async fn retry_job(
 /// The next review round (#243) of the PR job `id` opened, or the PR a
 /// review round of it works on.
 async fn review_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -580,7 +581,7 @@ struct ApproveQuery {
 /// spend the repo's budget; 409 when the job does not wait for approval or
 /// is approved already, 422 for an unknown mode.
 async fn approve_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     query: Result<Query<ApproveQuery>, QueryRejection>,
@@ -610,7 +611,7 @@ struct ReviseJob {
 /// not wait for approval, is approved or reached the cap, 422 for empty
 /// feedback.
 async fn revise_job(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<ReviseJob>, JsonRejection>,
@@ -633,7 +634,7 @@ async fn revise_job(
 /// as a `confirmed_diagnosis` memory of its repo. 201 with the memory; 409
 /// when the job wrote no diagnosis.
 async fn confirm_diagnosis(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(sync): Extension<Option<crate::memory_sync::MemorySync>>,
     id: Result<Path<i64>, PathRejection>,
@@ -707,7 +708,7 @@ fn repo_not_found(id: i64) -> ApiError {
 }
 
 async fn repo_budget(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -733,7 +734,7 @@ fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>, D::Er
 }
 
 async fn set_repo_budget(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<SetBudget>, JsonRejection>,
@@ -780,7 +781,7 @@ impl EpicBudgetView {
 }
 
 async fn epic_budget(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
 ) -> ApiResult {
@@ -801,7 +802,7 @@ struct SetEpicBudget {
 /// Sets the ceiling of the feature job `id` planned, for the repo's
 /// maintainers; 400 for a sub-job.
 async fn set_epic_budget(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<SetEpicBudget>, JsonRejection>,
@@ -862,7 +863,7 @@ struct ListMemories {
 }
 
 async fn list_repo_memories(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     query: Result<Query<ListMemories>, QueryRejection>,
@@ -918,7 +919,7 @@ fn shares(access: &Access, repo: RepoId) -> Result<(), ApiError> {
 }
 
 async fn upsert_repo_memory(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     id: Result<Path<i64>, PathRejection>,
     body: Result<Json<UpsertMemory>, JsonRejection>,
@@ -983,7 +984,7 @@ struct SyncView {
 /// Syncs the repo's runbooks and business rules with its main branch now
 /// (#660): its maintainers, who could write those memories anyway.
 async fn sync_repo_memories(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Extension(sync): Extension<Option<crate::memory_sync::MemorySync>>,
     id: Result<Path<i64>, PathRejection>,
@@ -1024,7 +1025,7 @@ async fn sync_repo_memories(
 }
 
 async fn delete_repo_memory(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     path: Result<Path<(i64, i64)>, PathRejection>,
 ) -> ApiResult {

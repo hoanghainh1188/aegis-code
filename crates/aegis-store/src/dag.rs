@@ -52,14 +52,14 @@ impl Store {
     /// The parent of `job` and the jobs it depends on.
     pub async fn job_links(&self, job: JobId) -> Result<JobLinks, StoreError> {
         let parent = sqlx::query_scalar!("SELECT parent_job_id FROM jobs WHERE id = $1", job.0)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *self.db().await?)
             .await?
             .ok_or_else(|| StoreError::NotFound(format!("job {}", job.0)))?;
         let depends_on = sqlx::query_scalar!(
             "SELECT depends_on FROM job_dependencies WHERE job_id = $1 ORDER BY depends_on",
             job.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(JobLinks {
             parent: parent.map(JobId),
@@ -71,7 +71,7 @@ impl Store {
     /// id for it; `None` for a job made otherwise.
     pub async fn plan_key(&self, job: JobId) -> Result<Option<String>, StoreError> {
         sqlx::query_scalar!("SELECT plan_key FROM jobs WHERE id = $1", job.0)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *self.db().await?)
             .await?
             .ok_or_else(|| StoreError::NotFound(format!("job {}", job.0)))
     }
@@ -90,7 +90,7 @@ impl Store {
                AS "integrated!""#,
             parent.0,
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?)
     }
 
@@ -106,7 +106,7 @@ impl Store {
             parent.0,
             MAX_SUB_JOBS as i64 * 4,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(Job::try_from)
@@ -133,7 +133,7 @@ impl Store {
             repo.0,
             issue_ref,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(Job::try_from)
         .transpose()

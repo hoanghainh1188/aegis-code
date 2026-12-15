@@ -118,7 +118,7 @@ impl Store {
                ORDER BY id DESC"#,
             person.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows
             .into_iter()
@@ -181,7 +181,7 @@ impl Store {
              ORDER BY id DESC LIMIT 100",
             service.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?)
     }
 }

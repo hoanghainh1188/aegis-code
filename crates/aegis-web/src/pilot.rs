@@ -2,9 +2,10 @@
 //! over a period, against the period before it and ADR 0005's thresholds,
 //! with the same report to download as Markdown or CSV.
 
+use crate::auth::TenantStore;
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Query, State};
+use axum::extract::Query;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use serde::Deserialize;
@@ -87,7 +88,7 @@ async fn report_of(
 }
 
 pub async fn page(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -183,7 +184,7 @@ async fn download(store: &Store, access: &Access, form: &PilotForm, csv: bool) -
 }
 
 pub async fn markdown(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Query(form): Query<PilotForm>,
 ) -> WebResult {
@@ -191,7 +192,7 @@ pub async fn markdown(
 }
 
 pub async fn csv(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Query(form): Query<PilotForm>,
 ) -> WebResult {

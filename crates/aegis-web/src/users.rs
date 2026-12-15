@@ -5,11 +5,12 @@
 //! admin does not take their own here: another admin does. Only an admin:
 //! for anyone else these pages are not found.
 
+use crate::auth::TenantStore;
 use std::collections::HashMap;
 
 use aegis_store::{Page, RepoId, Store, UserId, UserKind, UserSummary};
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -94,7 +95,7 @@ fn bad(what: &str) -> WebError {
 }
 
 pub async fn list(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -176,7 +177,7 @@ pub(super) async fn summary_of(store: &Store, id: i64) -> Result<UserSummary, We
 }
 
 pub async fn detail(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -270,7 +271,7 @@ pub struct AdminForm {
 
 /// Gives or takes the admin right of user `id`.
 pub async fn set_admin(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<AdminForm>,
@@ -308,7 +309,7 @@ pub struct NewAdminForm {
 /// Makes `who` an admin, created when missing: a person may be named
 /// before their first sign-in.
 pub async fn add_admin(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Form(form): Form<NewAdminForm>,
 ) -> WebResult {
@@ -331,7 +332,7 @@ pub struct SignOutForm {
 /// revoke-sessions` does, their personal tokens revoked too when asked.
 /// An admin who signs themself out lands on the signed-out page.
 pub async fn sign_out(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<SignOutForm>,

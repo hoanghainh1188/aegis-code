@@ -37,6 +37,7 @@ mod queue;
 mod repos;
 mod restacks;
 mod reviews;
+mod scoped;
 mod shadow;
 mod sonar;
 mod stats;
@@ -127,9 +128,9 @@ pub struct Store {
     sla_aging: std::time::Duration,
     /// Which embedding dimensions pgvector searches (#655).
     vectors: Arc<memory::VectorIndexes>,
-    /// The tenant this handle works for (#832); `None`: the platform's
-    /// own work, which sees every tenant.
-    tenant: Option<TenantId>,
+    /// The tenants this handle works for (#832, #847); `None`: the
+    /// platform's own work, which sees every tenant.
+    tenants: Option<Arc<[TenantId]>>,
 }
 
 impl Store {
@@ -163,7 +164,7 @@ impl Store {
             max_review_rounds: reviews::DEFAULT_MAX_REVIEW_ROUNDS,
             sla_aging: queue::DEFAULT_SLA_AGING,
             vectors: Arc::default(),
-            tenant: None,
+            tenants: None,
         })
     }
 
@@ -175,27 +176,38 @@ impl Store {
         Ok(())
     }
 
-    /// The same store, working for `tenant` only (#832): its
-    /// transactions run under Postgres' Row-Level Security, which shows
-    /// and accepts that tenant's repos and their rows, whatever a query's
-    /// `WHERE` says. Queries outside a transaction are not held yet.
+    /// The same store, working for `tenant` only (#832).
     pub fn for_tenant(&self, tenant: TenantId) -> Self {
+        self.for_tenants(&[tenant])
+    }
+
+    /// The same store, working for `tenants` only (#847): every query it
+    /// runs, in a transaction or not, is held by Postgres' Row-Level
+    /// Security to those tenants' repos and their rows, whatever its
+    /// `WHERE` says. No tenant at all: it sees none of them.
+    pub fn for_tenants(&self, tenants: &[TenantId]) -> Self {
         Self {
-            tenant: Some(tenant),
+            tenants: Some(tenants.into()),
             ..self.clone()
         }
     }
 
-    /// The tenant [`Store::for_tenant`] holds this handle to.
-    pub fn scope(&self) -> Option<TenantId> {
-        self.tenant
+    /// The tenants [`Store::for_tenants`] holds this handle to; `None`:
+    /// every tenant.
+    pub fn scope(&self) -> Option<&[TenantId]> {
+        self.tenants.as_deref()
     }
 
     /// Opens a transaction held to [`Store::scope`].
     pub(crate) async fn begin(
         &self,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, StoreError> {
-        tx::begin(&self.pool, self.tenant).await
+        tx::begin(&self.pool, self.scope()).await
+    }
+
+    /// A connection held to [`Store::scope`], for one query or a few.
+    pub(crate) async fn db(&self) -> Result<scoped::Db, StoreError> {
+        scoped::Db::acquire(&self.pool, self.scope()).await
     }
 
     /// The ledger in this database.

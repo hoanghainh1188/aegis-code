@@ -42,7 +42,7 @@ impl Store {
             job.0,
             plan,
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await
         .map_err(StoreError::from_db)?;
         Ok(FeaturePlan {
@@ -60,7 +60,7 @@ impl Store {
              WHERE job_id = $1 ORDER BY revision DESC LIMIT 1",
             job.0,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?
         .map(|r| FeaturePlan {
             job,
@@ -77,7 +77,7 @@ impl Store {
              WHERE job_id = $1 ORDER BY revision",
             job.0,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?
         .into_iter()
         .map(|r| FeaturePlan {

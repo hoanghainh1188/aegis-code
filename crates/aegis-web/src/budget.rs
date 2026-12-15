@@ -4,9 +4,10 @@
 //! cap before and after. A maintainer of the repo or an admin changes it,
 //! anyone with a role reads it, and for the rest it does not exist.
 
-use aegis_store::{RepoId, RepoRole, Store};
+use crate::auth::TenantStore;
+use aegis_store::{RepoId, RepoRole};
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect};
 use axum::{Extension, Form};
@@ -56,7 +57,7 @@ pub struct BudgetQuery {
 }
 
 pub async fn show(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(nonce): Extension<Nonce>,
     Extension(access): Extension<Access>,
     Extension(me): Extension<Me>,
@@ -111,7 +112,7 @@ fn parse_cap(value: &str) -> Result<Option<f64>, WebError> {
 }
 
 pub async fn set(
-    State(store): State<Store>,
+    TenantStore(store): TenantStore,
     Extension(access): Extension<Access>,
     Path(id): Path<i64>,
     Form(form): Form<BudgetForm>,

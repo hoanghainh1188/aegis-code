@@ -23,6 +23,8 @@ sqlx = { version = "0.9.0", default-features = false, features = [
 thiserror.workspace = true
 time.workspace = true
 tracing.workspace = true
+# Resets a tenant's pooled connection off the caller's path (#847).
+tokio = { workspace = true, features = ["rt"] }
 
 [features]
 # `testing::test_db` for this crate's tests and those of its users.

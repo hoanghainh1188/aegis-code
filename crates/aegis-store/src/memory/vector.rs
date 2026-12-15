@@ -113,7 +113,7 @@ impl Store {
             space.dimensions as i32,
             limit,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db().await?)
         .await?;
         Ok(rows
             .into_iter()
@@ -194,7 +194,7 @@ impl Store {
         let installed = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') AS "installed!""#
         )
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db().await?)
         .await?;
         if !installed {
             let available = sqlx::query_scalar!(
@@ -202,7 +202,7 @@ impl Store {
                        SELECT 1 FROM pg_available_extensions WHERE name = 'vector'
                    ) AS "available!""#
             )
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *self.db().await?)
             .await?;
             if !available {
                 tracing::info!(
@@ -213,7 +213,7 @@ impl Store {
             // pgvector is not a trusted extension: a database owner without
             // superuser rights may not create it.
             if let Err(e) = sqlx::raw_sql("CREATE EXTENSION IF NOT EXISTS vector")
-                .execute(&self.pool)
+                .execute(&mut *self.db().await?)
                 .await
             {
                 tracing::warn!(error = %e, "cannot create the `vector` extension; recall stays lexical");
@@ -222,7 +222,7 @@ impl Store {
         }
         let version =
             sqlx::query_scalar!("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *self.db().await?)
                 .await?;
         if let Ok(mut iterative) = self.vectors.iterative.lock() {
             *iterative = Some(iterative_scans(&version));
@@ -235,7 +235,7 @@ impl Store {
               WHERE dimensions = {dimensions}"
         );
         sqlx::raw_sql(AssertSqlSafe(index))
-            .execute(&self.pool)
+            .execute(&mut *self.db().await?)
             .await?;
         Ok(true)
     }
