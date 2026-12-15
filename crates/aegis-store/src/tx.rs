@@ -6,37 +6,27 @@
 
 use sqlx::{PgPool, Postgres, Transaction};
 
-use crate::{StoreError, TenantId};
+use crate::StoreError;
+use crate::scoped::Hold;
 
-/// Opens a transaction; for `tenants`, one Postgres holds to those
-/// tenants' rows (#832, #847): `app.tenant_ids` set and the role
-/// `aegis_tenant` taken, both for this transaction only, so the pooled
+/// Opens a transaction held as `hold` says (#832, #847, #849): the
+/// tenants' `app.tenant_ids` or the platform's `app.scope`, and the role
+/// `aegis_tenant`, both for this transaction only, so the pooled
 /// connection goes back as it came.
 pub(crate) async fn begin(
     pool: &PgPool,
-    tenants: Option<&[TenantId]>,
+    hold: Hold<'_>,
 ) -> Result<Transaction<'static, Postgres>, StoreError> {
     let mut tx = pool.begin().await?;
-    if let Some(tenants) = tenants {
-        let scoped = scope(&mut tx, tenants).await;
+    if let Some(sql) = hold.set_sql(true) {
+        let scoped = sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await;
         if let Err(error) = scoped {
-            return end(tx, Err(error)).await;
+            return end(tx, Err(error.into())).await;
         }
     }
     Ok(tx)
-}
-
-async fn scope(tx: &mut Transaction<'_, Postgres>, tenants: &[TenantId]) -> Result<(), StoreError> {
-    // One round trip. The array is made of integers, not input. The role
-    // is neither the tables' owner nor a superuser: the policies hold.
-    let sql = format!(
-        "SELECT set_config('app.tenant_ids', '{}', true); SET LOCAL ROLE aegis_tenant",
-        crate::scoped::tenant_array(tenants)
-    );
-    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
 }
 
 /// What a transaction's work gives back, and whether to keep its writes.

@@ -143,7 +143,7 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
         .nest_service(
             "/webhooks",
             crate::webhook::router(
-                store.clone(),
+                store.system(),
                 crate::webhook::WebhookConfig::from_env()
                     .with_modes(modes)
                     .with_github_app(github_app),
@@ -159,7 +159,9 @@ pub fn router_with(store: Store, auth: Auth, repo_admin: Option<crate::web::Repo
                 tracing::info_span!("request", method = %r.method(), path = %r.uri().path())
             }),
         )
-        .with_state(store)
+        // A handler takes its user's store from its `Access` (#847); the
+        // state itself works for no one (#849).
+        .with_state(store.unscoped())
 }
 
 /// Job `id` when `access` may do what `needed` allows in its repo; a job

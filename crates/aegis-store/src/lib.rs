@@ -109,6 +109,14 @@ pub use webhook_log::{BadSignatures, NewWebhookEvent, WebhookEvent};
 /// binary must start on a schema a newer one expanded, as a rollback does
 /// (#176). So migrations applied but unknown to this binary are let be;
 /// one it knows whose checksum changed still stops it.
+/// Every pooled connection opens as `aegis_tenant` (#849): neither the
+/// tables' owner nor a superuser, so Row-Level Security holds all the
+/// platform's queries, its own work included, which says so with
+/// `app.scope`. `RESET ROLE` comes back to it.
+fn under_rls(options: PgConnectOptions) -> PgConnectOptions {
+    options.options([("role", "aegis_tenant")])
+}
+
 fn migrator() -> sqlx::migrate::Migrator {
     let mut migrator = sqlx::migrate!();
     migrator.set_ignore_missing(true);
@@ -128,9 +136,11 @@ pub struct Store {
     sla_aging: std::time::Duration,
     /// Which embedding dimensions pgvector searches (#655).
     vectors: Arc<memory::VectorIndexes>,
-    /// The tenants this handle works for (#832, #847); `None`: the
-    /// platform's own work, which sees every tenant.
-    tenants: Option<Arc<[TenantId]>>,
+    /// Whom this handle works for (#832, #847, #849): the platform's own
+    /// work ([`Store::system`]), some tenants ([`Store::for_tenants`]), or
+    /// unscoped: what a fresh connection gives, which sees every tenant
+    /// until the contract migration and none after.
+    scope: scoped::Scope,
 }
 
 impl Store {
@@ -156,15 +166,19 @@ impl Store {
         pool: &PoolSettings,
     ) -> Result<Self, StoreError> {
         pool.check()?;
-        let pool = pool.options().connect_with(options).await?;
-        migrator().run(&pool).await?;
+        // The schema is brought up as the user itself, the tables' owner:
+        // on a new database `aegis_tenant` is not there yet.
+        let mut owner = sqlx::ConnectOptions::connect(&options).await?;
+        migrator().run(&mut owner).await?;
+        sqlx::Connection::close(owner).await?;
+        let pool = pool.options().connect_with(under_rls(options)).await?;
         Ok(Self {
             pool,
             budget: Arc::default(),
             max_review_rounds: reviews::DEFAULT_MAX_REVIEW_ROUNDS,
             sla_aging: queue::DEFAULT_SLA_AGING,
             vectors: Arc::default(),
-            tenants: None,
+            scope: scoped::Scope::Unset,
         })
     }
 
@@ -172,7 +186,7 @@ impl Store {
     /// keep theirs until the pool replaces them.
     pub fn set_url(&self, url: &str) -> Result<(), StoreError> {
         self.pool
-            .set_connect_options(PgConnectOptions::from_str(url)?);
+            .set_connect_options(under_rls(PgConnectOptions::from_str(url)?));
         Ok(())
     }
 
@@ -187,32 +201,61 @@ impl Store {
     /// `WHERE` says. No tenant at all: it sees none of them.
     pub fn for_tenants(&self, tenants: &[TenantId]) -> Self {
         Self {
-            tenants: Some(tenants.into()),
+            scope: scoped::Scope::Tenants(tenants.into()),
             ..self.clone()
         }
     }
 
-    /// The tenants [`Store::for_tenants`] holds this handle to; `None`:
-    /// every tenant.
-    pub fn scope(&self) -> Option<&[TenantId]> {
-        self.tenants.as_deref()
+    /// The same store, working for the platform itself (#849): the worker,
+    /// webhooks, the CLI and platform admins. Postgres lets it see every
+    /// tenant, as it tells it so on each query (`app.scope`).
+    pub fn system(&self) -> Self {
+        Self {
+            scope: scoped::Scope::System,
+            ..self.clone()
+        }
     }
 
-    /// Opens a transaction held to [`Store::scope`].
+    /// The same store, unscoped: whom it works for is left to the code
+    /// that holds it, as a request's router state, from which each signed-in
+    /// handler takes its user's store. Fail-closed once the contract
+    /// migration lands; until then it sees every tenant.
+    pub fn unscoped(&self) -> Self {
+        Self {
+            scope: scoped::Scope::Unset,
+            ..self.clone()
+        }
+    }
+
+    /// Whether this handle works for the platform itself.
+    pub fn is_system(&self) -> bool {
+        matches!(self.scope, scoped::Scope::System)
+    }
+
+    /// The tenants [`Store::for_tenants`] holds this handle to; `None`:
+    /// the platform's own work, or an unscoped handle.
+    pub fn scope(&self) -> Option<&[TenantId]> {
+        match &self.scope {
+            scoped::Scope::Tenants(tenants) => Some(tenants),
+            scoped::Scope::Unset | scoped::Scope::System => None,
+        }
+    }
+
+    /// Opens a transaction held as this handle works.
     pub(crate) async fn begin(
         &self,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, StoreError> {
-        tx::begin(&self.pool, self.scope()).await
+        tx::begin(&self.pool, self.scope.hold()).await
     }
 
-    /// A connection held to [`Store::scope`], for one query or a few.
+    /// A connection held as this handle works, for one query or a few.
     pub(crate) async fn db(&self) -> Result<scoped::Db, StoreError> {
-        scoped::Db::acquire(&self.pool, self.scope()).await
+        scoped::Db::acquire(&self.pool, self.scope.hold()).await
     }
 
     /// The ledger in this database, held to the store's tenants (#848).
     pub fn ledger(&self) -> PgLedger {
-        PgLedger::held_to(self.pool.clone(), self.tenants.clone())
+        PgLedger::held_to(self.pool.clone(), self.scope.clone())
     }
 
     pub async fn close(&self) {

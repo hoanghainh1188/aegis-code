@@ -89,8 +89,10 @@ pub fn json_dir(config: &RunConfig) -> std::path::PathBuf {
 pub async fn database() -> Result<Store, String> {
     let url = std::env::var(DATABASE_URL_ENV)
         .map_err(|_| format!("set {DATABASE_URL_ENV} to the PostgreSQL URL of the ledger"))?;
+    // The CLI is the platform's own work (#849).
     Store::connect(&url)
         .await
+        .map(|store| store.system())
         .map_err(|e| format!("{DATABASE_URL_ENV}: {e}"))
 }
 

@@ -167,7 +167,10 @@ async fn a_pooled_connection_goes_back_held_to_no_tenant() {
         max_connections: 1,
         ..PoolSettings::default()
     };
-    let store = Store::connect_with_pool(db.options(), &one).await.unwrap();
+    let store = Store::connect_with_pool(db.options(), &one)
+        .await
+        .unwrap()
+        .system();
 
     store
         .for_tenant(a)
@@ -249,7 +252,10 @@ async fn a_pooled_connection_comes_back_from_a_tenants_query_held_to_no_tenant()
         max_connections: 1,
         ..PoolSettings::default()
     };
-    let store = Store::connect_with_pool(db.options(), &one).await.unwrap();
+    let store = Store::connect_with_pool(db.options(), &one)
+        .await
+        .unwrap()
+        .system();
     for _ in 0..5 {
         assert!(store.for_tenant(a).repo(rb).await.unwrap().is_none());
         // The same connection, reset before it went back.

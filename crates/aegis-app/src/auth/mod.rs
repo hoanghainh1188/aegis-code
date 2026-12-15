@@ -265,11 +265,12 @@ impl Access {
         (!self.admin).then_some(self.tenants.as_slice())
     }
 
-    /// `store`, held to [`Access::tenants`].
+    /// `store`, held to [`Access::tenants`]; the platform's own for its
+    /// admin (#849).
     pub fn store(&self, store: &Store) -> Store {
         match self.tenants() {
             Some(tenants) => store.for_tenants(tenants),
-            None => store.clone(),
+            None => store.system(),
         }
     }
 
