@@ -165,9 +165,12 @@ async fn run(args: Args) -> Result<(), String> {
     let url = secrets
         .get(DATABASE_URL)
         .ok_or_else(|| format!("{DATABASE_URL}: not loaded"))?;
+    // The platform's own work (#849): the worker, webhooks, sign-in and
+    // metrics. The API's router takes an unscoped copy for its requests.
     let store = Store::connect_pooled(url.expose(), &config.database.pool())
         .await
         .map_err(|e| format!("{DATABASE_URL}: {e}"))?
+        .system()
         .with_budget(config.budget_rules())
         .await
         .map_err(|e| format!("[budget]: {e}"))?
@@ -359,7 +362,8 @@ async fn run_command(config_path: &std::path::Path, argv: &[String]) -> ExitCode
             .ok_or_else(|| format!("{DATABASE_URL}: not loaded"))?;
         let store = Store::connect(url.expose())
             .await
-            .map_err(|e| format!("{DATABASE_URL}: {e}"))?;
+            .map_err(|e| format!("{DATABASE_URL}: {e}"))?
+            .system();
         let out = if pause_all::is_command(&argv[0]) {
             pause_all::run(&store, argv).await
         } else if tenant_cli::is_command(&argv[0]) {

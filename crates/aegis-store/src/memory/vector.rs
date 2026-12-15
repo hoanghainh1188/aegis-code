@@ -212,8 +212,8 @@ impl Store {
             }
             // pgvector is not a trusted extension: a database owner without
             // superuser rights may not create it.
-            if let Err(e) = sqlx::raw_sql("CREATE EXTENSION IF NOT EXISTS vector")
-                .execute(&mut *self.db().await?)
+            if let Err(e) = self
+                .as_owner("CREATE EXTENSION IF NOT EXISTS vector".into())
                 .await
             {
                 tracing::warn!(error = %e, "cannot create the `vector` extension; recall stays lexical");
@@ -234,10 +234,18 @@ impl Store {
               USING hnsw ((embedding::vector({dimensions})) vector_cosine_ops)
               WHERE dimensions = {dimensions}"
         );
-        sqlx::raw_sql(AssertSqlSafe(index))
-            .execute(&mut *self.db().await?)
-            .await?;
+        self.as_owner(index).await?;
         Ok(true)
+    }
+
+    /// Runs `ddl` as the user itself, the tables' owner, not the pool's
+    /// `aegis_tenant` (#849): an index or an extension is the schema's.
+    async fn as_owner(&self, ddl: String) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let done = sqlx::raw_sql(AssertSqlSafe(format!("SET LOCAL ROLE NONE; {ddl}")))
+            .execute(&mut *tx)
+            .await;
+        crate::tx::commit(tx, done.map(drop).map_err(StoreError::from)).await
     }
 
     /// The memories `repo_id` may recall whose embedding in `near.space`

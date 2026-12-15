@@ -63,10 +63,19 @@ pub async fn test_db() -> Option<TestDb> {
         .execute(&mut conn)
         .await
         .expect("create the test database");
+    // Fail-closed as every server will be (#849): a query that says
+    // neither its tenants nor that it is the platform's sees nothing.
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "ALTER DATABASE {name} SET app.rls_strict = 'on'"
+    )))
+    .execute(&mut conn)
+    .await
+    .expect("make the test database fail-closed");
     conn.close().await.unwrap();
     let store = Store::connect_with(admin.clone().database(&name))
         .await
-        .expect("connect and migrate");
+        .expect("connect and migrate")
+        .system();
     Some(TestDb { store, admin, name })
 }
 
@@ -74,17 +83,19 @@ impl TestDb {
     /// Runs `sql` as the platform's own user would: for what the store's
     /// API does not offer, such as trying to change the audit log.
     pub async fn raw(&self, sql: &'static str) -> Result<u64, sqlx::Error> {
-        sqlx::raw_sql(sql)
-            .execute(&self.store.pool)
-            .await
-            .map(|r| r.rows_affected())
+        // The user itself, not the pool's `aegis_tenant` (#849): the
+        // tables' owner, who may change them.
+        let mut owner = self.options().connect().await?;
+        let done = sqlx::raw_sql(sql).execute(&mut owner).await;
+        owner.close().await?;
+        done.map(|r| r.rows_affected())
     }
 
     /// Counts with `sql` (`SELECT count(*) …`) in a transaction held to
     /// `tenant` (#832), as [`Store::for_tenant`] runs its own: a query
     /// that forgot its `WHERE tenant_id`, to see what Postgres lets out.
     pub async fn count_as(&self, tenant: crate::TenantId, sql: &'static str) -> i64 {
-        let mut tx = crate::tx::begin(&self.store.pool, Some(&[tenant][..]))
+        let mut tx = crate::tx::begin(&self.store.pool, crate::scoped::Hold::Tenants(&[tenant]))
             .await
             .expect("open a tenant's transaction");
         let n = sqlx::query_scalar(sql)
@@ -102,7 +113,7 @@ impl TestDb {
         tenant: crate::TenantId,
         sql: String,
     ) -> Result<u64, sqlx::Error> {
-        let mut tx = crate::tx::begin(&self.store.pool, Some(&[tenant][..]))
+        let mut tx = crate::tx::begin(&self.store.pool, crate::scoped::Hold::Tenants(&[tenant]))
             .await
             .expect("open a tenant's transaction");
         let done = sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut *tx).await;

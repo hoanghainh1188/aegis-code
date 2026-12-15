@@ -4,13 +4,12 @@
 use aegis_ledger::{
     Checkpoint, IssueId, IssueRecord, LedgerError, LedgerEvent, LedgerStore, Review,
 };
-use std::sync::Arc;
-
 use sqlx::PgPool;
 
 use crate::audit::{self, Target};
-use crate::{Actor, Job, RunId, Store, StoreError, TenantId};
-use crate::{scoped, tx};
+use crate::scoped::{self, Scope};
+use crate::tx;
+use crate::{Actor, Job, RunId, Store, StoreError};
 
 /// Rows read per query; the trait returns everything, the queries do not.
 const READ_PAGE: i64 = 1_000;
@@ -18,8 +17,8 @@ const READ_PAGE: i64 = 1_000;
 #[derive(Debug, Clone)]
 pub struct PgLedger {
     pool: PgPool,
-    /// The tenants its store is held to (#848); `None`: the platform's own.
-    tenants: Option<Arc<[TenantId]>>,
+    /// What its store is held to (#848, #849).
+    scope: Scope,
 }
 
 fn store_error(error: sqlx::Error) -> LedgerError {
@@ -52,18 +51,18 @@ impl PgLedger {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
-            tenants: None,
+            scope: Scope::Unset,
         }
     }
 
-    /// The ledger held to `tenants`, as the store it comes from (#848).
-    pub(crate) fn held_to(pool: PgPool, tenants: Option<Arc<[TenantId]>>) -> Self {
-        Self { pool, tenants }
+    /// The ledger held as the store it comes from (#848).
+    pub(crate) fn held_to(pool: PgPool, scope: Scope) -> Self {
+        Self { pool, scope }
     }
 
-    /// A connection held to the ledger's tenants.
+    /// A connection held as the ledger's store.
     async fn db(&self) -> Result<scoped::Db, LedgerError> {
-        scoped::Db::acquire(&self.pool, self.tenants.as_deref())
+        scoped::Db::acquire(&self.pool, self.scope.hold())
             .await
             .map_err(|e| LedgerError::Store(e.to_string()))
     }
