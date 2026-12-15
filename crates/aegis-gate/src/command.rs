@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::GateError;
 use crate::report::tail;
-use crate::sandbox::{CLIENT_ENV, Sandbox, container_name};
+use crate::sandbox::{Sandbox, SandboxBackend, container_name};
 use crate::spawn::SpawnRetry;
 
 /// Variables a step gets from this process. Everything else, including
@@ -36,9 +36,6 @@ pub const TELEMETRY_OFF: &[(&str, &str)] = &[
 /// After the command exits, how long to wait for its output pipes to close
 /// (a daemon it started may hold them open).
 const PIPE_GRACE: Duration = Duration::from_secs(2);
-
-/// What `docker run` exits with when it cannot run the container.
-const DOCKER_RUN_FAILED: i32 = 125;
 
 const POLL: Duration = Duration::from_millis(50);
 
@@ -216,24 +213,19 @@ impl Runner {
         if let Ok(mut f) = file.lock() {
             let _ = writeln!(f, "$ {}", argv.join(" "));
         }
-        let container = self.sandbox.as_ref().map(|s| (s, container_name()));
+        let container = self
+            .sandbox
+            .as_ref()
+            .map(|s| (s, s.backend(), container_name()));
         let mut command = match &container {
-            // The container gets the request's env; the client only what
-            // it needs to reach the daemon. Its own /tmp replaces `extra`.
-            Some((sandbox, name)) => {
+            // The container gets the request's env; the backend's client
+            // only what it needs. Its own /tmp replaces `extra`.
+            Some((sandbox, backend, name)) => {
                 let mut inner = Sandbox::clone(sandbox);
                 inner.env.extend(self.command_env());
                 let names: Vec<&str> = secrets.iter().map(|(k, _)| *k).collect();
-                let wrapped = inner.wrap(name, argv, dir, &names);
-                let mut c = Command::new(&wrapped[0]);
-                c.args(&wrapped[1..])
-                    .env_clear()
-                    .envs(
-                        CLIENT_ENV
-                            .iter()
-                            .filter_map(|k| Some((*k, std::env::var_os(k)?))),
-                    )
-                    .envs(secrets.iter().copied());
+                let mut c = backend.command(&inner, name, argv, dir, &names);
+                c.envs(secrets.iter().copied());
                 c
             }
             None => {
@@ -295,22 +287,24 @@ impl Runner {
         // of the step. The base would "fail" the same way, so the step
         // would pass as a failure the base has too.
         let mut not_started = None;
-        if let Some((sandbox, name)) = &container {
-            if exit == Exit::Code(DOCKER_RUN_FAILED) && sandbox.never_started(name) {
-                not_started = Some(sandbox.docker.clone());
+        if let Some((sandbox, backend, name)) = &container {
+            if let Exit::Code(code) = exit
+                && backend.never_started(name, code)
+            {
+                not_started = Some(backend.program().to_owned());
             }
             // A step that succeeded stays a success: what it ran may have
             // let a child go (a test of memory limits). Timed out and
             // cancelled say why already.
             let failed = matches!(exit, Exit::Code(c) if c != 0) || exit == Exit::Signal;
-            if failed && sandbox.oom_killed(name) {
+            if failed && backend.oom_killed(name) {
                 let limit_mb = sandbox.hardening.limits.memory_mb;
                 exit = Exit::OutOfMemory { limit_mb };
                 if let Ok(mut f) = file.lock() {
                     let _ = writeln!(f, "[aegis] {}", out_of_memory(limit_mb));
                 }
             }
-            if let Err(why) = sandbox.remove(name)
+            if let Err(why) = backend.remove(name)
                 && let Ok(mut f) = file.lock()
             {
                 let _ = writeln!(f, "[aegis] could not remove container {name}: {why}");

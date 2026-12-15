@@ -13,19 +13,21 @@
 //! down. [`Hardening::args`] is the one place these flags are written; the
 //! ACI's formatter and language server containers use it too.
 //!
-//! Containers are driven through the `docker` CLI, not the Docker API
-//! (ADR 0003 §6, #184): the gate runs off the async runtime, and a child
-//! process gives it the same timeout, cancel and log handling as a step
-//! run on the host.
+//! Containers are started, inspected and removed by a [`SandboxBackend`]
+//! (#834); [`DockerCliBackend`], the `docker` CLI, is the one there is.
+//! The [`Sandbox`] says what a container is: image, mounts, env, network
+//! and hardening.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::Deserialize;
 
 use crate::GateError;
 use crate::spawn::SpawnRetry;
+
+mod backend;
+pub use backend::{DockerCliBackend, SandboxBackend};
 
 /// Where the tree under check is mounted.
 pub const WORKDIR: &str = "/work";
@@ -193,7 +195,7 @@ impl Hardening {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sandbox {
-    /// The `docker` (or compatible) program.
+    /// The `docker` (or compatible) program its [`DockerCliBackend`] runs.
     pub docker: String,
     pub image: String,
     /// (host directory, path in the container): the profile's caches that
@@ -239,11 +241,50 @@ pub(crate) fn container_name() -> String {
 }
 
 impl Sandbox {
-    /// `docker run …` for `argv` with `dir` as `/work`. `pass` names
-    /// variables the container takes from the `docker` client's own
-    /// environment, so their values (secrets) never appear on its command
-    /// line. No `--rm`: whether the container ran out of memory is read
-    /// after it ends ([`Self::oom_killed`]), then [`Self::remove`] removes it.
+    /// The backend this sandbox's containers run on (#834): the `docker`
+    /// CLI named by [`Self::docker`].
+    pub fn backend(&self) -> DockerCliBackend {
+        DockerCliBackend::new(self.docker.clone())
+    }
+
+    /// Fails when the backend cannot start containers (a stopped daemon),
+    /// so that is an error of the gate and not every step failing.
+    pub fn check(&self) -> Result<(), GateError> {
+        self.backend().check()
+    }
+
+    /// The text of `file` (a path under `dir`) as a container of this
+    /// sandbox reads it with `dir` mounted: what a remote execution host
+    /// sees of this host's tree (#664). The container is removed after.
+    pub fn read_mounted(&self, dir: &Path, file: &str) -> Result<String, GateError> {
+        let backend = self.backend();
+        let name = container_name();
+        let out = backend
+            .command(
+                self,
+                &name,
+                &["cat".into(), format!("{WORKDIR}/{file}")],
+                dir,
+                &[],
+            )
+            .output_retrying();
+        let _ = backend.remove(&name);
+        let out = out.map_err(|e| GateError::Spawn {
+            program: backend.program().to_owned(),
+            message: e.to_string(),
+        })?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            Err(GateError::Spawn {
+                program: backend.program().to_owned(),
+                message: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            })
+        }
+    }
+
+    /// The `docker run` command line for `argv` (tests read its flags).
+    #[cfg(test)]
     pub(crate) fn wrap(
         &self,
         name: &str,
@@ -251,159 +292,17 @@ impl Sandbox {
         dir: &Path,
         pass: &[&str],
     ) -> Vec<String> {
-        let network = self.network.as_deref().unwrap_or("none");
-        let mut out = vec![
-            self.docker.clone(),
-            "run".into(),
-            "--name".into(),
-            name.into(),
-        ];
-        out.extend(self.hardening.args(network));
-        out.extend([
-            "--volume".into(),
-            format!("{}:{WORKDIR}", dir.display()),
-            "--workdir".into(),
-            WORKDIR.into(),
-        ]);
-        let mode = if self.read_only_mounts { ":ro" } else { "" };
-        for (host, inside) in &self.mounts {
-            out.push("--volume".into());
-            out.push(format!("{}:{inside}{mode}", host.display()));
-        }
-        for (host, inside) in &self.fixed_mounts {
-            out.push("--volume".into());
-            out.push(format!("{}:{inside}:ro", host.display()));
-        }
-        for (key, value) in &self.env {
-            out.push("--env".into());
-            out.push(format!("{key}={value}"));
-        }
-        for key in pass {
-            out.push("--env".into());
-            out.push((*key).to_owned());
-        }
-        out.push(self.image.clone());
-        out.extend(argv.iter().cloned());
-        out
+        self.backend().run_args(self, name, argv, dir, pass)
     }
 
-    /// The `docker` client with only [`CLIENT_ENV`] from this process.
-    fn client(&self) -> Command {
-        let mut c = Command::new(&self.docker);
-        c.env_clear()
-            .envs(
-                CLIENT_ENV
-                    .iter()
-                    .filter_map(|k| Some((*k, std::env::var_os(k)?))),
-            )
-            .stdin(Stdio::null());
-        c
+    #[cfg(test)]
+    fn remove(&self, name: &str) -> Result<(), String> {
+        self.backend().remove(name)
     }
 
-    /// Fails when the daemon cannot be reached, so a stopped daemon is an
-    /// error of the gate and not every step failing with `docker run`'s
-    /// exit code 125.
-    pub fn check(&self) -> Result<(), GateError> {
-        let out = self
-            .client()
-            .args(["version", "--format", "{{.Server.Version}}"])
-            .output_retrying()
-            .map_err(|e| GateError::Spawn {
-                program: self.docker.clone(),
-                message: e.to_string(),
-            })?;
-        if out.status.success() {
-            return Ok(());
-        }
-        Err(GateError::Spawn {
-            program: self.docker.clone(),
-            message: format!(
-                "the Docker daemon is not reachable: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ),
-        })
-    }
-
-    /// The text of `file` (a path under `dir`) as a container of this
-    /// sandbox on its daemon reads it with `dir` mounted: what a remote
-    /// execution host sees of this host's tree (#664). The container is
-    /// removed after.
-    pub fn read_mounted(&self, dir: &Path, file: &str) -> Result<String, GateError> {
-        let name = container_name();
-        let argv = self.wrap(
-            &name,
-            &["cat".into(), format!("{WORKDIR}/{file}")],
-            dir,
-            &[],
-        );
-        let out = Command::new(&argv[0])
-            .args(&argv[1..])
-            .env_clear()
-            .envs(
-                CLIENT_ENV
-                    .iter()
-                    .filter_map(|k| Some((*k, std::env::var_os(k)?))),
-            )
-            .stdin(Stdio::null())
-            .output_retrying();
-        let _ = self.remove(&name);
-        let out = out.map_err(|e| GateError::Spawn {
-            program: self.docker.clone(),
-            message: e.to_string(),
-        })?;
-        if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-        } else {
-            Err(GateError::Spawn {
-                program: self.docker.clone(),
-                message: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            })
-        }
-    }
-
-    /// Whether the kernel killed a process of the container for going over
-    /// its memory: the step's own exit code does not say so when the
-    /// process killed is a child (`rustc` under `cargo` exits 101). False
-    /// when the container cannot be inspected.
-    pub(crate) fn oom_killed(&self, name: &str) -> bool {
-        self.client()
-            .args(["inspect", "--format", "{{.State.OOMKilled}}", name])
-            .output_retrying()
-            .is_ok_and(|o| o.status.success() && o.stdout.trim_ascii() == b"true")
-    }
-
-    /// Whether the container never started (#487). `docker run` exits 125
-    /// when it cannot create or start the container (the proxy refused it,
-    /// no such image), and a command of the container may exit 125 too: a
-    /// container with a start time ran. No container, or one that cannot
-    /// be inspected, never started.
-    pub(crate) fn never_started(&self, name: &str) -> bool {
-        match self
-            .client()
-            .args(["inspect", "--format", "{{.State.StartedAt}}", name])
-            .output_retrying()
-        {
-            Ok(o) if o.status.success() => o.stdout.trim_ascii().starts_with(b"0001-01-01"),
-            _ => true,
-        }
-    }
-
-    /// Stops the container if it still runs, and removes it with its
-    /// volumes (the `writable` directories). A container that is already
-    /// gone is not an error. The error says why one may still be there.
-    pub(crate) fn remove(&self, name: &str) -> Result<(), String> {
-        let out = self
-            .client()
-            .args(["rm", "--force", "--volumes", name])
-            .stdout(Stdio::null())
-            .output_retrying()
-            .map_err(|e| format!("cannot start `{}`: {e}", self.docker))?;
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if out.status.success() || stderr.contains("No such container") {
-            Ok(())
-        } else {
-            Err(stderr.trim().to_owned())
-        }
+    #[cfg(test)]
+    fn oom_killed(&self, name: &str) -> bool {
+        self.backend().oom_killed(name)
     }
 }
 

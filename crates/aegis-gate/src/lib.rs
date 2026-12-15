@@ -56,7 +56,10 @@ pub use parts::GatePart;
 pub use report::{
     GateReport, SidecarReport, Skip, StepName, StepReport, StepStatus, UpdatedReferences, tail,
 };
-pub use sandbox::{CLIENT_ENV, Hardening, Limits, Sandbox, WORKDIR, check_runtime};
+pub use sandbox::{
+    CLIENT_ENV, DockerCliBackend, Hardening, Limits, Sandbox, SandboxBackend, WORKDIR,
+    check_runtime,
+};
 pub use scope::{ScopePolicy, ScopeViolations, analyze_scope, is_test_file};
 pub use secret_scan::{SecretException, SecretFinding, SecretPolicy, SecretScan, scan_patch};
 pub use sidecar::{SIDECAR_PREFIX, SidecarSession, SidecarSpec, Sidecars, check_sidecars};
