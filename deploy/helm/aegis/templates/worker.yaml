@@ -7,6 +7,10 @@
 {{- if not (has $sandbox.source (list "pull" "offline" "none")) -}}
 {{- fail "sandboxImages.source must be pull, offline or none" -}}
 {{- end -}}
+{{- $sysbox := .Values.worker.sysbox.enabled -}}
+{{- if and $sysbox .Values.worker.runtimeClassName -}}
+{{- fail "worker.sysbox.enabled and worker.runtimeClassName name two runtimes: use worker.sysbox.runtimeClassName" -}}
+{{- end -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -52,8 +56,15 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if $sysbox }}
+      # Sysbox (ADR 0023 §4): dockerd runs unprivileged, and root in the
+      # Pod is an unprivileged user on the node.
+      runtimeClassName: {{ required "worker.sysbox.runtimeClassName is required" .Values.worker.sysbox.runtimeClassName }}
+      hostUsers: false
+      {{- else }}
       {{- with .Values.worker.runtimeClassName }}
       runtimeClassName: {{ . }}
+      {{- end }}
       {{- end }}
       securityContext:
         {{- include "aegis.podSecurity" . | nindent 8 }}
@@ -88,8 +99,10 @@ spec:
             - dockerd
             - --host=unix://{{ $socket }}
             - --group=10001
+          {{- if not $sysbox }}
           securityContext:
             privileged: true
+          {{- end }}
           startupProbe:
             exec:
               command: ["docker", "--host", "unix://{{ $socket }}", "version"]

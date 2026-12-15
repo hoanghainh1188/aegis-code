@@ -68,7 +68,7 @@ The question is whether the gate should instead start each step as a Kubernetes 
 		- for `hostUsers: false`, Kubernetes 1.30+ with containerd 2.0.5+, or CRI-O;
 		- a supported node kernel (Ubuntu 22.04 needs 5.15+, 24.04 needs 6.8+). Other distros are build-from-source or Sysbox-EE.
 	- Kata Containers puts the Pod in a VM. That replaces the host-root risk with a VM boundary, but a DinD container inside it still asks for `privileged: true` in the Pod spec, so PSA `restricted` still refuses it. Kata is an isolation choice (as `[run] sandbox_runtime` is), not an answer to a no-privileged policy.
-	- The chart should offer `worker.dind.runtimeClassName` and an execution-pool template with Sysbox (follow-up).
+	- The chart offers it as `worker.sysbox.enabled` (#860): `runtimeClassName: sysbox-runc`, `hostUsers: false`, `dind` without `privileged`, namespace `baseline`. An execution-pool template is the operator's, as the pool's `provision` hook is.
 
 5. **Build caches stay archives moved by the worker; no remote build cache that steps reach.**
 	- sccache (S3/Redis/GCS), Gradle's HTTP build cache, the Maven build-cache extension and Go's `GOCACHEPROG` each have the *build step* read and write a cache over the network. That breaks two rules:
