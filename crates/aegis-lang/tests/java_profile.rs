@@ -14,6 +14,10 @@ use aegis_lang::{
 };
 use common::{Workspace, fixture, tools_available};
 
+/// On a retried download (#862): Maven caches a failed transfer in the
+/// local repository and would not try it again until `-U`.
+const MAVEN_REFRESH: &[&str] = &["-U"];
+
 fn java() -> ResolvedProfile {
     Profiles::builtin()
         .unwrap()
@@ -29,9 +33,10 @@ fn tools() -> bool {
 
 fn fetched(profile: &ResolvedProfile) -> Workspace {
     let ws = Workspace::new("java");
-    ws.run_ok(
+    ws.run_ok_retrying(
         "fetch",
         &profile.fetch.command().unwrap().render(&[]).unwrap(),
+        MAVEN_REFRESH,
     );
     ws
 }
@@ -107,9 +112,10 @@ fn junit4_gate_passes_offline_after_fetch_without_running_tests() {
         argv.push(local.clone());
         argv
     };
-    ws.run_ok(
+    ws.run_ok_retrying(
         "fetch",
         &isolated(profile.fetch.command().unwrap().render(&[]).unwrap()),
+        MAVEN_REFRESH,
     );
     let mark = ws.repo().join("target/tests-ran");
     assert!(!mark.exists(), "the fetch step ran the repo's tests");
@@ -255,12 +261,13 @@ fn maven_writes_a_tree_the_reader_reads() {
     let ws = Workspace::new("java");
     let output = ws.repo().with_file_name(&tree.file);
     let output = output.to_str().unwrap();
-    ws.run_ok(
+    ws.run_ok_retrying(
         "tree",
         &tree
             .command
             .render(&[(Placeholder::Output, output)])
             .unwrap(),
+        MAVEN_REFRESH,
     );
     let deps = read_lockfile(
         Language::Java,

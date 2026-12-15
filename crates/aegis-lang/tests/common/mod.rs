@@ -91,6 +91,31 @@ impl Workspace {
         out
     }
 
+    /// `run_ok` for a step that downloads (#862): a registry that is slow
+    /// or down for a minute fails one attempt, not the test. Each failure
+    /// is printed. `refresh` goes after the program on later attempts, for
+    /// a tool that caches a failed download (Maven's `-U`). Offline steps
+    /// keep `run_ok`: they must not need this.
+    pub fn run_ok_retrying(&self, step: &str, argv: &[String], refresh: &[&str]) -> Output {
+        const ATTEMPTS: u32 = 3;
+        let mut again = argv.to_vec();
+        again.splice(1..1, refresh.iter().map(|f| (*f).to_owned()));
+        for attempt in 1..ATTEMPTS {
+            let current = if attempt == 1 { argv } else { &again };
+            let out = self.run(current);
+            if out.status.success() {
+                return out;
+            }
+            eprintln!(
+                "{step} failed (attempt {attempt} of {ATTEMPTS}), retrying: {current:?}\n{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            std::thread::sleep(std::time::Duration::from_secs(10 * u64::from(attempt)));
+        }
+        self.run_ok(step, &again)
+    }
+
     /// #469: a `dotnet test` whose build fails in MSBuild itself rather
     /// than in the compiler prints only "Build failed with exit code: 1.",
     /// so the build is run again on its own, with its log, to show why.

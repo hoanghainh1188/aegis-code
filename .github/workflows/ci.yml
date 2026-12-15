@@ -147,6 +147,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # The Java fixtures' plugins and dependencies (#862): without it
+          # every run fetches them from Maven Central, and one failed
+          # download fails the job.
+          cache: maven
+          cache-dependency-path: |
+            tests/fixtures/java*/pom.xml
+            profiles/java.toml
       - if: needs.changes.outputs.code == 'true'
         name: Maven
         run: mvn -v || (sudo apt-get update && sudo apt-get install -y maven)
@@ -431,6 +438,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # The Java fixtures' plugins and dependencies (#862): without it
+          # every run fetches them from Maven Central, and one failed
+          # download fails the job.
+          cache: maven
+          cache-dependency-path: |
+            tests/fixtures/java*/pom.xml
+            profiles/java.toml
       - if: needs.changes.outputs.code == 'true'
         name: Maven
         run: mvn -v || (sudo apt-get update && sudo apt-get install -y maven)
