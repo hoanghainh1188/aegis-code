@@ -210,9 +210,9 @@ impl Store {
         scoped::Db::acquire(&self.pool, self.scope()).await
     }
 
-    /// The ledger in this database.
+    /// The ledger in this database, held to the store's tenants (#848).
     pub fn ledger(&self) -> PgLedger {
-        PgLedger::new(self.pool.clone())
+        PgLedger::held_to(self.pool.clone(), self.tenants.clone())
     }
 
     pub async fn close(&self) {
