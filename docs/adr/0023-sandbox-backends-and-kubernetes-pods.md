@@ -1,9 +1,9 @@
 # ADR 0023 – Sandbox Backends, and Gate Steps as Kubernetes Pods
 
 - Date: 2026-12-15
-- Status: Proposed
+- Status: Accepted (2026-12-15; the Sysbox option of §4 shipped with #860)
 - Decider: @Nguyen Han Hoang Hai
-- Issue: #834
+- Issue: #834 (accepted in #864)
 - Related: [ADR 0003](0003-platform-service-architecture.md) §6, [ADR 0007](0007-on-premise-deployment.md), [ADR 0008](0008-gate-sandbox-on-kubernetes.md), [ADR 0010](0010-docker-socket-proxy.md), [ADR 0013](0013-ephemeral-database-sidecars.md)
 - Data: [k8s gate sandbox on kind](../measurements/2026-10-29-k8s-gate-sandbox.md) (#264), [gVisor runsc](../measurements/2026-11-16-gvisor-runsc.md) (#322)
 
