@@ -1,0 +1,250 @@
+//! Where a sandbox's containers run (#834). The gate asks a backend to
+//! start a step's container, tell why it ended and remove it; the
+//! [`Sandbox`] itself only says what the container is (image, mounts,
+//! env, network, [`Hardening`](super::Hardening)). [`DockerCliBackend`],
+//! the `docker` CLI against a daemon (local, DinD or remote), is the one
+//! backend today; ADR 0023 weighs Kubernetes Pods as another.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use super::{CLIENT_ENV, Sandbox, WORKDIR};
+use crate::GateError;
+use crate::spawn::SpawnRetry;
+
+/// Starts, inspects and removes a sandbox's containers. Each step runs in
+/// a container of its own, named by the caller, and ends when the child
+/// process [`Self::command`] gives ends; the caller times it out, cancels
+/// it and reads its output as it would a step run on the host.
+pub trait SandboxBackend: std::fmt::Debug + Send + Sync {
+    /// The program (or service) named in errors.
+    fn program(&self) -> &str;
+
+    /// Fails when no container can be started at all (a stopped daemon),
+    /// so that is an error of the gate and not every step failing.
+    fn check(&self) -> Result<(), GateError>;
+
+    /// The child process that runs `argv` in a new container `name` of
+    /// `sandbox`, with `dir` as [`WORKDIR`]. `pass` names variables the
+    /// container takes from the child's own environment, so their values
+    /// (secrets) never appear on a command line. The container is kept
+    /// after it ends, for [`Self::oom_killed`], until [`Self::remove`].
+    fn command(
+        &self,
+        sandbox: &Sandbox,
+        name: &str,
+        argv: &[String],
+        dir: &Path,
+        pass: &[&str],
+    ) -> Command;
+
+    /// Whether the child exited with `code` because the container `name`
+    /// never started (refused, no such image), not because of what it ran.
+    fn never_started(&self, name: &str, code: i32) -> bool;
+
+    /// Whether the kernel killed a process of the container `name` for
+    /// going over its memory. False when it cannot be told.
+    fn oom_killed(&self, name: &str) -> bool;
+
+    /// Stops the container `name` if it still runs and removes it with its
+    /// volumes. One already gone is not an error; the error says why one
+    /// may still be there.
+    fn remove(&self, name: &str) -> Result<(), String>;
+}
+
+/// `docker run` exits 125 when it cannot create or start the container.
+const DOCKER_RUN_FAILED: i32 = 125;
+
+/// The `docker` (or compatible) CLI, driven as a child process (ADR 0003
+/// §6, #184): the gate runs off the async runtime, and a child gives it
+/// the same timeout, cancel and log handling as a step run on the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockerCliBackend {
+    pub program: String,
+}
+
+impl DockerCliBackend {
+    pub fn new(program: impl Into<String>) -> Self {
+        Self {
+            program: program.into(),
+        }
+    }
+
+    /// `docker run …` for `argv`. No `--rm`: whether the container ran out
+    /// of memory is read after it ends.
+    pub(crate) fn run_args(
+        &self,
+        sandbox: &Sandbox,
+        name: &str,
+        argv: &[String],
+        dir: &Path,
+        pass: &[&str],
+    ) -> Vec<String> {
+        let network = sandbox.network.as_deref().unwrap_or("none");
+        let mut out = vec![
+            self.program.clone(),
+            "run".into(),
+            "--name".into(),
+            name.into(),
+        ];
+        out.extend(sandbox.hardening.args(network));
+        out.extend([
+            "--volume".into(),
+            format!("{}:{WORKDIR}", dir.display()),
+            "--workdir".into(),
+            WORKDIR.into(),
+        ]);
+        let mode = if sandbox.read_only_mounts { ":ro" } else { "" };
+        for (host, inside) in &sandbox.mounts {
+            out.push("--volume".into());
+            out.push(format!("{}:{inside}{mode}", host.display()));
+        }
+        for (host, inside) in &sandbox.fixed_mounts {
+            out.push("--volume".into());
+            out.push(format!("{}:{inside}:ro", host.display()));
+        }
+        for (key, value) in &sandbox.env {
+            out.push("--env".into());
+            out.push(format!("{key}={value}"));
+        }
+        for key in pass {
+            out.push("--env".into());
+            out.push((*key).to_owned());
+        }
+        out.push(sandbox.image.clone());
+        out.extend(argv.iter().cloned());
+        out
+    }
+
+    /// The `docker` client with only [`CLIENT_ENV`] from this process:
+    /// what it needs to reach the daemon, nothing for the container.
+    fn client(&self) -> Command {
+        let mut c = Command::new(&self.program);
+        c.env_clear()
+            .envs(
+                CLIENT_ENV
+                    .iter()
+                    .filter_map(|k| Some((*k, std::env::var_os(k)?))),
+            )
+            .stdin(Stdio::null());
+        c
+    }
+}
+
+impl SandboxBackend for DockerCliBackend {
+    fn program(&self) -> &str {
+        &self.program
+    }
+
+    fn check(&self) -> Result<(), GateError> {
+        let out = self
+            .client()
+            .args(["version", "--format", "{{.Server.Version}}"])
+            .output_retrying()
+            .map_err(|e| GateError::Spawn {
+                program: self.program.clone(),
+                message: e.to_string(),
+            })?;
+        if out.status.success() {
+            return Ok(());
+        }
+        Err(GateError::Spawn {
+            program: self.program.clone(),
+            message: format!(
+                "the Docker daemon is not reachable: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        })
+    }
+
+    fn command(
+        &self,
+        sandbox: &Sandbox,
+        name: &str,
+        argv: &[String],
+        dir: &Path,
+        pass: &[&str],
+    ) -> Command {
+        let args = self.run_args(sandbox, name, argv, dir, pass);
+        let mut c = self.client();
+        c.args(&args[1..]);
+        c
+    }
+
+    /// A command of the container may exit 125 too: a container with a
+    /// start time ran. No container, or one that cannot be inspected,
+    /// never started (#487).
+    fn never_started(&self, name: &str, code: i32) -> bool {
+        if code != DOCKER_RUN_FAILED {
+            return false;
+        }
+        match self
+            .client()
+            .args(["inspect", "--format", "{{.State.StartedAt}}", name])
+            .output_retrying()
+        {
+            Ok(o) if o.status.success() => o.stdout.trim_ascii().starts_with(b"0001-01-01"),
+            _ => true,
+        }
+    }
+
+    /// The step's own exit code does not say so when the process killed
+    /// is a child (`rustc` under `cargo` exits 101).
+    fn oom_killed(&self, name: &str) -> bool {
+        self.client()
+            .args(["inspect", "--format", "{{.State.OOMKilled}}", name])
+            .output_retrying()
+            .is_ok_and(|o| o.status.success() && o.stdout.trim_ascii() == b"true")
+    }
+
+    fn remove(&self, name: &str) -> Result<(), String> {
+        let out = self
+            .client()
+            .args(["rm", "--force", "--volumes", name])
+            .stdout(Stdio::null())
+            .output_retrying()
+            .map_err(|e| format!("cannot start `{}`: {e}", self.program))?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if out.status.success() || stderr.contains("No such container") {
+            Ok(())
+        } else {
+            Err(stderr.trim().to_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_docker_runs_own_exit_code_can_mean_the_container_never_started() {
+        // No such program: had the backend asked, it would say "never
+        // started" for want of an answer.
+        let docker = DockerCliBackend::new("/nonexistent/docker");
+        assert!(!docker.never_started("n", 1), "a step's own failure");
+        assert!(!docker.never_started("n", 0));
+        assert!(docker.never_started("n", DOCKER_RUN_FAILED));
+    }
+
+    #[test]
+    fn the_gate_can_hold_any_backend() {
+        let backend: Box<dyn SandboxBackend> = Box::new(DockerCliBackend::new("podman"));
+        assert_eq!(backend.program(), "podman");
+        let sandbox = Sandbox {
+            docker: "podman".into(),
+            image: "aegis-sandbox-rust".into(),
+            mounts: Vec::new(),
+            env: Vec::new(),
+            network: None,
+            read_only_mounts: true,
+            fixed_mounts: Vec::new(),
+            hardening: super::super::Hardening::default(),
+        };
+        let command = backend.command(&sandbox, "n", &["true".into()], Path::new("/r"), &[]);
+        assert_eq!(command.get_program(), "podman");
+        let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
+        assert_eq!(args[..3], ["run", "--name", "n"]);
+        assert_eq!(args.last().map(|a| a.as_ref()), Some("true"));
+    }
+}
