@@ -59,6 +59,7 @@ Các KPI còn lại ở Phase 1 ([eval-kpi](2026-10-24-eval-kpi.md)): không PR 
 | 10-29 | [early-stop](2026-10-29-early-stop.md) (#273) | Dừng sớm lượt không tiến triển: không thêm, mọi quy tắc đơn giản đều làm mất PR tốt |
 | 11-15 | [spec-review-evidence](2026-11-15-spec-review-evidence.md) (#36) | Bằng chứng review kiểu SpecRover: không làm, duyệt Phase 1 chỉ 1.7 phút/PR |
 | 12-15 | [vector-recall-100k](2026-12-15-vector-recall-100k.md) (#829) | Truy vấn vector của memory ở 100k: p50 ~13 ms, recall 1,0, vì planner lọc theo repo trước và không dùng HNSW. Ép HNSW thì ~250 ms, và với `iterative_scan = off` còn 33–51 % kết quả. Viết lại để luôn lọc trước ở #854; chi phí RLS ở #855 |
+| 12-15 | [vector-filter-first](2026-12-15-vector-filter-first.md) (#854) | Truy vấn vector viết lại để lọc theo repo trước, tra embedding theo khoá chính: p50 5–8 ms ở cả 100k lẫn 1M (bản cũ 68–80 ms ở 1M), recall 1,0, không plan nào dùng HNSW. Bỏ HNSW index (5,5 GB ở 1M) |
 | 11-15 | [incident-domain-memory](2026-11-15-incident-domain-memory.md) (#456) | Incident & Domain Memory theo repo trong PostgreSQL: kiểm thử chức năng với model theo kịch bản (trích xuất, truy hồi ≥ 3 bài học vào `BP3` giữ nguyên `BP2`); chưa đo KPI, chờ pilot |
 
 ## Prompt injection

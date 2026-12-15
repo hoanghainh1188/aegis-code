@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (\n                       SELECT 1 FROM pg_available_extensions WHERE name = 'vector'\n                   ) AS \"available!\"",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM pg_available_extensions WHERE name = 'vector'\n               ) AS \"available!\"",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "bbebd2f109b6b921efd95a160e98a6b8c72075b19f9ab299457a951178c52e01"
+  "hash": "ee6a5b4d1d89f067cca781ada6c442dd5943984e420f01ae1e7bb9492a5b2dca"
 }

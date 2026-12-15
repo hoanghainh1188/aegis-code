@@ -20,4 +20,4 @@ SELECT CASE md WHEN 2.0 THEN 'top-50' ELSE 'output (sim>=0.5)' END AS measure,
   FROM r GROUP BY md, config, space
  ORDER BY md DESC, space,
        array_position(ARRAY['truth','prod_superuser','prod_relaxed','prod_initplan','prod_off','hnsw_off',
-                            'hnsw_off_ef200','hnsw_relaxed','hnsw_strict','noindex','tenant_current','tenant_initplan'], config);
+                            'hnsw_off_ef200','hnsw_relaxed','hnsw_strict','noindex','tenant_current','tenant_initplan','v1_index','v2_index','v1_noindex','v2_noindex','v3_index','v3_noindex'], config);

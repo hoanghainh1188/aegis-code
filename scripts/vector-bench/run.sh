@@ -5,7 +5,8 @@
 # FORCE turns off every other plan so the HNSW index is used, as the
 # planner might choose at another scale. Takes ~30 minutes.
 set -eu
-B=postgres://postgres:aegis@127.0.0.1:${PORT:-55432}/m829
+db=${DB:-m829}
+B=postgres://postgres:aegis@127.0.0.1:${PORT:-55432}/$db
 FORCE="SET enable_hashjoin=off; SET enable_mergejoin=off; SET enable_bitmapscan=off; SET enable_seqscan=off; SET enable_sort=off;"
 RLS="SET ROLE aegis_tenant; SET app.scope='system';"
 run() {

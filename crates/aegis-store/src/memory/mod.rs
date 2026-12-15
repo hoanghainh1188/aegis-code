@@ -11,7 +11,7 @@ mod vector;
 pub use curation::RecalledMemory;
 pub use recall::{RecallScores, fuse};
 pub use sync::{GIT_SOURCE_PREFIX, GitSync};
-pub(crate) use vector::VectorIndexes;
+pub(crate) use vector::VectorSearch;
 pub use vector::{EmbeddingSpace, MemoryToEmbed, NearQuery};
 
 use serde_json::json;
