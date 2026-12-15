@@ -126,6 +126,16 @@ check "a chat channel's tenants, in both configurations" 2 "$(count '^ +tenants 
 fails_with "a chat channel needs its secret's name" "webhookEnv is required" \
   --set 'config.chatops.channels[0].kind=teams'
 check "none has no image step" 0 "$(count 'name: sandbox-images' <<<"$(render --set sandboxImages.source=none)")"
+# Sysbox (#860): no privileged container, a user namespace, a baseline namespace.
+sysbox=$(render --set worker.sysbox.enabled=true --set worker.namespace.create=true)
+sysboxWorker=$(doc StatefulSet aegis-worker <<<"$sysbox")
+check "Sysbox: no privileged container" 0 "$(count 'privileged: true' <<<"$sysboxWorker")"
+check "Sysbox: its runtime class" 1 "$(count '^      runtimeClassName: sysbox-runc$' <<<"$sysboxWorker")"
+check "Sysbox: a user namespace" 1 "$(count '^      hostUsers: false$' <<<"$sysboxWorker")"
+check "Sysbox: the namespace is baseline" 1 "$(count 'pod-security.kubernetes.io/enforce: baseline' <<<"$(doc Namespace aegis-worker <<<"$sysbox")")"
+check "Sysbox: dind still listens only on its socket" 1 "$(count '--host=unix:///run/dind/docker.sock' <<<"$sysboxWorker")"
+check "Sysbox: the proxy stays in front of the daemon" 1 "$(count 'name: DOCKER_HOST, value: "unix:///run/aegis-docker/docker.sock"' <<<"$(container aegis <<<"$sysboxWorker")")"
+check "no user namespace by default" 0 "$(count 'hostUsers' <<<"$worker")"
 check "runtimeClassName" 1 "$(count 'runtimeClassName: kata' <<<"$(render --set worker.runtimeClassName=kata)")"
 check "ServiceMonitor is off by default" 0 "$(count 'kind: ServiceMonitor' <<<"$all")"
 check "ServiceMonitor when asked" 1 "$(count 'kind: ServiceMonitor' <<<"$(render --set metrics.serviceMonitor.enabled=true)")"
@@ -159,6 +169,7 @@ values=$chart/ci/test-values.yaml
 fails_with "an unknown image source" "sandboxImages.source must be" --set sandboxImages.source=ftp
 fails_with "offline needs a volume" "sandboxImages.offline.claimName is required" --set sandboxImages.source=offline
 fails_with "the API's namespace is not made privileged" "needs a namespace other than" --set worker.namespace.name=aegis --set worker.namespace.create=true
+fails_with "Sysbox and another runtime" "name two runtimes" --set worker.sysbox.enabled=true --set worker.runtimeClassName=kata
 fails_with "postgresql needs a Secret" "postgresql.secretName is required" --set postgresql.enabled=true
 
 if [ "$failures" -ne 0 ]; then

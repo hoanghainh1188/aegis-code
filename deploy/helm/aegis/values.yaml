@@ -119,8 +119,18 @@ worker:
   nodeSelector: {}
   tolerations: []
   affinity: {}
-  # Sysbox or Kata, where the cluster has them (ADR 0008).
+  # Kata, or another runtime the cluster has (ADR 0008). For Sysbox, use
+  # `sysbox` below: a runtime class alone leaves the dind sidecar
+  # privileged.
   runtimeClassName: ""
+  # Sysbox (ADR 0023 §4): the dind sidecar runs without `privileged`, in a
+  # user namespace (`hostUsers: false`), and the worker namespace needs
+  # Pod Security `baseline` instead of `privileged`. Needs the Sysbox
+  # daemonset on the worker nodes, and Kubernetes 1.30+ with containerd
+  # 2.0.5+ or CRI-O (docs/runbook/kubernetes.md).
+  sysbox:
+    enabled: false
+    runtimeClassName: sysbox-runc
   persistence:
     # Cannot be changed after install: they are volumeClaimTemplates.
     workspace:

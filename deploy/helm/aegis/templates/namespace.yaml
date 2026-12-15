@@ -8,8 +8,14 @@ metadata:
   name: {{ include "aegis.workerNamespace" . }}
   labels:
     {{- include "aegis.labels" . | nindent 4 }}
+    {{- if .Values.worker.sysbox.enabled }}
+    # Under Sysbox nothing is privileged; the image step still adds
+    # CHOWN and FOWNER, which `restricted` refuses (ADR 0023 §4).
+    pod-security.kubernetes.io/enforce: baseline
+    {{- else }}
     # The dind sidecar is privileged (ADR 0008 §3).
     pod-security.kubernetes.io/enforce: privileged
+    {{- end }}
   annotations:
     # Its Secret and volumes are not the chart's to delete.
     helm.sh/resource-policy: keep

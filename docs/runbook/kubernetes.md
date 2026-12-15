@@ -24,7 +24,7 @@ The proxy runs as uid 10001 with a read-only root and no capabilities. A Pod has
 - NetworkPolicies let a worker out only on DNS, 443 and PostgreSQL's port, and let nothing in but the Prometheus you name. The cloud metadata range is excluded. **By default those ports stay open towards the rest of the cluster**, including the Kubernetes API's Service on 443: add your cluster's Pod and Service CIDRs to `networkPolicy.blockedCidrs` to close them. The chart's PostgreSQL keeps its own rule, but a database of yours inside those CIDRs would be cut off. The cluster's network plugin must enforce NetworkPolicy, or these do nothing.
 - A compromised sandbox has less to work with: it runs inside the Pod's daemon with `--network none`, no capabilities and no socket.
 
-Clusters that cannot allow `privileged` need Sysbox or Kata through `worker.runtimeClassName`.
+Clusters that cannot allow `privileged` can run the daemon under Sysbox: see [Workers Without `privileged` (Sysbox)](#workers-without-privileged-sysbox). Kata through `worker.runtimeClassName` puts the Pod in a VM but leaves `dind` privileged ([ADR 0023](../adr/0023-sandbox-backends-and-kubernetes-pods.md) §4).
 
 ## 1. Installation
 
@@ -107,6 +107,26 @@ Every Pod serves `/metrics` on 9464. Set `metrics.serviceMonitor.enabled` with t
 - `pull`: from `sandboxImages.registry` (by default `image.registry`), once, without credentials: `imagePullSecrets` do not reach the Pod's own daemon, so a registry that needs a login calls for `offline`. They stay on the Pod's volume.
 - `offline`: from a PersistentVolumeClaim in the worker namespace (`sandboxImages.offline.claimName`) holding the release's `aegis-sandbox-<profile>-<version>-<arch>.tar.gz` ([docs/release.md](../release.md)), `ReadOnlyMany` if workers are on more than one node. The server, `docker:29-dind` and PostgreSQL images must then be in a registry your cluster can reach: set `image.registry`, `worker.dind.image.repository` and `postgresql.image.repository`.
 - `none`: you load them yourself.
+
+### Workers Without `privileged` (Sysbox)
+
+`worker.sysbox.enabled: true` (#860, [ADR 0023](../adr/0023-sandbox-backends-and-kubernetes-pods.md) §4) runs the worker Pod with `runtimeClassName: sysbox-runc` (`worker.sysbox.runtimeClassName`) and `hostUsers: false`, and drops `privileged` from `dind`. Root in the Pod is then an unprivileged user on the node, and the worker namespace needs Pod Security `baseline` instead of `privileged`. Everything above the daemon is unchanged: `aegis-docker-proxy`, the sandboxes' flags, egress and sidecars.
+
+Needs, on the worker nodes:
+
+- Sysbox, installed with its daemonset: `kubectl label nodes <node> sysbox-install=yes`, then its `sysbox-install.yaml` (see the Sysbox documentation). On containerd older than 2.0.5 the installer switches the node to CRI-O and restarts the kubelet: do it before workers run there.
+- User namespaces: Kubernetes 1.30 or later with containerd 2.0.5 or later, or CRI-O.
+- A kernel Sysbox supports: Ubuntu 22.04 needs 5.15+, 24.04 needs 6.8+. Other distributions build Sysbox from source or need Sysbox-EE.
+
+Then label the namespace `baseline` (step 1) instead of `privileged`, or let the chart create it:
+
+```bash
+kubectl label --overwrite namespace aegis-worker pod-security.kubernetes.io/enforce=baseline
+```
+
+`restricted` still refuses the Pod: the `volume-modes` step adds `CHOWN` and `FOWNER`, and `dind` keeps the default capabilities.
+
+**What is verified.** The chart's checks render it (`deploy/helm/check.sh`), and a server dry run on kind (Kubernetes 1.37) admits the worker under `baseline` while the default worker is refused. A job has not yet run under Sysbox: check one with step 5 on a node that has it before relying on it, in particular the `docker` volume at `/var/lib/docker` and the speed of the first image load.
 
 ## 2. Registering Repositories
 
