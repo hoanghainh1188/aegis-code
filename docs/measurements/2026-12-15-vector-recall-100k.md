@@ -115,7 +115,7 @@ Cả hai điểm đều nằm ngoài #829, nên được tách ra [#855](https:/
 ```bash
 scripts/vector-bench/up.sh          # container, migrate, seed 100k, index (~2 phút)
 scripts/vector-bench/run.sh         # mọi cấu hình (~30 phút)
-scripts/vector-bench/rls-initplan.sh
+scripts/vector-bench/rls-initplan.sh   # từ #855: so policy cũ và mới trên truy vấn của #854
 psql postgres://postgres:aegis@127.0.0.1:55432/m829 -f scripts/vector-bench/report.sql
 docker stop aegis-vector-bench
 ```
