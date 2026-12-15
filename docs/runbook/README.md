@@ -139,6 +139,7 @@ Migration `20261214090000_tenant_rls` turns on PostgreSQL Row-Level Security for
 - The user in `AEGIS_DATABASE_URL` must be able to create the role once: a superuser (the compose and Helm PostgreSQL), the RDS master user, or any user with `CREATEROLE`. Without it the migration stops startup with `permission denied to create role`. Create it by hand instead, then restart: `CREATE ROLE aegis_tenant NOLOGIN; GRANT aegis_tenant TO <aegis user>;`
 - The role belongs to the whole PostgreSQL server and is shared by every database on it; never drop it while an aegis database uses it.
 - A superuser skips RLS, which is why tenant work switches to `aegis_tenant` rather than relying on the login user.
+- Migration `20261216090000_tenant_job_rls` (#848) extends this to the tables that reach a repo only through a job: runs, the ledger (`ledger_events`, `issue_records`, `job_checkpoints`), job plans, patches, approvals and the like, and memory embeddings. Each such row carries its job's `repo_id`, set by a trigger. The migration backfills that column with one `UPDATE` per table, which locks the table's rows while it runs: on a large `ledger_events`, about a second per 200k rows. A ledger with no job (a CLI run's) belongs to no tenant and is visible to the platform only.
 
 ---
 

@@ -4,11 +4,13 @@
 use aegis_ledger::{
     Checkpoint, IssueId, IssueRecord, LedgerError, LedgerEvent, LedgerStore, Review,
 };
+use std::sync::Arc;
+
 use sqlx::PgPool;
 
 use crate::audit::{self, Target};
-use crate::tx;
-use crate::{Actor, Job, RunId, Store, StoreError};
+use crate::{Actor, Job, RunId, Store, StoreError, TenantId};
+use crate::{scoped, tx};
 
 /// Rows read per query; the trait returns everything, the queries do not.
 const READ_PAGE: i64 = 1_000;
@@ -16,6 +18,8 @@ const READ_PAGE: i64 = 1_000;
 #[derive(Debug, Clone)]
 pub struct PgLedger {
     pool: PgPool,
+    /// The tenants its store is held to (#848); `None`: the platform's own.
+    tenants: Option<Arc<[TenantId]>>,
 }
 
 fn store_error(error: sqlx::Error) -> LedgerError {
@@ -46,7 +50,22 @@ fn without_nul(value: serde_json::Value) -> serde_json::Value {
 
 impl PgLedger {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            tenants: None,
+        }
+    }
+
+    /// The ledger held to `tenants`, as the store it comes from (#848).
+    pub(crate) fn held_to(pool: PgPool, tenants: Option<Arc<[TenantId]>>) -> Self {
+        Self { pool, tenants }
+    }
+
+    /// A connection held to the ledger's tenants.
+    async fn db(&self) -> Result<scoped::Db, LedgerError> {
+        scoped::Db::acquire(&self.pool, self.tenants.as_deref())
+            .await
+            .map_err(|e| LedgerError::Store(e.to_string()))
     }
 
     /// [`LedgerStore::append`], with the event tied to the job's run that
@@ -64,7 +83,7 @@ impl PgLedger {
             encode(event)?,
             run.map(|r| r.0),
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(store_error)?;
         Ok(())
@@ -87,7 +106,7 @@ impl LedgerStore for PgLedger {
                 after,
                 READ_PAGE,
             )
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *self.db().await?)
             .await
             .map_err(store_error)?;
             let full = rows.len() as i64 == READ_PAGE;
@@ -112,7 +131,7 @@ impl LedgerStore for PgLedger {
             record.issue_id.as_str(),
             encode(record)?,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(store_error)?;
         Ok(())
@@ -129,7 +148,7 @@ impl LedgerStore for PgLedger {
                 after,
                 READ_PAGE,
             )
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *self.db().await?)
             .await
             .map_err(store_error)?;
             let full = keys.len() as i64 == READ_PAGE;
@@ -170,7 +189,7 @@ impl LedgerStore for PgLedger {
             checkpoint.diff,
             checkpoint.state,
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(store_error)?;
         Ok(())
@@ -182,7 +201,7 @@ impl LedgerStore for PgLedger {
                FROM job_checkpoints WHERE ledger_key = $1",
             issue.as_str(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await
         .map_err(store_error)?;
         Ok(row.map(|r| Checkpoint {
@@ -200,7 +219,7 @@ impl LedgerStore for PgLedger {
             "DELETE FROM job_checkpoints WHERE ledger_key = $1",
             issue.as_str()
         )
-        .execute(&self.pool)
+        .execute(&mut *self.db().await?)
         .await
         .map_err(store_error)?;
         Ok(())
@@ -214,7 +233,7 @@ impl Store {
             "SELECT record FROM issue_records WHERE ledger_key = $1",
             issue.as_str(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db().await?)
         .await?;
         row.map(|json| {
             serde_json::from_value(json).map_err(|e| StoreError::Decode {
