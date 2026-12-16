@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use aegis_mtls::{MtlsFiles, acceptor, connector, server_name};
+use std::time::{Duration, Instant};
+
+use aegis_mtls::{Limits, MtlsFiles, acceptor, connector, server_name};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -57,10 +59,14 @@ fn files(dir: &Path, who: &str, (cert, key): (String, String), trusts: &Ca) -> M
     }
 }
 
+/// A directory of this test's own: the tests run at once, and the clock
+/// alone (microseconds on macOS) can give two of them the same name.
 fn scratch() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "aegis-mtls-{}-{}",
+        "aegis-mtls-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -198,4 +204,77 @@ fn certificate_key_and_ca_go_together() {
     let err = aegis_mtls::server_config(&bad).unwrap_err().to_string();
     assert!(err.contains("empty"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An echo server on `server`'s TLS through [`aegis_mtls::serve`]; its
+/// address.
+async fn served_echo(server: &MtlsFiles, limits: Limits) -> std::net::SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let log: fn(std::fmt::Arguments<'_>) = |line| eprintln!("{line}");
+    tokio::spawn(aegis_mtls::serve(
+        listener,
+        acceptor(server).unwrap(),
+        limits,
+        log,
+        |mut tls, _peer| async move {
+            let mut buf = [0u8; 5];
+            if tls.read_exact(&mut buf).await.is_ok() {
+                let _ = tls.write_all(&buf).await;
+            }
+        },
+    ));
+    addr
+}
+
+/// #867: a client that connects and never starts the handshake is
+/// dropped once the handshake time is up, and does not keep the others
+/// out: with one connection allowed, the worker gets through after it.
+#[tokio::test]
+async fn a_client_that_never_shakes_hands_is_dropped_and_the_listener_goes_on() {
+    let dir = scratch();
+    let (workers, hosts) = (ca("workers"), ca("hosts"));
+    let host = files(
+        &dir,
+        "host",
+        leaf(&hosts, &["exec.internal"], true),
+        &workers,
+    );
+    let worker = files(&dir, "worker", leaf(&workers, &["worker"], false), &hosts);
+    let handshake = Duration::from_millis(300);
+    let addr = served_echo(
+        &host,
+        Limits {
+            handshake,
+            connections: 1,
+        },
+    )
+    .await;
+
+    let started = Instant::now();
+    let mut silent = TcpStream::connect(addr).await.unwrap();
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(5), silent.read_to_end(&mut rest)).await;
+    assert!(closed.is_ok(), "the silent connection is never closed");
+    assert!(started.elapsed() >= handshake, "{:?}", started.elapsed());
+
+    // The silent client held the only slot; once it is gone, the worker
+    // is served, and served again.
+    let _held = TcpStream::connect(addr).await.unwrap();
+    for _ in 0..2 {
+        let talked = tokio::time::timeout(
+            Duration::from_secs(5),
+            talks(addr, &worker, "exec.internal"),
+        )
+        .await;
+        assert_eq!(talked, Ok(true));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn listeners_bound_the_handshake_and_their_connections_by_default() {
+    let limits = Limits::default();
+    assert_eq!(limits.handshake, aegis_mtls::HANDSHAKE_TIMEOUT);
+    assert_eq!(limits.connections, aegis_mtls::MAX_CONNECTIONS);
 }

@@ -7,9 +7,9 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use aegis_mtls::TlsAcceptor;
+use aegis_mtls::{Limits, TlsAcceptor};
 use http_body_util::BodyExt;
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto;
 use hyper_util::service::TowerToHyperService;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -37,26 +37,24 @@ pub async fn serve_mtls(
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    loop {
-        let (tcp, peer) = listener.accept().await?;
-        let (tls, service) = (tls.clone(), service.clone());
-        tokio::spawn(async move { connection(tcp, peer, tls, service).await });
-    }
+    // A handshake that does not finish in time is dropped, and a failed
+    // `accept` does not stop the listener (#867).
+    let log: fn(std::fmt::Arguments<'_>) = |line| eprintln!("aegis-aci: {line}");
+    match aegis_mtls::serve(
+        listener,
+        tls,
+        Limits::default(),
+        log,
+        move |stream, peer| connection(stream, peer, service.clone()),
+    )
+    .await {}
 }
 
 async fn connection(
-    tcp: tokio::net::TcpStream,
+    stream: aegis_mtls::server::TlsStream<tokio::net::TcpStream>,
     peer: SocketAddr,
-    tls: TlsAcceptor,
     service: StreamableHttpService<AciServer, LocalSessionManager>,
 ) {
-    let stream = match tls.accept(tcp).await {
-        Ok(stream) => stream,
-        Err(e) => {
-            eprintln!("aegis-aci: {peer}: TLS handshake refused: {e}");
-            return;
-        }
-    };
     let routed = tower::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
         let mut service = service.clone();
         async move {
@@ -70,7 +68,12 @@ async fn connection(
             tower::Service::call(&mut service, req).await
         }
     });
-    if let Err(e) = auto::Builder::new(TokioExecutor::new())
+    // The timer turns on hyper's HTTP/1 header read timeout (30 s): a
+    // client that stops halfway through a request lets its connection go
+    // (#867).
+    let mut http = auto::Builder::new(TokioExecutor::new());
+    http.http1().timer(TokioTimer::new());
+    if let Err(e) = http
         .serve_connection(TokioIo::new(stream), TowerToHyperService::new(routed))
         .await
     {
