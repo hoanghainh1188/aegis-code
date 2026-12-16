@@ -42,6 +42,12 @@ impl<'a> Run<'a> {
                 ),
             );
         };
+        // A log that lost its middle may have lost failing tests with it:
+        // with the same placeholder on both sides, a patch would pass "as
+        // on the base" (#868).
+        if let Some(step) = cut_off(name, &[&patched], "") {
+            return Ok(step);
+        }
         let harness = self.part.profile.gate.harness.as_ref();
         let read = |ran: &Ran| failing_tests_with(format, harness, &read_log(&ran.log));
         let failing = read(&patched);
@@ -76,6 +82,9 @@ impl<'a> Run<'a> {
                             tail(&patched.log)
                         ),
                     );
+                }
+                if let Some(step) = cut_off(name, &[&patched, &base], " on the base revision") {
+                    return Ok(step);
                 }
                 let on_base = read(&base);
                 if on_base.is_empty() {
@@ -360,4 +369,28 @@ impl<'a> Run<'a> {
             ),
         ))
     }
+}
+
+/// The failed step when the last of `ran` lost output to the log cap
+/// (#868): its failing tests cannot all be read, so they cannot be
+/// compared with the other run's.
+fn cut_off(name: StepName, ran: &[&Ran], which: &str) -> Option<StepReport> {
+    let last = ran.last()?;
+    if !crate::command::truncated(&read_log(&last.log)) {
+        return None;
+    }
+    let mib = |b: usize| b / (1024 * 1024);
+    Some(report(
+        name,
+        StepStatus::Failed,
+        ran,
+        format!(
+            "the test output{which} went over what the gate keeps (the first {} MiB and the \
+             last {} MiB), so not every failing test can be read and compared. Make the test \
+             command quieter (fewer logs, a terser reporter):\n{}",
+            mib(crate::command::LOG_HEAD_BYTES),
+            mib(crate::command::LOG_TAIL_BYTES),
+            tail(&last.log)
+        ),
+    ))
 }

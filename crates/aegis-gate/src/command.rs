@@ -4,6 +4,7 @@
 //! own process group, so a timeout or cancel also stops what it started
 //! (test binaries under `cargo test`, pytest workers).
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -39,8 +40,22 @@ const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 const POLL: Duration = Duration::from_millis(50);
 
-/// Output kept per command; the rest is read and dropped.
-pub(crate) const MAX_LOG_BYTES: u64 = 32 * 1024 * 1024;
+/// Output kept from the start of a command (#868).
+pub(crate) const LOG_HEAD_BYTES: usize = 8 * 1024 * 1024;
+
+/// Output kept from the end of a command, where the runners print their
+/// summaries (#868). What lies between the head and the tail is dropped,
+/// and [`TRUNCATED`] marks the place.
+pub(crate) const LOG_TAIL_BYTES: usize = 24 * 1024 * 1024;
+
+/// Starts the line the log gets where output was dropped.
+pub(crate) const TRUNCATED: &str = "[aegis] output truncated:";
+
+/// Whether a log lost part of its output to the cap, so the failures read
+/// from it may be missing some.
+pub(crate) fn truncated(log: &str) -> bool {
+    log.lines().any(|l| l.starts_with(TRUNCATED))
+}
 
 /// Set from outside to stop the gate; checked between steps and while a
 /// command runs.
@@ -104,25 +119,51 @@ fn spawn_copy(
 ) -> mpsc::Receiver<()> {
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
-        if let Some(mut s) = stream {
-            let mut buf = [0u8; 8192];
-            let mut written = 0u64;
-            while let Ok(n) = s.read(&mut buf) {
-                if n == 0 {
-                    break;
+        if let Some(s) = stream {
+            copy_capped(s, LOG_HEAD_BYTES, LOG_TAIL_BYTES, |bytes| {
+                if let Ok(mut f) = log.lock() {
+                    let _ = f.write_all(bytes);
                 }
-                // Past the cap the output is drained, not kept.
-                if written < MAX_LOG_BYTES {
-                    if let Ok(mut f) = log.lock() {
-                        let _ = f.write_all(&buf[..n]);
-                    }
-                    written += n as u64;
-                }
-            }
+            });
         }
         let _ = done.send(());
     });
     finished
+}
+
+/// Copies `stream` to `write`: its first `head` bytes as they come, and
+/// its last `tail` bytes when it ends. When more came than both hold, a
+/// [`TRUNCATED`] line stands where the rest was dropped. The runners print
+/// what the gate reads (pytest's short summary, libtest's `test result:`)
+/// at the end, so the end is kept rather than the middle (#868).
+fn copy_capped(mut stream: impl Read, head: usize, tail: usize, mut write: impl FnMut(&[u8])) {
+    let mut buf = [0u8; 8192];
+    let mut written = 0usize;
+    let mut end: VecDeque<u8> = VecDeque::new();
+    let mut dropped = 0u64;
+    while let Ok(n) = stream.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let chunk = &buf[..n];
+        let now = chunk.len().min(head - written);
+        if now > 0 {
+            write(&chunk[..now]);
+            written += now;
+        }
+        end.extend(&chunk[now..]);
+        if end.len() > tail {
+            let over = end.len() - tail;
+            end.drain(..over);
+            dropped += over as u64;
+        }
+    }
+    if dropped > 0 {
+        write(format!("\n{TRUNCATED} {dropped} bytes dropped here\n").as_bytes());
+    }
+    let (a, b) = end.as_slices();
+    write(a);
+    write(b);
 }
 
 #[cfg(unix)]
@@ -331,6 +372,33 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn capped(input: &[u8], head: usize, tail: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        copy_capped(input, head, tail, |b| out.extend_from_slice(b));
+        out
+    }
+
+    #[test]
+    fn output_within_the_cap_is_kept_whole() {
+        assert_eq!(capped(b"0123", 4, 4), b"0123");
+        // Past the head, the rest comes from the tail, all of it.
+        assert_eq!(capped(b"0123456789", 4, 6), b"0123456789");
+        assert!(!truncated("0123456789"));
+    }
+
+    /// The runners print their summaries last: the end is kept, the
+    /// middle dropped, and the log says so (#868).
+    #[test]
+    fn output_over_the_cap_keeps_its_start_and_its_end() {
+        let out = capped(b"head-middle-tail", 5, 4);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(
+            text,
+            format!("head-\n{TRUNCATED} 7 bytes dropped here\ntail")
+        );
+        assert!(truncated(&text));
+    }
 
     fn runner(env: &[(&str, &str)]) -> Runner {
         Runner {
