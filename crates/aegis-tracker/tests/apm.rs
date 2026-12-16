@@ -399,3 +399,42 @@ async fn cloudwatch_does_not_count_errors() {
     let now = time::OffsetDateTime::now_utc();
     assert!(client.error_counts(now, now).await.is_err());
 }
+
+/// #871: Sentry's token and Datadog's two keys stay out of `{:?}`.
+#[test]
+fn debug_output_leaves_the_secrets_out() {
+    let sentry = ApmConfig::Sentry(SentryConfig {
+        url: "https://sentry.io".into(),
+        organization: "acme".into(),
+        project: None,
+        token_env: "SENTRY_TOKEN".into(),
+    });
+    let datadog = ApmConfig::Datadog(DatadogConfig {
+        url: "https://api.datadoghq.com".into(),
+        token_env: "DD_API_KEY".into(),
+        app_key_env: "DD_APP_KEY".into(),
+        service: None,
+        env: None,
+    });
+    for (client, secrets) in [
+        (
+            ApmClient::new(&sentry, Some("sentry-sekret-871"), None).unwrap(),
+            vec!["sentry-sekret-871"],
+        ),
+        (
+            ApmClient::new(
+                &datadog,
+                Some("dd-api-sekret-871"),
+                Some("dd-app-sekret-871"),
+            )
+            .unwrap(),
+            vec!["dd-api-sekret-871", "dd-app-sekret-871"],
+        ),
+    ] {
+        let printed = format!("{client:?}");
+        for secret in secrets {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
+}

@@ -22,7 +22,7 @@ const SEARCH_FIELDS: &str =
 const DETAIL_FIELDS: &str =
     "sys_id,number,short_description,description,priority,urgency,impact,sla_due,due_date";
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ServiceNow {
     client: reqwest::Client,
     site: String,
@@ -33,6 +33,22 @@ pub struct ServiceNow {
     pr_state: Option<String>,
     diagnosis_state: Option<String>,
     work_notes: bool,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for ServiceNow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceNow")
+            .field("site", &self.site)
+            .field("user", &self.user)
+            .field("token", &"<redacted>")
+            .field("table", &self.table)
+            .field("query", &self.query)
+            .field("pr_state", &self.pr_state)
+            .field("diagnosis_state", &self.diagnosis_state)
+            .field("work_notes", &self.work_notes)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Deserialize)]
