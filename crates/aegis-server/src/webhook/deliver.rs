@@ -154,7 +154,7 @@ async fn trusted_author(
         Kind::Issue { author } | Kind::Upgrade { author, .. } => author,
         _ => return Continue(()),
     };
-    if issue_trust_policy(&repo.config) != IssueTrustPolicy::Collaborators {
+    if issue_trust_policy(repo) != IssueTrustPolicy::Collaborators {
         return Continue(());
     }
     let delivery = at.delivery;

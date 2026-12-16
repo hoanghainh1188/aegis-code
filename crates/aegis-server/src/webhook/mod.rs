@@ -859,15 +859,25 @@ fn malformed(why: String) -> Handled {
     )
 }
 
-fn issue_trust_policy(config: &serde_json::Value) -> IssueTrustPolicy {
+/// The repo's issue trust policy. Settings that do not read fail closed
+/// (#866): the stricter `collaborators`, with a warning, never `any`.
+fn issue_trust_policy(repo: &Repo) -> IssueTrustPolicy {
     #[derive(serde::Deserialize)]
     struct Partial {
         #[serde(default)]
         issue_trust: IssueTrustConfig,
     }
-    serde_json::from_value::<Partial>(config.clone())
-        .map(|p| p.issue_trust.policy())
-        .unwrap_or_default()
+    match serde_json::from_value::<Partial>(repo.config.clone()) {
+        Ok(p) => p.issue_trust.policy(),
+        Err(e) => {
+            tracing::warn!(
+                repo = %repo.slug,
+                error = %e,
+                "issue_trust does not read; checking the issue author's rights"
+            );
+            IssueTrustPolicy::Collaborators
+        }
+    }
 }
 
 /// Why a GitHub delivery verified as `via` makes nothing for `repo`, if

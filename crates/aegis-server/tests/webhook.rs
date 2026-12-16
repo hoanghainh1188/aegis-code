@@ -1392,6 +1392,21 @@ async fn an_issue_author_must_be_a_collaborator_when_the_repo_requires_it() {
         .await
         .unwrap();
 
+    // Repo whose stored issue_trust does not read (#866): saved before the
+    // table refused unknown keys, or written to the database directly.
+    store
+        .create_repo(&NewRepo {
+            slug: "typo-repo".into(),
+            url: "https://github.com/org/typo-repo".into(),
+            default_branch: "main".into(),
+            language: "rust".into(),
+            mode: ModeName::POC,
+            max_concurrent_jobs: 1,
+            config: json!({ "issue_trust": { "polcy": "collaborators" } }),
+        })
+        .await
+        .unwrap();
+
     // Repo with default (any) policy
     store
         .create_repo(&NewRepo {
@@ -1407,16 +1422,18 @@ async fn an_issue_author_must_be_a_collaborator_when_the_repo_requires_it() {
         .unwrap();
 
     let github_api = MockServer::start().await;
-    for (login, permission) in [("alice", "write"), ("mallory", "read")] {
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/repos/org/trusted-repo/collaborators/{login}/permission"
-            )))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "permission": permission })),
-            )
-            .mount(&github_api)
-            .await;
+    for repo in ["trusted-repo", "typo-repo"] {
+        for (login, permission) in [("alice", "write"), ("mallory", "read")] {
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/repos/org/{repo}/collaborators/{login}/permission"
+                )))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(json!({ "permission": permission })),
+                )
+                .mount(&github_api)
+                .await;
+        }
     }
 
     let secrets = Secrets::fixed([
@@ -1484,6 +1501,31 @@ async fn an_issue_author_must_be_a_collaborator_when_the_repo_requires_it() {
         "issues",
         "d-open-mallory",
         &issue_with_author("org/open-repo", 4, Some("mallory")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(body["data"]["status"], "queued");
+
+    // 5. On typo-repo, issue_trust does not read: it fails closed (#866),
+    //    so mallory is ignored and alice still gets her job.
+    let (status, body) = github(
+        &app,
+        "issues",
+        "d-typo-mallory",
+        &issue_with_author("org/typo-repo", 5, Some("mallory")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "ignored");
+    assert_eq!(
+        body["data"]["reason"],
+        "the issue author cannot write to the repository"
+    );
+    let (status, body) = github(
+        &app,
+        "issues",
+        "d-typo-alice",
+        &issue_with_author("org/typo-repo", 6, Some("alice")),
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED);
