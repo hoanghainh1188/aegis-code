@@ -252,3 +252,17 @@ async fn servicenow_diagnosis_report_uses_comments_and_diagnosis_state() {
         .await
         .unwrap();
 }
+
+/// #871: a client printed with `{:?}` keeps its token to itself.
+#[tokio::test]
+async fn debug_output_leaves_the_token_out() {
+    let server = MockServer::start().await;
+    let tracker = Tracker::new(
+        &aegis_tracker::TrackerConfig::Servicenow(sn_cfg(&server)),
+        "snow-sekret-871",
+    )
+    .unwrap();
+    let printed = format!("{tracker:?}");
+    assert!(!printed.contains("snow-sekret-871"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}

@@ -9,7 +9,7 @@ use crate::apm::{DatadogConfig, ErrorCount, Telemetry, TelemetryQuery};
 use crate::config::site_url;
 use crate::http;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Datadog {
     base: String,
     api_key: String,
@@ -17,6 +17,19 @@ pub struct Datadog {
     service: Option<String>,
     env: Option<String>,
     client: reqwest::Client,
+}
+
+/// Written out so that `api_key` and `app_key` stay out of logs (#871).
+impl std::fmt::Debug for Datadog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Datadog")
+            .field("base", &self.base)
+            .field("api_key", &"<redacted>")
+            .field("app_key", &"<redacted>")
+            .field("service", &self.service)
+            .field("env", &self.env)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Serialize)]

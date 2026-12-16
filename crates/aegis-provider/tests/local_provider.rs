@@ -283,3 +283,20 @@ async fn openai_protocol_marks_failed_tool_results() {
         ]
     );
 }
+
+/// #871: printed with `{:?}`, the provider keeps its API key to itself,
+/// over either protocol.
+#[test]
+fn debug_output_leaves_the_api_key_out() {
+    for protocol in [LocalProtocol::OpenAi, LocalProtocol::Anthropic] {
+        let provider = LocalModelProvider::new(
+            "http://127.0.0.1:8080",
+            Some("local-sekret-871".into()),
+            protocol,
+        )
+        .unwrap();
+        let printed = format!("{provider:?}");
+        assert!(!printed.contains("local-sekret-871"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
+}

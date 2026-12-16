@@ -30,7 +30,7 @@ const PAGE_LIMIT: u32 = 100;
 /// The API root's suffixes, after the web root.
 const API_SUFFIXES: [&str; 2] = ["/rest/api/1.0", "/rest/api/latest"];
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct BitbucketDataCenter {
     client: reqwest::Client,
     api: String,
@@ -39,6 +39,18 @@ pub struct BitbucketDataCenter {
     project: String,
     repo: String,
     token: String,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for BitbucketDataCenter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BitbucketDataCenter")
+            .field("api", &self.api)
+            .field("project", &self.project)
+            .field("repo", &self.repo)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 /// A pull request opened by the agent.
@@ -525,6 +537,21 @@ fn parsed<T: serde::de::DeserializeOwned>(status: u16, text: &str) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #871: printed with `{:?}`, the client keeps its token to itself.
+    #[test]
+    fn debug_output_leaves_the_token_out() {
+        let client = BitbucketDataCenter::new(
+            "https://git.example.com/rest/api/1.0",
+            "ACME",
+            "shop",
+            "bbdc-sekret-871",
+        )
+        .unwrap();
+        let printed = format!("{client:?}");
+        assert!(!printed.contains("bbdc-sekret-871"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
 
     #[test]
     fn the_agents_branch_goes_under_scm_of_the_web_root() {

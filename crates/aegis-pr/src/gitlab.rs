@@ -16,7 +16,7 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 /// GitLab subgroups nest up to 20 deep, under one top-level group.
 pub(crate) const MAX_PATH_PARTS: usize = 21;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GitLab {
     client: reqwest::Client,
     api: String,
@@ -25,6 +25,17 @@ pub struct GitLab {
     /// `group/sub/project` as it is.
     path: String,
     token: String,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for GitLab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitLab")
+            .field("api", &self.api)
+            .field("path", &self.path)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 /// An issue of the project (#252).
@@ -225,6 +236,20 @@ impl GitLab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #871: printed with `{:?}`, the client keeps its token to itself.
+    #[test]
+    fn debug_output_leaves_the_token_out() {
+        let client = GitLab::new(
+            "https://gitlab.example.com/api/v4",
+            "acme/shop",
+            "glpat-sekret-871",
+        )
+        .unwrap();
+        let printed = format!("{client:?}");
+        assert!(!printed.contains("glpat-sekret-871"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
 
     #[test]
     fn the_agents_branch_goes_to_the_web_host_of_the_api_root() {

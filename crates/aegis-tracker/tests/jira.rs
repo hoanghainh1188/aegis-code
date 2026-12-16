@@ -290,3 +290,13 @@ fn the_configuration_is_checked() {
     dc["user"] = Value::Null;
     assert!(check(dc).is_ok());
 }
+
+/// #871: a client printed with `{:?}` keeps its token to itself.
+#[tokio::test]
+async fn debug_output_leaves_the_token_out() {
+    let server = MockServer::start().await;
+    let tracker = Tracker::new(&config(&server, json!({})), "jira-sekret-871").unwrap();
+    let printed = format!("{tracker:?}");
+    assert!(!printed.contains("jira-sekret-871"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}

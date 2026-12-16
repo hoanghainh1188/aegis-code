@@ -29,13 +29,25 @@ pub enum LocalProtocol {
 }
 
 /// A provider that talks to a locally hosted LLM endpoint.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LocalModelProvider {
     http: reqwest::Client,
     base_url: String,
     api_key: Option<String>,
     protocol: LocalProtocol,
     anthropic: Option<ClaudeApi>,
+}
+
+/// Written out so that `api_key` stays out of logs (#871).
+impl std::fmt::Debug for LocalModelProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalModelProvider")
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("protocol", &self.protocol)
+            .field("anthropic", &self.anthropic)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LocalModelProvider {

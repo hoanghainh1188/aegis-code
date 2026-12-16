@@ -14,7 +14,7 @@ use crate::{MAX_TICKETS, Report, Ticket, TrackerError};
 const JIRA: &str = "Jira";
 const PAGE: usize = 100;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct JiraRest {
     pub(crate) label: &'static str,
     pub(crate) client: reqwest::Client,
@@ -23,6 +23,19 @@ pub(crate) struct JiraRest {
     pub(crate) deployment: Deployment,
     pub(crate) user: Option<String>,
     pub(crate) token: String,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for JiraRest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JiraRest")
+            .field("label", &self.label)
+            .field("site", &self.site)
+            .field("deployment", &self.deployment)
+            .field("user", &self.user)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -26,13 +26,25 @@ const MAX_PAGES: usize = 5;
 /// The API root of Bitbucket Cloud.
 pub const BITBUCKET_API: &str = "https://api.bitbucket.org/2.0";
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Bitbucket {
     client: reqwest::Client,
     api: String,
     workspace: String,
     repo: String,
     token: String,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for Bitbucket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bitbucket")
+            .field("api", &self.api)
+            .field("workspace", &self.workspace)
+            .field("repo", &self.repo)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 /// A pull request opened by the agent.
@@ -501,6 +513,21 @@ fn parsed<T: serde::de::DeserializeOwned>(status: u16, text: &str) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #871: printed with `{:?}`, the client keeps its token to itself.
+    #[test]
+    fn debug_output_leaves_the_token_out() {
+        let client = Bitbucket::new(
+            "https://api.bitbucket.org/2.0",
+            "acme",
+            "shop",
+            "bb-sekret-871",
+        )
+        .unwrap();
+        let printed = format!("{client:?}");
+        assert!(!printed.contains("bb-sekret-871"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
 
     #[test]
     fn the_agents_branch_goes_to_the_web_host_of_the_api_root() {

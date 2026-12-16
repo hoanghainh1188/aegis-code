@@ -14,7 +14,7 @@ const BACKLOG: &str = "Backlog";
 /// Backlog's largest `count`.
 const PAGE: usize = 100;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Backlog {
     client: reqwest::Client,
     site: String,
@@ -22,6 +22,18 @@ pub struct Backlog {
     /// The filter, as query parameters.
     filter: Vec<(&'static str, String)>,
     pr_status_id: Option<u64>,
+}
+
+/// Written out so that `key` stays out of logs (#871).
+impl std::fmt::Debug for Backlog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Backlog")
+            .field("site", &self.site)
+            .field("key", &"<redacted>")
+            .field("filter", &self.filter)
+            .field("pr_status_id", &self.pr_status_id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Deserialize)]

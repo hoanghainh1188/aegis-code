@@ -296,3 +296,13 @@ async fn jsm_diagnosis_report_triggers_diagnosis_transition_and_public_comment()
         .await
         .unwrap();
 }
+
+/// #871: a client printed with `{:?}` keeps its token to itself.
+#[tokio::test]
+async fn debug_output_leaves_the_token_out() {
+    let server = MockServer::start().await;
+    let tracker = Tracker::new(&cloud_cfg(&server), "jsm-sekret-871").unwrap();
+    let printed = format!("{tracker:?}");
+    assert!(!printed.contains("jsm-sekret-871"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}

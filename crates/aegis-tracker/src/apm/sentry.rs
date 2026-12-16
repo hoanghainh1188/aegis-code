@@ -9,13 +9,25 @@ use crate::apm::{ErrorCount, Release, SentryConfig, Telemetry, TelemetryQuery};
 use crate::config::site_url;
 use crate::http;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Sentry {
     base: String,
     organization: String,
     project: Option<String>,
     token: String,
     client: reqwest::Client,
+}
+
+/// Written out so that `token` stays out of logs (#871).
+impl std::fmt::Debug for Sentry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sentry")
+            .field("base", &self.base)
+            .field("organization", &self.organization)
+            .field("project", &self.project)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Deserialize)]

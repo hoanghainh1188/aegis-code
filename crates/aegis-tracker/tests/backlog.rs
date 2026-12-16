@@ -165,3 +165,13 @@ fn the_configuration_is_checked() {
     plain["url"] = json!("http://acme.backlog.com");
     assert!(check(plain).unwrap_err().contains("https"));
 }
+
+/// #871: a client printed with `{:?}` keeps its API key to itself.
+#[tokio::test]
+async fn debug_output_leaves_the_key_out() {
+    let server = MockServer::start().await;
+    let tracker = Tracker::new(&config(&server, json!({})), "backlog-sekret-871").unwrap();
+    let printed = format!("{tracker:?}");
+    assert!(!printed.contains("backlog-sekret-871"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}
