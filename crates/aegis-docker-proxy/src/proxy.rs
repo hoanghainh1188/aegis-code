@@ -14,7 +14,7 @@ use hyper::header::{
     CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
 };
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::Value;
 use tokio::net::{TcpListener, UnixListener, UnixStream};
 
@@ -45,23 +45,23 @@ impl Proxy {
     /// Serves `listener` over mutual TLS (#664): a remote worker's calls
     /// go through the same checks as a local one's. A client whose
     /// certificate is not the worker CA's is refused in the handshake,
-    /// before any call is read.
+    /// before any call is read; one that does not finish it in time is
+    /// dropped, and a failed `accept` does not stop the listener (#867).
     pub async fn serve_tls(
         self,
         listener: TcpListener,
         tls: aegis_mtls::TlsAcceptor,
     ) -> std::io::Result<()> {
         let proxy = Arc::new(self);
-        loop {
-            let (tcp, peer) = listener.accept().await?;
-            let (proxy, tls) = (Arc::clone(&proxy), tls.clone());
-            tokio::spawn(async move {
-                match tls.accept(tcp).await {
-                    Ok(stream) => proxy.serve_connection(stream).await,
-                    Err(e) => tracing::warn!(%peer, error = %e, "TLS handshake refused"),
-                }
-            });
-        }
+        let log: fn(std::fmt::Arguments<'_>) = |line| tracing::warn!("{line}");
+        match aegis_mtls::serve(
+            listener,
+            tls,
+            aegis_mtls::Limits::default(),
+            log,
+            move |stream, _peer| Arc::clone(&proxy).serve_connection(stream),
+        )
+        .await {}
     }
 
     /// One client connection, its calls checked one by one.
@@ -74,7 +74,11 @@ impl Proxy {
             let proxy = Arc::clone(&proxy);
             async move { Ok::<_, hyper::Error>(proxy.handle(req).await) }
         });
+        // The timer turns on hyper's header read timeout (30 s): a client
+        // that stops halfway through a request lets its connection go
+        // (#867).
         if let Err(e) = hyper::server::conn::http1::Builder::new()
+            .timer(TokioTimer::new())
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades()
             .await
