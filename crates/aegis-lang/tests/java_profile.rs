@@ -94,9 +94,16 @@ fn gate_steps_pass_offline_after_fetch() {
     assert!(xml.contains("<report"), "JaCoCo XML expected");
 }
 
+/// Names a Maven repository for the JUnit 4 test to keep across runs
+/// (#884): CI caches it, keyed on the fixture and the profile.
+const JUNIT4_MAVEN_REPO: &str = "AEGIS_JUNIT4_MAVEN_REPO";
+
 // #288: Surefire picks its provider from the project's configuration, and
 // the gate's runs need the one for JUnit 4. A Maven repository of its own,
 // so a provider left in ~/.m2 by another build cannot hide a missing one.
+// One kept across runs holds only what this fetch has downloaded: CI keys
+// its cache on the fetch command and the fixture, so a fetch that stops
+// downloading the provider starts from an empty repository (#884).
 #[test]
 fn junit4_gate_passes_offline_after_fetch_without_running_tests() {
     if !tools() {
@@ -104,10 +111,12 @@ fn junit4_gate_passes_offline_after_fetch_without_running_tests() {
     }
     let profile = java();
     let ws = Workspace::new("java-junit4");
-    let local = format!(
-        "-Dmaven.repo.local={}",
-        ws.repo().with_file_name("m2").display()
-    );
+    let repo = std::env::var_os(JUNIT4_MAVEN_REPO)
+        .filter(|dir| !dir.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ws.repo().with_file_name("m2"));
+    assert!(repo.is_absolute(), "{JUNIT4_MAVEN_REPO} must be absolute");
+    let local = format!("-Dmaven.repo.local={}", repo.display());
     let isolated = |mut argv: Vec<String>| {
         argv.push(local.clone());
         argv

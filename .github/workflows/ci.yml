@@ -87,6 +87,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       AEGIS_REQUIRE_PROFILE_TOOLS: "1"
+      # The JUnit 4 fixture's own Maven repository (#884), cached below.
+      AEGIS_JUNIT4_MAVEN_REPO: /home/runner/.cache/aegis-junit4-m2
       AEGIS_TEST_DATABASE_URL: postgres://postgres:aegis@localhost:5432/postgres
       AEGIS_REQUIRE_POSTGRES: "1"
     services:
@@ -157,6 +159,15 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         name: Maven
         run: mvn -v || (sudo apt-get update && sudo apt-get install -y maven)
+      - if: needs.changes.outputs.code == 'true'
+        # The JUnit 4 fixture test fetches into a repository of its own
+        # (#288), which the cache above does not reach (#884). No
+        # restore-keys: a new fetch command or fixture starts empty, so a
+        # fetch that misses something fails rather than finding it here.
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.AEGIS_JUNIT4_MAVEN_REPO }}
+          key: junit4-m2-${{ runner.os }}-${{ hashFiles('tests/fixtures/java-junit4/pom.xml', 'profiles/java.toml') }}
       - if: needs.changes.outputs.code == 'true'
         # The Kotlin profile's fixture tests (#586).
         uses: gradle/actions/setup-gradle@v4
@@ -378,6 +389,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       AEGIS_REQUIRE_PROFILE_TOOLS: "1"
+      # The JUnit 4 fixture's own Maven repository (#884), cached below.
+      AEGIS_JUNIT4_MAVEN_REPO: /home/runner/.cache/aegis-junit4-m2
       AEGIS_TEST_DATABASE_URL: postgres://postgres:aegis@localhost:5432/postgres
       AEGIS_REQUIRE_POSTGRES: "1"
     services:
@@ -448,6 +461,15 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         name: Maven
         run: mvn -v || (sudo apt-get update && sudo apt-get install -y maven)
+      - if: needs.changes.outputs.code == 'true'
+        # The JUnit 4 fixture test fetches into a repository of its own
+        # (#288), which the cache above does not reach (#884). No
+        # restore-keys: a new fetch command or fixture starts empty, so a
+        # fetch that misses something fails rather than finding it here.
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.AEGIS_JUNIT4_MAVEN_REPO }}
+          key: junit4-m2-${{ runner.os }}-${{ hashFiles('tests/fixtures/java-junit4/pom.xml', 'profiles/java.toml') }}
       - if: needs.changes.outputs.code == 'true'
         # The Kotlin profile's fixture tests (#586).
         uses: gradle/actions/setup-gradle@v4
