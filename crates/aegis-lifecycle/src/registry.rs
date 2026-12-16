@@ -326,8 +326,11 @@ impl IssueTrustPolicy {
 }
 
 /// The issue trust configuration: either a direct string or a table with `policy`.
+///
+/// The table refuses keys it does not know (#866): `{ polcy = "collaborators" }`
+/// would otherwise read as a table without `policy`, that is `any`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum IssueTrustConfig {
     Direct(IssueTrustPolicy),
     Table {
@@ -1468,6 +1471,28 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(default_val.issue_trust_policy(), IssueTrustPolicy::Any);
+    }
+
+    /// #866: a mistyped key in the table form is refused, not read as a
+    /// table without `policy` (that is, `any`).
+    #[test]
+    fn an_issue_trust_table_with_an_unknown_key_is_refused() {
+        for issue_trust in [
+            serde_json::json!({ "polcy": "collaborators" }),
+            serde_json::json!({ "policy": "collaborators", "extra": true }),
+        ] {
+            let parsed = serde_json::from_value::<RepoSettings>(serde_json::json!({
+                "fork": { "owner": "o", "name": "n", "token_env": "T" },
+                "issue_trust": issue_trust,
+            }));
+            assert!(parsed.is_err(), "{issue_trust} was accepted");
+        }
+        let empty: RepoSettings = serde_json::from_value(serde_json::json!({
+            "fork": { "owner": "o", "name": "n", "token_env": "T" },
+            "issue_trust": {}
+        }))
+        .unwrap();
+        assert_eq!(empty.issue_trust_policy(), IssueTrustPolicy::Any);
     }
 
     #[test]
