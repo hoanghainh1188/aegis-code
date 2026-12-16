@@ -162,7 +162,7 @@ pub(super) fn regular_file_in(repo: &Path, path: &str) -> Result<PathBuf, GateEr
     Ok(full)
 }
 
-/// A log as text (logs are capped, see `command::MAX_LOG_BYTES`).
+/// A log as text (logs are capped, see `command::LOG_HEAD_BYTES`).
 pub(super) fn read_log(path: &Path) -> String {
     String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned()
 }

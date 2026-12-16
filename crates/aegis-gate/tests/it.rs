@@ -27,5 +27,6 @@ mod sandbox_profiles;
 mod sidecar_gate;
 mod tmpdir_gate;
 mod tofu_gate;
+mod truncated_log_gate;
 mod unbuilt_base_gate;
 mod upgrade_gate;

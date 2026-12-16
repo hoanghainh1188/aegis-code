@@ -4,12 +4,31 @@
 
 use std::collections::BTreeSet;
 
-use super::plain;
+use super::{DID_NOT_FINISH, plain};
 
 /// `<file> > <describe> > <name>` for both runners; `<file>` alone when
 /// the file failed to load. Errors outside any test (Vitest's "Unhandled
-/// Errors") count as `<unhandled errors>`.
+/// Errors") count as `<unhandled errors>`. A run that printed no summary
+/// (a crash, `process.exit` in a module, an out-of-memory worker) did not
+/// finish (#868).
 pub(super) fn failing(output: &str) -> BTreeSet<String> {
+    let mut failed = read(output);
+    if !finished(output) {
+        failed.insert(format!("js::{DID_NOT_FINISH}"));
+    }
+    failed
+}
+
+/// The summary both runners end with: Jest's `Tests:` line, Vitest's
+/// `Test Files` line.
+fn finished(output: &str) -> bool {
+    output.lines().map(plain).any(|l| {
+        let l = l.trim_start();
+        l.starts_with("Tests:") || l.starts_with("Test Files ")
+    })
+}
+
+fn read(output: &str) -> BTreeSet<String> {
     let mut failed = BTreeSet::new();
     // The file of Jest's last `FAIL` line, until a `PASS` line.
     let mut file: Option<String> = None;
@@ -149,11 +168,34 @@ FAIL src/slow.test.js (6.12 s)
 
 PASS src/fine.test.js
   ● not a failure
+
+Tests:       1 failed, 1 passed, 2 total
 ";
         assert_eq!(
             failing(out).into_iter().collect::<Vec<_>>(),
             ["src/slow.test.js > slow > times out"]
         );
+    }
+
+    /// A run that stops before its summary (a crash, `process.exit` in a
+    /// module) did not run every test: it cannot pass as the base's
+    /// failures (#868).
+    #[test]
+    fn a_run_that_stops_before_its_summary_did_not_finish() {
+        let jest = "FAIL src/a.test.js\n  ● a › x\n\nnode: out of memory\n";
+        assert_eq!(
+            failing(jest).into_iter().collect::<Vec<_>>(),
+            ["js::<did not finish>", "src/a.test.js > a > x"]
+        );
+        let vitest = " FAIL  src/a.test.ts > a > x\nSegmentation fault\n";
+        assert!(failing(vitest).contains("js::<did not finish>"));
+        for log in [
+            include_str!("../../tests/fixtures/test-output/jest.log"),
+            include_str!("../../tests/fixtures/test-output/vitest.log"),
+            include_str!("../../tests/fixtures/test-output/vitest4.log"),
+        ] {
+            assert!(!failing(log).contains("js::<did not finish>"));
+        }
     }
 
     #[test]
@@ -218,8 +260,8 @@ PASS src/fine.test.js
     /// root, after the project's label (#423).
     #[test]
     fn matches_a_repo_path_against_a_project_relative_one() {
-        let log =
-            " FAIL   zod  src/v4/classic/tests/escape.test.ts > escaping > escapes '/' and '~'\n";
+        let log = " FAIL   zod  src/v4/classic/tests/escape.test.ts > escaping > escapes '/' and \
+                   '~'\n Test Files  1 failed (1)\n";
         let failed = failing(log);
         let id = failed.first().expect("one failing test");
         assert!(names(
