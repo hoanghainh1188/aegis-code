@@ -90,7 +90,7 @@ impl PreflightReport {
 }
 
 /// What to check.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct PreflightOptions {
     /// The gate runs on the host, not in Docker.
     pub no_sandbox: bool,
@@ -99,6 +99,8 @@ pub struct PreflightOptions {
     /// egress proxy into the repo's build cache, as a job does (#599, the
     /// server's clone has none yet); without it they must be cached.
     pub fetch: bool,
+    /// Stops the baseline gate (#874): the CLI's Ctrl-C.
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 /// Runs every check of `cfg`'s repo into `report`; a blocking failure
@@ -193,6 +195,7 @@ async fn run_checks(cfg: &RunConfig, opts: &PreflightOptions, report: &mut Prefl
             &repo_profiles,
             docker_available && !opts.no_sandbox,
             opts.fetch,
+            &opts.cancel,
             report,
         )
         .await;

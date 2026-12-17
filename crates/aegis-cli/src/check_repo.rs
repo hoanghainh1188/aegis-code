@@ -14,6 +14,8 @@ pub struct CheckRepoOptions {
     pub config_path: PathBuf,
     pub no_sandbox: bool,
     pub skip_baseline_tests: bool,
+    /// Stops the baseline gate: Ctrl-C (#874).
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 /// Runs every check, prints the report, and says whether the repo is ready.
@@ -45,6 +47,7 @@ async fn check_repo(opts: &CheckRepoOptions) -> PreflightReport {
             no_sandbox: opts.no_sandbox,
             skip_baseline_tests: opts.skip_baseline_tests,
             fetch: false,
+            cancel: opts.cancel.clone(),
         };
         run_preflight(&cfg, &options, &mut report).await;
     }
