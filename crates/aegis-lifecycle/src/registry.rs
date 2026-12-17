@@ -203,6 +203,15 @@ pub struct RepoSettings {
     /// by the server, the ticket told how its job ended.
     #[serde(default)]
     pub tracker: Option<TrackerConfig>,
+    /// Its APM source (#452): Sentry, Datadog or CloudWatch Logs, read
+    /// for telemetry a ticket lacks, and for error spikes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apm: Option<aegis_tracker::ApmConfig>,
+    /// How its APM source is checked for error spikes (#706); needs `apm`.
+    /// Read by the server; here so that a mistake is refused when the repo
+    /// is registered (#899).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apm_anomaly: Option<aegis_tracker::AnomalyConfig>,
     /// The schedule on which the server polls its Sonar project for new
     /// warnings and batches them (#27); needs `sonar`.
     #[serde(default)]
@@ -609,6 +618,17 @@ impl Modes {
                 .check()
                 .map_err(|e| in_repo(format!("tracker: {e}")))?;
         }
+        if let Some(apm) = &settings.apm {
+            apm.check().map_err(|e| in_repo(format!("apm: {e}")))?;
+        }
+        if let Some(anomaly) = &settings.apm_anomaly {
+            if settings.apm.is_none() {
+                return Err(in_repo(
+                    "apm_anomaly needs `apm`, the source it checks".into(),
+                ));
+            }
+            anomaly.check().map_err(in_repo)?;
+        }
         if let Some(poll) = &settings.sonar_poll {
             if settings.sonar.is_none() {
                 return Err(in_repo(
@@ -966,6 +986,46 @@ mod tests {
             .unwrap();
         assert_eq!(token.repo.fork.token_env, "GITHUB_TOKEN");
         assert_eq!(token.repo.app, None);
+    }
+
+    #[test]
+    fn a_repo_with_an_apm_source_and_spike_settings_runs() {
+        let apm = serde_json::json!({
+            "kind": "sentry",
+            "url": "https://sentry.io",
+            "organization": "acme-org",
+            "token_env": "ACME_SENTRY_TOKEN",
+        });
+        let with = |extra: serde_json::Value| {
+            let mut config = serde_json::json!({"app": {}});
+            config
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            modes().run_config(&repo("app", ModeName::POC, config))
+        };
+        // #899: both parts the server reads used to fail every job.
+        with(serde_json::json!({
+            "apm": apm,
+            "apm_anomaly": {"every_s": 600, "report_to": "github"},
+        }))
+        .unwrap();
+        with(serde_json::json!({"apm": apm})).unwrap();
+        let mut no_org = apm.clone();
+        no_org["organization"] = "".into();
+        for (extra, says) in [
+            (serde_json::json!({"apm_anomaly": {}}), "needs `apm`"),
+            (serde_json::json!({"apm": no_org}), "apm: "),
+            (
+                serde_json::json!({"apm": apm, "apm_anomaly": {"every_s": 60}}),
+                "every_s",
+            ),
+            (serde_json::json!({"apm": {"kind": "newrelic"}}), "newrelic"),
+            (serde_json::json!({"apmm": apm}), "apmm"),
+        ] {
+            let err = with(extra.clone()).unwrap_err().to_string();
+            assert!(err.contains(says), "{extra}: {err}");
+        }
     }
 
     #[test]

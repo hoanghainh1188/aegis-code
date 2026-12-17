@@ -10,6 +10,7 @@ mod anomaly;
 mod cloudwatch;
 mod datadog;
 mod sentry;
+mod spike_settings;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,7 @@ pub use anomaly::{Anomaly, ErrorCount, Release, SpikeRules, anomalies};
 use cloudwatch::CloudWatch;
 use datadog::Datadog;
 use sentry::Sentry;
+pub use spike_settings::{AnomalyConfig, ReportTo};
 
 /// Maximum characters kept for a stack trace.
 const MAX_STACKTRACE_CHARS: usize = 4_000;

@@ -5,9 +5,8 @@
 //! refuse what it was asked to do. Before, each reader had its own small
 //! struct and fell back to a default without a word.
 //!
-//! The whole settings are not read here: `repos.config` also holds the
-//! server's own sections (`apm`, `apm_anomaly`), which
-//! [`aegis_lifecycle::RepoSettings`] does not know.
+//! The whole settings are not read here: a reader takes only its part, so
+//! one broken part does not stop the others.
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
