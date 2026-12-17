@@ -57,3 +57,21 @@ impl LifecycleError {
         }
     }
 }
+
+/// Runs `work` off the async runtime (#876): a push, a rebase, anything
+/// that waits on git or the network, so the runtime's other jobs (their
+/// heartbeats, cancel watchers, tool calls) keep going. A panic or an
+/// abort is an error naming `what`.
+pub(crate) async fn blocking<T, E>(
+    what: &'static str,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, LifecycleError>
+where
+    T: Send + 'static,
+    E: Into<LifecycleError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| LifecycleError::Config(format!("{what}: {e}")))?
+        .map_err(Into::into)
+}

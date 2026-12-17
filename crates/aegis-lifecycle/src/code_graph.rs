@@ -403,7 +403,10 @@ fn without_project(d: &ToolDefinition) -> ToolDefinition {
 
 /// Functions changed in the working tree compared to `base`.
 /// Returns qualified function identifiers such as `file::function_name`.
-pub(crate) fn changed_functions(repo: &Path, base: &str) -> BTreeSet<String> {
+/// A diff that cannot be read is an error, not "nothing changed" (#876):
+/// an empty set is a subset of every later one, and would stop the impact
+/// checks of the whole job without a word.
+pub(crate) fn changed_functions(repo: &Path, base: &str) -> Result<BTreeSet<String>, String> {
     let out = std::process::Command::new("git")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -418,15 +421,17 @@ pub(crate) fn changed_functions(repo: &Path, base: &str) -> BTreeSet<String> {
             "--end-of-options",
             base,
         ])
-        .output();
-    let Ok(out) = out else {
-        return BTreeSet::new();
-    };
+        .output()
+        .map_err(|e| format!("git diff could not run: {e}"))?;
     if !out.status.success() {
-        return BTreeSet::new();
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "git diff against `{base}` failed: {}",
+            why.lines().next().unwrap_or("no reason given").trim()
+        ));
     }
     let diff = String::from_utf8_lossy(&out.stdout);
-    parse_diff_changed_functions(repo, &diff)
+    Ok(parse_diff_changed_functions(repo, &diff))
 }
 
 /// Parses git unified diff output (-U0) and maps changed line ranges to functions.
@@ -1185,5 +1190,43 @@ mod tests {
             "{changed:?}"
         );
         let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #876: a diff that cannot be read is an error, not an empty set the
+    /// impact check would take for "nothing new changed".
+    #[test]
+    fn a_base_that_is_not_there_is_an_error_not_nothing_changed() {
+        let repo = std::env::temp_dir().join(format!("aegis-changed-fns-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        let lib = repo.join("src/lib.rs");
+        std::fs::write(&lib, "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n").unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+                .arg(&repo)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+        std::fs::write(
+            &lib,
+            "pub fn add(a: i32, b: i32) -> i32 {\n    a.saturating_add(b)\n}\n",
+        )
+        .unwrap();
+
+        let changed = changed_functions(&repo, "main").unwrap();
+        assert!(changed.contains("src/lib.rs::add"), "{changed:?}");
+        let err = changed_functions(&repo, "no-such-base").unwrap_err();
+        assert!(err.contains("no-such-base"), "{err}");
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

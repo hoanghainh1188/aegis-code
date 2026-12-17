@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::answer::{FinalAnswer, Status};
+use crate::error::blocking;
 use crate::job::{self, Worktree};
 use crate::publish::{fork_forge, fork_remote};
 use crate::run::{Ending, GatePolicy, JobTree, fetch_branch, gate, gate_run};
@@ -268,7 +269,7 @@ where
             return Ok(Moved::Stopped("its branch cannot be read".into()));
         }
     };
-    if !retarget && is_ancestor(clone, below, &tip)? {
+    if !retarget && ancestor(clone, below, &tip).await? {
         return Ok(Moved::UpToDate { tip });
     }
     // Its PR is found before anything moves: a part whose base cannot
@@ -294,7 +295,7 @@ where
     };
     let from = match from {
         // Its own commits start there only when it holds that commit.
-        Some(from) if has_commit(clone, from)? && is_ancestor(clone, from, &tip)? => {
+        Some(from) if holds(clone, from).await? && ancestor(clone, from, &tip).await? => {
             from.to_owned()
         }
         Some(_) => {
@@ -302,15 +303,40 @@ where
                 "it no longer starts from the head of the part below, which was rewritten".into(),
             ));
         }
-        None => job::merge_base(clone, &tip, below)?,
+        None => {
+            let (repo, tip, below) = (clone.clone(), tip.clone(), below.to_owned());
+            blocking("finding where the part starts", move || {
+                job::merge_base(&repo, &tip, &below)
+            })
+            .await?
+        }
     };
     let job_dir = cfg.run.state_dir.join("jobs").join(&issue.id);
-    let tree = Worktree::create(clone, &tip, &job_dir.join(format!("restack-{at}")))?;
-    let author = (cfg.identity.name.as_str(), cfg.identity.email.as_str());
-    if let Err(why) = rebase(tree.path(), below, &from, author)? {
-        return Ok(Moved::Stopped(why));
-    }
-    let new = job::resolve(tree.path(), "HEAD")?;
+    // A rebase of many commits runs off the async runtime (#876).
+    let (repo, start, at_dir) = (
+        clone.clone(),
+        tip.clone(),
+        job_dir.join(format!("restack-{at}")),
+    );
+    let (onto, name, email) = (
+        below.to_owned(),
+        cfg.identity.name.clone(),
+        cfg.identity.email.clone(),
+    );
+    let (tree, rebased) = blocking("rebasing the part", move || {
+        let tree = Worktree::create(&repo, &start, &at_dir)?;
+        let rebased = rebase(tree.path(), &onto, &from, (&name, &email))?;
+        let new = match rebased {
+            Ok(()) => Ok(job::resolve(tree.path(), "HEAD")?),
+            Err(why) => Err(why),
+        };
+        Ok::<_, LifecycleError>((tree, new))
+    })
+    .await?;
+    let new = match rebased {
+        Ok(new) => new,
+        Err(why) => return Ok(Moved::Stopped(why)),
+    };
     let profiles = cfg.repo.profiles(&platform.profiles)?;
     let started = Instant::now();
     let checked = gate(
@@ -427,6 +453,21 @@ fn commit_id(text: &str) -> bool {
 }
 
 /// Whether the clone holds commit `id`.
+/// [`has_commit`], off the async runtime (#876).
+async fn holds(repo: &Path, id: &str) -> Result<bool, LifecycleError> {
+    let (repo, id) = (repo.to_path_buf(), id.to_owned());
+    blocking("reading a commit", move || has_commit(&repo, &id)).await
+}
+
+/// [`is_ancestor`], off the async runtime (#876).
+async fn ancestor(repo: &Path, ancestor: &str, of: &str) -> Result<bool, LifecycleError> {
+    let (repo, ancestor, of) = (repo.to_path_buf(), ancestor.to_owned(), of.to_owned());
+    blocking("comparing commits", move || {
+        is_ancestor(&repo, &ancestor, &of)
+    })
+    .await
+}
+
 fn has_commit(repo: &Path, id: &str) -> Result<bool, LifecycleError> {
     let out = Command::new("git")
         .arg("-C")

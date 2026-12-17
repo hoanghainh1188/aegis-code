@@ -15,6 +15,7 @@ use aegis_pr::{
 use aegis_provider::ModelProvider;
 
 use crate::answer::FinalAnswer;
+use crate::error::blocking;
 use crate::review::ReviewRound;
 use crate::{ForkConfig, ForkPlatform};
 use crate::{IssueInput, LifecycleError, Platform};
@@ -223,14 +224,28 @@ where
             branch: aegis_pr::AgentBranch::for_issue(&issue.id)?,
             commit: tip.to_owned(),
         },
-        None => push_gated(tree, &issue.id, gate, &commit_message, &identity, &remote)?,
+        None => {
+            let (tree, id, gate) = (tree.to_path_buf(), issue.id.clone(), gate.clone());
+            let (message, remote) = (commit_message.clone(), remote.clone());
+            blocking("pushing the gated tree", move || {
+                push_gated(&tree, &id, &gate, &message, &identity, &remote)
+            })
+            .await?
+        }
     };
     // An eval run's PR targets a branch at the issue's old base, so it shows
     // only the agent's patch (#98).
     let target = match &issue.hidden {
-        Some(_) => push_eval_base(tree, &issue.id, &gate.base, &remote)?
+        Some(_) => {
+            let (tree, id, base) = (tree.to_path_buf(), issue.id.clone(), gate.base.clone());
+            let remote = remote.clone();
+            blocking("pushing the eval run's base", move || {
+                push_eval_base(&tree, &id, &base, &remote)
+            })
+            .await?
             .name()
-            .to_owned(),
+            .to_owned()
+        }
         None => match feature.and_then(|f| f.stacked_on.as_ref()) {
             Some(on) => on.branch.clone(),
             None => cfg.repo.base.clone(),
@@ -298,10 +313,35 @@ where
         Err(e) if whole.is_some() => Err(e.into()),
         Err(e) => {
             // No PR, no branch: the fork is left as it was.
-            let _ = abandon(tree, &pushed, &remote);
-            Err(e.into())
+            let failed = e.into();
+            match abandon_off_thread(tree, &pushed, remote).await {
+                Ok(()) => Err(failed),
+                Err(left) => Err(LifecycleError::Config(format!(
+                    "{failed}; and branch `{}` could not be deleted from the fork, so it is \
+                     still there: {left}",
+                    pushed.branch.name()
+                ))),
+            }
         }
     }
+}
+
+/// Deletes the branch a PR was not opened for (#876). One left behind is
+/// logged: a later run of the issue would meet it.
+async fn abandon_off_thread(
+    tree: &Path,
+    pushed: &aegis_pr::Pushed,
+    remote: aegis_pr::Remote,
+) -> Result<(), LifecycleError> {
+    let (tree, branch) = (tree.to_path_buf(), pushed.clone());
+    let deleted = blocking("deleting the branch", move || {
+        abandon(&tree, &branch, &remote)
+    })
+    .await;
+    if let Err(e) = &deleted {
+        tracing::warn!(branch = %pushed.branch.name(), error = %e, "the branch of a PR that was not opened is left on the fork");
+    }
+    deleted
 }
 
 /// Where a job's tokens for the fork come from, `secret` being the value
