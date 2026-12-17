@@ -1,19 +1,29 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH stale AS (\n                 SELECT DISTINCT e.ledger_key FROM ledger_events e\n                 LEFT JOIN issue_records r ON r.ledger_key = e.ledger_key\n                 WHERE e.kind IN ('finished', 'reviewed')\n                   AND (r.ledger_key IS NULL OR e.recorded_at > r.updated_at)\n               ), keys AS (\n                 SELECT ledger_key FROM issue_records\n                 UNION SELECT ledger_key FROM stale\n                 UNION SELECT ledger_key FROM jobs\n               )\n               SELECT k.ledger_key AS \"ledger_key!\",\n                      CASE WHEN s.ledger_key IS NULL THEN r.record END AS \"record?\",\n                      s.ledger_key IS NOT NULL AS \"stale!\",\n                      j.repo_id AS \"repo_id?\", p.slug AS \"slug?\", p.language AS \"language?\",\n                      t.slug AS \"tenant?\",\n                      j.source AS \"source?\",\n                      j.created_at AS \"created_at?\",\n                      root.ledger_key AS \"review_of?\", j.review_round AS \"review_round?\",\n                      j.issue_ref AS \"issue_ref?\", j.shadow AS \"shadow?\",\n                      (SELECT max(u.ended_at) FROM runs u WHERE u.job_id = j.id) AS \"ended_at?\"\n               FROM keys k\n               LEFT JOIN stale s ON s.ledger_key = k.ledger_key\n               LEFT JOIN issue_records r ON r.ledger_key = k.ledger_key\n               LEFT JOIN jobs j ON j.ledger_key = k.ledger_key\n               LEFT JOIN repos p ON p.id = j.repo_id\n               LEFT JOIN tenants t ON t.id = p.tenant_id\n               LEFT JOIN jobs root ON root.id = j.review_of\n               WHERE ($1::bigint[] IS NULL OR j.repo_id = ANY($1))\n                 AND EXISTS (SELECT 1 FROM ledger_events e WHERE e.ledger_key = k.ledger_key)\n               ORDER BY k.ledger_key",
+  "query": "SELECT j.ledger_key AS \"ledger_key!\",\n                      r.record AS \"record?\",\n                      EXISTS (SELECT 1 FROM ledger_events e\n                              WHERE e.ledger_key = j.ledger_key\n                                AND e.kind IN ('finished', 'reviewed')\n                                AND (r.ledger_key IS NULL OR e.recorded_at > r.updated_at))\n                        AS \"stale!\",\n                      j.repo_id AS \"repo_id?\", p.slug AS \"slug?\", p.language AS \"language?\",\n                      t.slug AS \"tenant?\",\n                      j.source AS \"source?\",\n                      j.created_at AS \"created_at?\",\n                      root.ledger_key AS \"review_of?\", j.review_round AS \"review_round?\",\n                      j.issue_ref AS \"issue_ref?\", j.shadow AS \"shadow?\",\n                      (SELECT max(u.ended_at) FROM runs u WHERE u.job_id = j.id) AS \"ended_at?\"\n               FROM jobs j\n               JOIN repos p ON p.id = j.repo_id\n               LEFT JOIN tenants t ON t.id = p.tenant_id\n               LEFT JOIN issue_records r ON r.ledger_key = j.ledger_key\n               LEFT JOIN jobs root ON root.id = j.review_of\n               WHERE ($1::bigint[] IS NULL OR j.repo_id = ANY($1))\n                 AND ($2::timestamptz IS NULL OR j.created_at >= $2)\n                 AND EXISTS (SELECT 1 FROM ledger_events e WHERE e.ledger_key = j.ledger_key)\n               ORDER BY j.ledger_key",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
         "name": "ledger_key!",
         "type_info": "Text",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "ledger_key"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "record?",
         "type_info": "Jsonb",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "issue_records",
+            "name": "record"
+          }
+        }
       },
       {
         "ordinal": 2,
@@ -140,25 +150,26 @@
     ],
     "parameters": {
       "Left": [
-        "Int8Array"
+        "Int8Array",
+        "Timestamptz"
       ]
     },
     "nullable": [
-      null,
-      null,
-      null,
-      false,
-      true,
-      true,
-      true,
       false,
       false,
-      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
       false,
       false,
       false,
       null
     ]
   },
-  "hash": "61fc1eb1207e18fc1a4a1a68e976abe57dd133af35e741ff40de1f13b87b9edf"
+  "hash": "a19be4a0fff8ab7455310b25db07efef39d399d0e3e1dfa582a7f4c57be3650e"
 }

@@ -377,7 +377,10 @@ pub async fn pilot_report(
         },
     };
     let only = (query.repo.is_some() || within.is_some()).then_some(scope.as_slice());
-    let rows = store.kpi_records(only).await?;
+    // The two periods compared start at the previous one's first day: the
+    // jobs created before it are not read (#877).
+    let since = utc_start(query.previous().since);
+    let rows = store.kpi_records(only, Some(since)).await?;
     let (records, _) = crate::dashboard::fold_rounds(&rows);
     let jobs: std::collections::BTreeMap<&str, &KpiJob> = rows
         .iter()
