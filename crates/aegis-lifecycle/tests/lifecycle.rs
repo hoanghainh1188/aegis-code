@@ -380,6 +380,48 @@ async fn a_bug_goes_from_issue_to_pr() {
     assert!(body.contains("repro_test ✔ · test ✔ · coverage"), "{body}");
 }
 
+/// #876: a PR the forge will not open leaves no branch on the fork; the
+/// branch is deleted off the async runtime, and the forge's refusal is
+/// why the job stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pr_the_forge_refuses_leaves_no_branch_on_the_fork() {
+    if !tools_ready() {
+        return;
+    }
+    let scratch = repo_with_bug();
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/repos/me/fixture/pulls"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(422)
+                .set_body_json(json!({ "message": "Validation Failed" })),
+        )
+        .mount(&server)
+        .await;
+    let model = Scripted::new(
+        vec![
+            call("t1", "search_symbol", json!({"name": "Cart::add"})),
+            create_repro("t2"),
+            fix("t3"),
+            fixed_answer(),
+        ],
+        vec![],
+    );
+    let p = platform(config(&scratch, &server.uri(), 20), model);
+
+    let report = tokio::spawn({
+        let p = Arc::clone(&p);
+        async move { run(&p, CancellationToken::new()).await }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.pr_url, None, "{report:?}");
+    let reason = report.reason.as_deref().unwrap_or_default();
+    assert!(reason.contains("422"), "{report:?}");
+    assert!(!reason.contains("could not be deleted"), "{report:?}");
+    assert_eq!(fork_refs(&scratch), "", "the pushed branch is deleted");
+}
+
 /// #781: a file the agent made by mistake and deleted in the job is not in
 /// the patch the PR holds.
 #[tokio::test(flavor = "multi_thread")]

@@ -565,7 +565,22 @@ where
             return Ok(());
         }
         let base = self.job.context.base;
-        let current = changed_functions(self.job.context.env.root(), base);
+        // A diff and a parse of every changed file, off the async runtime
+        // (#876).
+        let (root, at) = (self.job.context.env.root().to_path_buf(), base.to_owned());
+        let current = tokio::task::spawn_blocking(move || changed_functions(&root, &at))
+            .await
+            .map_err(|e| format!("reading the changed functions: {e}"))
+            .and_then(|r| r);
+        let current = match current {
+            Ok(current) => current,
+            Err(why) => {
+                // Counted, so a diff that keeps failing is noted twice at most.
+                self.state.impact_checks += 1;
+                tracing::warn!(error = %why, "the impact check could not read the patch's functions");
+                return Ok(ledger.impact_checked(Vec::new(), Some(why)).await?);
+            }
+        };
         if self.state.impact_checks != 0 && current.is_subset(&self.state.known_functions) {
             return Ok(());
         }

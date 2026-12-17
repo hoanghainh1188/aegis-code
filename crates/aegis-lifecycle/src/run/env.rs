@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use super::pool::{self, PodJob};
 use super::{JobTree, build_cache, fetch_base, gate, tool_specs};
 use crate::answer::FinalAnswer;
+use crate::error::blocking;
 use crate::job::Worktree;
 use crate::{LifecycleError, RunConfig};
 
@@ -104,16 +105,6 @@ impl LocalExecutionEnv {
     }
 }
 
-/// Runs `work` off the async runtime, a panic or an abort as an error.
-async fn blocking<T: Send + 'static>(
-    what: &'static str,
-    work: impl FnOnce() -> Result<T, LifecycleError> + Send + 'static,
-) -> Result<T, LifecycleError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| LifecycleError::Config(format!("{what}: {e}")))?
-}
-
 impl ExecutionEnv for LocalExecutionEnv {
     fn root(&self) -> &Path {
         self.tree.path()
@@ -146,7 +137,7 @@ impl ExecutionEnv for LocalExecutionEnv {
             // doing it now spares the agent's first `run_tests` a cold
             // build (#137).
             if let Some(cache) = build_cache(cfg, part) {
-                blocking("seeding the build cache", move || Ok(cache.seed(&dir)?)).await?;
+                blocking("seeding the build cache", move || cache.seed(&dir)).await?;
             }
         }
         Ok(None)
