@@ -25,6 +25,7 @@ use aegis_provider::ToolDefinition;
 use serde_json::{Value, json};
 
 use crate::LifecycleError;
+use crate::tree_file::{MAX_TREE_FILE_BYTES, read_in_tree};
 
 /// The server's name among the job's MCP servers.
 pub(crate) const SERVER: &str = "codebase-memory";
@@ -447,8 +448,7 @@ fn parse_diff_changed_functions(repo: &Path, diff: &str) -> BTreeSet<String> {
             if aegis_lang::is_test_path(file) || lines.is_empty() {
                 return;
             }
-            let full_path = repo.join(file);
-            let Ok(source) = std::fs::read_to_string(&full_path) else {
+            let Ok(source) = read_in_tree(repo, file, MAX_TREE_FILE_BYTES) else {
                 for (start, count) in lines {
                     changed.insert(format!("{file}:{start}+{count}"));
                 }

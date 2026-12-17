@@ -768,10 +768,20 @@ pub fn path_glob(pattern: &str, path: &str) -> bool {
 /// Supports literal paths, wildcards (`*`) within path segments (such as
 /// `TestResults/*/coverage.opencover.xml`), and `**` across directory
 /// levels. Results are sorted.
+///
+/// Symlinks below `root` are not followed, to a file or to a directory
+/// (#903): what the gate's code wrote there may lead out of the tree, or
+/// back into it (`a -> .`), which `**` would walk for ever.
 pub fn find_reports(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    fn real_dir(path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+    }
+    fn real_file(path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+    }
     fn match_segments(current: &Path, segments: &[&str], results: &mut Vec<PathBuf>) {
         let Some((seg, rest)) = segments.split_first() else {
-            if current.is_file() {
+            if real_file(current) {
                 results.push(current.to_path_buf());
             }
             return;
@@ -780,9 +790,8 @@ pub fn find_reports(root: &Path, pattern: &str) -> Vec<PathBuf> {
             match_segments(current, rest, results);
             if let Ok(entries) = std::fs::read_dir(current) {
                 for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        match_segments(&path, segments, results);
+                    if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                        match_segments(&entry.path(), segments, results);
                     }
                 }
             }
@@ -791,46 +800,41 @@ pub fn find_reports(root: &Path, pattern: &str) -> Vec<PathBuf> {
                 for entry in entries.flatten() {
                     let name = entry.file_name();
                     let name_str = name.to_string_lossy();
-                    if glob_match(seg, &name_str) {
-                        let path = entry.path();
-                        if rest.is_empty() {
-                            if path.is_file() {
-                                results.push(path);
-                            }
-                        } else if path.is_dir() {
-                            match_segments(&path, rest, results);
+                    if !glob_match(seg, &name_str) {
+                        continue;
+                    }
+                    let Ok(kind) = entry.file_type() else {
+                        continue;
+                    };
+                    if rest.is_empty() {
+                        if kind.is_file() {
+                            results.push(entry.path());
                         }
+                    } else if kind.is_dir() {
+                        match_segments(&entry.path(), rest, results);
                     }
                 }
             }
         } else {
             let next = current.join(seg);
             if rest.is_empty() {
-                if next.is_file() {
+                if real_file(&next) {
                     results.push(next);
                 }
-            } else if next.is_dir() {
+            } else if real_dir(&next) {
                 match_segments(&next, rest, results);
             }
         }
     }
 
     let pattern = pattern.trim_start_matches("./");
-    if pattern.is_empty() {
-        return Vec::new();
-    }
-    if !pattern.contains('*') {
-        let direct = root.join(pattern);
-        return if direct.is_file() {
-            vec![direct]
-        } else {
-            Vec::new()
-        };
-    }
     let segments: Vec<&str> = pattern
         .split('/')
         .filter(|s| !s.is_empty() && *s != ".")
         .collect();
+    if segments.is_empty() {
+        return Vec::new();
+    }
     let mut results = Vec::new();
     match_segments(root, &segments, &mut results);
     results.sort();
@@ -1466,6 +1470,45 @@ mod tests {
         let deep_report = nested.join("deep.xml");
         std::fs::write(&deep_report, "<deep/>").unwrap();
         assert_eq!(find_reports(&root, "a/**/deep.xml"), vec![deep_report]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Symlinks under the root are not followed (#903): a report that is a
+    /// link is no report, and a link back up the tree does not make `**`
+    /// walk for ever.
+    #[test]
+    fn find_reports_does_not_follow_symlinks() {
+        let root = std::env::temp_dir().join(format!(
+            "aegis_test_find_reports_links_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let outside = root.join("outside");
+        let tree = root.join("tree");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(tree.join("cov/real")).unwrap();
+        std::fs::write(outside.join("lcov.info"), "SECRET").unwrap();
+        std::fs::write(tree.join("cov/real/lcov.info"), "TN:").unwrap();
+        std::os::unix::fs::symlink(outside.join("lcov.info"), tree.join("lcov.info")).unwrap();
+        std::os::unix::fs::symlink(&outside, tree.join("cov/out")).unwrap();
+        std::os::unix::fs::symlink(".", tree.join("cov/loop")).unwrap();
+        std::os::unix::fs::symlink("..", tree.join("cov/real/up")).unwrap();
+
+        assert!(find_reports(&tree, "lcov.info").is_empty());
+        assert!(find_reports(&tree, "cov/out/lcov.info").is_empty());
+        assert_eq!(
+            find_reports(&tree, "cov/**/lcov.info"),
+            vec![tree.join("cov/real/lcov.info")]
+        );
+        assert_eq!(
+            find_reports(&tree, "cov/*/lcov.info"),
+            vec![tree.join("cov/real/lcov.info")]
+        );
+        assert_eq!(
+            find_reports(&tree, "**/*.info"),
+            vec![tree.join("cov/real/lcov.info")]
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

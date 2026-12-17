@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::answer::{FinalAnswer, Status};
 use crate::cve::{changed_paths, run_platform_command};
+use crate::tree_file::{MAX_TREE_FILE_BYTES, TreeReadError, read_in_tree};
 use crate::untrusted::defang;
 use crate::{IssueInput, LifecycleError, RunConfig};
 
@@ -163,15 +164,23 @@ fn collect(
         if !part.relative(path).is_some_and(|rel| build_file(part, rel)) {
             continue;
         }
-        let full = tree.join(path);
-        if !full.exists() {
-            return Ok(Err(format!(
-                "the upgrade recipe `{}` removed {path}: the gate can only hold a patch to the \
-                 build files a recipe writes",
-                recipe.name
-            )));
-        }
-        let text = std::fs::read_to_string(&full).map_err(|e| LifecycleError::io(&full, &e))?;
+        let text = match read_in_tree(tree, path, MAX_TREE_FILE_BYTES) {
+            Ok(text) => text,
+            Err(TreeReadError::NotFound) => {
+                return Ok(Err(format!(
+                    "the upgrade recipe `{}` removed {path}: the gate can only hold a patch to \
+                     the build files a recipe writes",
+                    recipe.name
+                )));
+            }
+            Err(TreeReadError::Io(e)) => return Err(LifecycleError::io(&tree.join(path), &e)),
+            Err(why) => {
+                return Ok(Err(format!(
+                    "the upgrade recipe `{}` left {path} unreadable: {why}",
+                    recipe.name
+                )));
+            }
+        };
         files.insert(path.clone(), text);
     }
     if changed.is_empty() {
