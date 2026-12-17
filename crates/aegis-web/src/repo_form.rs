@@ -391,6 +391,22 @@ mod tests {
     }
 
     #[test]
+    fn apm_settings_are_taken_and_read_back() {
+        let mut f = form();
+        f.settings = "[apm]\nkind = \"datadog\"\nurl = \"https://api.datadoghq.com\"\n\
+                      token_env = \"ACME_DD_API_KEY\"\napp_key_env = \"ACME_DD_APP_KEY\"\n\n\
+                      [apm_anomaly]\nevery_s = 600\n"
+            .into();
+        let file = f.to_file(None).unwrap();
+        let stored = serde_json::to_value(&file.settings).unwrap();
+        assert_eq!(stored["apm"]["kind"], "datadog");
+        assert_eq!(file.settings.apm_anomaly.as_ref().unwrap().every_s, 600);
+        let back = RepoForm::of(&file).unwrap();
+        assert!(back.settings.contains("[apm]"), "{}", back.settings);
+        assert_eq!(back.to_file(None).unwrap(), file);
+    }
+
+    #[test]
     fn fields_are_not_set_twice_and_unknown_keys_are_refused() {
         let mut f = form();
         f.settings = "[fork]\ntoken_env = \"OTHER\"\n".into();

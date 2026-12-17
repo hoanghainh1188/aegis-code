@@ -342,6 +342,33 @@ fork = { owner = "aegis-bot", name = "typst", token_env = "AEGIS_GITHUB_TOKEN" }
         assert!(bad.spec().unwrap_err().contains("mode"));
     }
 
+    /// The `[settings.apm]` examples of the AMS runbook (#899).
+    fn runbook_apm_examples() -> Vec<&'static str> {
+        const RUNBOOK: &str = include_str!("../../../docs/runbook/ams-integrations.md");
+        RUNBOOK
+            .split("```toml\n")
+            .skip(1)
+            .filter_map(|block| block.split("```").next())
+            .filter(|block| block.starts_with("[settings.apm]"))
+            .collect()
+    }
+
+    #[test]
+    fn the_runbooks_apm_examples_are_repo_files() {
+        let examples = runbook_apm_examples();
+        assert_eq!(examples.len(), 2, "Sentry and Datadog");
+        for example in examples {
+            let text =
+                format!("{FILE}\n{example}\n[settings.apm_anomaly]\nreport_to = \"github\"\n");
+            let file: RepoFile = toml::from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            assert!(file.settings.apm.is_some(), "{example}");
+            let stored = serde_json::to_value(&file.settings).unwrap();
+            assert_eq!(stored["apm_anomaly"]["report_to"], "github");
+            let back: RepoSettings = serde_json::from_value(stored).unwrap();
+            assert_eq!(back, file.settings);
+        }
+    }
+
     #[test]
     fn what_show_prints_is_a_file_update_takes() {
         let file: RepoFile = toml::from_str(FILE).unwrap();

@@ -23,8 +23,8 @@ mod servicenow;
 mod ticket;
 
 pub use apm::{
-    Anomaly, ApmClient, ApmConfig, CloudWatchConfig, DatadogConfig, ErrorCount, Release,
-    SentryConfig, SpikeRules, Telemetry, TelemetryQuery, anomalies,
+    Anomaly, AnomalyConfig, ApmClient, ApmConfig, CloudWatchConfig, DatadogConfig, ErrorCount,
+    Release, ReportTo, SentryConfig, SpikeRules, Telemetry, TelemetryQuery, anomalies,
 };
 use backlog::Backlog;
 pub use config::{
