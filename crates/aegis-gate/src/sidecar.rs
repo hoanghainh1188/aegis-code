@@ -15,15 +15,14 @@
 //! a rerun) starts from a fresh service.
 
 use std::collections::BTreeMap;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::command::CancelToken;
+use crate::docker::{self, CHANGE_TIMEOUT, Called, READ_TIMEOUT, client};
 use crate::report::SidecarReport;
-use crate::sandbox::CLIENT_ENV;
-use crate::spawn::SpawnRetry;
 use crate::{GateError, Sandbox};
 
 /// Container and network names start with this; `aegis-docker-proxy`
@@ -199,34 +198,15 @@ pub struct SidecarSession {
     torn_down: bool,
 }
 
-fn client(docker: &str) -> Command {
-    let mut c = Command::new(docker);
-    c.env_clear()
-        .envs(
-            CLIENT_ENV
-                .iter()
-                .filter_map(|k| Some((*k, std::env::var_os(k)?))),
-        )
-        .stdin(Stdio::null());
-    c
+fn docker(program: &str, args: &[&str], limit: Duration) -> Result<String, GateError> {
+    docker::run(program, args, limit)
 }
 
-fn docker(docker: &str, args: &[&str]) -> Result<String, GateError> {
-    let out = client(docker)
-        .args(args)
-        .output_retrying()
-        .map_err(|e| GateError::Spawn {
-            program: docker.to_owned(),
-            message: e.to_string(),
-        })?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    } else {
-        Err(GateError::Spawn {
-            program: format!("{docker} {}", args.first().copied().unwrap_or("")),
-            message: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        })
-    }
+fn cancelled(spec: &SidecarSpec) -> GateError {
+    error(
+        &spec.name,
+        "cancelled while waiting for it to be ready".into(),
+    )
 }
 
 fn error(name: &str, message: String) -> GateError {
@@ -294,6 +274,12 @@ impl Sidecars {
     /// Starts every sidecar on a new internal network and waits until
     /// each is ready. On an error, what was started is removed.
     pub fn start(&self) -> Result<SidecarSession, GateError> {
+        self.start_with(&CancelToken::new())
+    }
+
+    /// [`Self::start`], stopped when `cancel` is set (#872): the wait for
+    /// a service to be ready is the run's to cancel too.
+    pub fn start_with(&self, cancel: &CancelToken) -> Result<SidecarSession, GateError> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let started = Instant::now();
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -308,16 +294,21 @@ impl Sidecars {
             reset_ns: AtomicU64::new(0),
             torn_down: false,
         };
-        docker(&self.docker, &["network", "create", "--internal", &id])?;
+        docker(
+            &self.docker,
+            &["network", "create", "--internal", &id],
+            CHANGE_TIMEOUT,
+        )?;
         for spec in &self.specs {
             let container = format!("{id}-{}", spec.name);
             let args = Self::run_args(spec, &container, &id);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             // Kept even when `run` fails half-way: drop removes it.
             session.containers.push((container, spec.clone()));
-            docker(&self.docker, &args).map_err(|e| error(&spec.name, e.to_string()))?;
+            docker(&self.docker, &args, CHANGE_TIMEOUT)
+                .map_err(|e| error(&spec.name, e.to_string()))?;
         }
-        session.wait_ready()?;
+        session.wait_ready(cancel)?;
         session.start_ns.store(
             u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
             Ordering::Relaxed,
@@ -348,13 +339,22 @@ impl SidecarSession {
     /// Stops and starts every sidecar, which empties its tmpfs, and waits
     /// until each is ready again.
     pub fn reset(&self) -> Result<(), GateError> {
+        self.reset_with(&CancelToken::new())
+    }
+
+    /// [`Self::reset`], stopped when `cancel` is set (#872).
+    pub fn reset_with(&self, cancel: &CancelToken) -> Result<(), GateError> {
         let started = Instant::now();
         for (container, spec) in &self.containers {
-            docker(&self.docker, &["stop", "--time", "5", container])
-                .and_then(|_| docker(&self.docker, &["start", container]))
-                .map_err(|e| error(&spec.name, e.to_string()))?;
+            docker(
+                &self.docker,
+                &["stop", "--time", "5", container],
+                CHANGE_TIMEOUT,
+            )
+            .and_then(|_| docker(&self.docker, &["start", container], CHANGE_TIMEOUT))
+            .map_err(|e| error(&spec.name, e.to_string()))?;
         }
-        self.wait_ready()?;
+        self.wait_ready(cancel)?;
         self.resets.fetch_add(1, Ordering::Relaxed);
         self.reset_ns.fetch_add(
             u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
@@ -379,28 +379,47 @@ impl SidecarSession {
 
     fn cleanup(&self) {
         for (container, _) in &self.containers {
-            let _ = docker(&self.docker, &["rm", "--force", "--volumes", container]);
+            let _ = docker(
+                &self.docker,
+                &["rm", "--force", "--volumes", container],
+                READ_TIMEOUT,
+            );
         }
-        let _ = docker(&self.docker, &["network", "rm", &self.network]);
+        let _ = docker(
+            &self.docker,
+            &["network", "rm", &self.network],
+            READ_TIMEOUT,
+        );
     }
 
-    fn wait_ready(&self) -> Result<(), GateError> {
+    fn wait_ready(&self, cancel: &CancelToken) -> Result<(), GateError> {
         for (container, spec) in &self.containers {
-            self.wait_one(container, spec)?;
+            self.wait_one(container, spec, cancel)?;
         }
         Ok(())
     }
 
     /// Runs `ready` in a probe container until it exits 0. A sidecar that
     /// stopped, or one not ready in `ready_timeout_s`, is an error with
-    /// the end of its log.
-    fn wait_one(&self, container: &str, spec: &SidecarSpec) -> Result<(), GateError> {
+    /// the end of its log. Each probe gets only what is left of that time,
+    /// so one that hangs (a service that takes the connection and never
+    /// answers) is stopped when the time is up (#872).
+    fn wait_one(
+        &self,
+        container: &str,
+        spec: &SidecarSpec,
+        cancel: &CancelToken,
+    ) -> Result<(), GateError> {
         let timeout = Duration::from_secs(spec.ready_timeout_s);
         let started = Instant::now();
         loop {
+            if cancel.is_cancelled() {
+                return Err(cancelled(spec));
+            }
             let running = docker(
                 &self.docker,
                 &["inspect", "--format", "{{.State.Running}}", container],
+                READ_TIMEOUT,
             )
             .is_ok_and(|s| s == "true");
             if !running {
@@ -412,7 +431,8 @@ impl SidecarSession {
                     ),
                 ));
             }
-            if self.probe(container, spec)? {
+            let left = timeout.saturating_sub(started.elapsed());
+            if !left.is_zero() && self.probe(container, spec, left, cancel)? {
                 return Ok(());
             }
             if started.elapsed() >= timeout {
@@ -430,25 +450,45 @@ impl SidecarSession {
         }
     }
 
-    /// One run of `ready`. An error only when the probe container cannot
-    /// be created at all (the proxy refused it, no such image).
-    fn probe(&self, container: &str, spec: &SidecarSpec) -> Result<bool, GateError> {
+    /// One run of `ready`, for at most `limit`. An error only when the
+    /// probe container cannot be created at all (the proxy refused it, no
+    /// such image) or the run is cancelled. A probe stopped at its limit
+    /// is not ready; its container is removed, since killing the client
+    /// does not stop it.
+    fn probe(
+        &self,
+        container: &str,
+        spec: &SidecarSpec,
+        limit: Duration,
+        cancel: &CancelToken,
+    ) -> Result<bool, GateError> {
         let n = self.probes.fetch_add(1, Ordering::Relaxed);
         let probe = format!("{container}-probe-{n}");
         let mut args = vec![
             "run".to_owned(),
             "--rm".to_owned(),
             "--name".to_owned(),
-            probe,
+            probe.clone(),
         ];
         args.extend(confined(spec, &format!("container:{container}")));
         args.extend(["--entrypoint".to_owned(), spec.ready[0].clone()]);
         args.push(spec.image.clone());
         args.extend(spec.ready[1..].iter().cloned());
-        let out = client(&self.docker)
-            .args(&args)
-            .output_retrying()
+        let mut command = client(&self.docker);
+        command.args(&args);
+        let called = docker::call(command, limit, Some(cancel))
             .map_err(|e| error(&spec.name, format!("cannot start `{}`: {e}", self.docker)))?;
+        let out = match called {
+            Called::Exited(out) => out,
+            Called::TimedOut => {
+                self.remove_probe(&probe);
+                return Ok(false);
+            }
+            Called::Cancelled => {
+                self.remove_probe(&probe);
+                return Err(cancelled(spec));
+            }
+        };
         match out.status.code() {
             Some(0) => Ok(true),
             // `docker run` itself failed: probing again will not help.
@@ -463,19 +503,25 @@ impl SidecarSession {
         }
     }
 
+    fn remove_probe(&self, probe: &str) {
+        let _ = docker(&self.docker, &["rm", "--force", probe], READ_TIMEOUT);
+    }
+
     fn log(&self, container: &str) -> String {
         let tail = LOG_TAIL_LINES.to_string();
-        let out = client(&self.docker)
-            .args(["logs", "--tail", &tail, container])
-            .output_retrying();
-        match out {
-            Ok(o) => format!(
+        let mut command = client(&self.docker);
+        command.args(["logs", "--tail", &tail, container]);
+        match docker::call(command, READ_TIMEOUT, None) {
+            Ok(Called::Exited(o)) => format!(
                 "{}{}",
                 String::from_utf8_lossy(&o.stdout),
                 String::from_utf8_lossy(&o.stderr)
             )
             .trim()
             .to_owned(),
+            Ok(Called::TimedOut | Called::Cancelled) => {
+                format!("(no log: {})", docker::no_answer(READ_TIMEOUT))
+            }
             Err(e) => format!("(no log: {e})"),
         }
     }

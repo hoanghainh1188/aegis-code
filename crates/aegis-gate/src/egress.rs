@@ -7,12 +7,13 @@
 use std::io::{BufRead, BufReader, Read};
 use std::net::IpAddr;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::command::{CancelToken, Ran, Runner};
+use crate::docker::{CHANGE_TIMEOUT, READ_TIMEOUT};
 use crate::sandbox::{Hardening, Limits};
 use crate::spawn::SpawnRetry;
 use crate::{GateError, Sandbox};
@@ -55,23 +56,10 @@ pub struct EgressSession {
     proxy_url: String,
 }
 
-fn docker(docker: &str, args: &[&str]) -> Result<String, GateError> {
-    let out = Command::new(docker)
-        .args(args)
-        .stdin(Stdio::null())
-        .output_retrying()
-        .map_err(|e| GateError::Spawn {
-            program: docker.to_owned(),
-            message: e.to_string(),
-        })?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    } else {
-        Err(GateError::Spawn {
-            program: format!("{docker} {}", args.first().copied().unwrap_or("")),
-            message: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        })
-    }
+/// `docker <args>` within `limit`, with only the client's own
+/// environment (#872).
+fn docker(docker: &str, args: &[&str], limit: Duration) -> Result<String, GateError> {
+    crate::docker::run(docker, args, limit)
 }
 
 impl Egress {
@@ -93,6 +81,7 @@ impl Egress {
         docker(
             &self.docker,
             &["network", "create", "--internal", &session.network],
+            CHANGE_TIMEOUT,
         )?;
         let allow = format!("AEGIS_ALLOW={}", self.allow.join(","));
         // The proxy reaches the outside on the default network and the
@@ -114,10 +103,11 @@ impl Egress {
             "-c",
             PROXY_SCRIPT,
         ]);
-        docker(&self.docker, &args)?;
+        docker(&self.docker, &args, CHANGE_TIMEOUT)?;
         docker(
             &self.docker,
             &["network", "connect", &session.network, &session.proxy],
+            CHANGE_TIMEOUT,
         )?;
         wait_ready(&self.docker, &session.proxy, self.ready_timeout)?;
         // The network name is ours (`aegis-fetch-…`), safe in the template.
@@ -134,6 +124,7 @@ impl Egress {
                 &template,
                 &session.proxy,
             ],
+            READ_TIMEOUT,
         )?;
         session.proxy_url = proxy_url(&address)?;
         Ok(session)
@@ -150,9 +141,8 @@ fn wait_ready(docker: &str, proxy: &str, timeout: Duration) -> Result<(), GateEr
         program: "egress proxy".into(),
         message,
     };
-    let mut follow = Command::new(docker)
+    let mut follow = crate::docker::client(docker)
         .args(["logs", "-f", proxy])
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn_retrying()
@@ -229,7 +219,7 @@ fn last_chars(text: &str, n: usize) -> String {
 impl EgressSession {
     /// The proxy's decisions so far (`allow <host>`, `deny <host:port>`).
     pub fn log(&self) -> String {
-        docker(&self.docker, &["logs", &self.proxy]).unwrap_or_default()
+        docker(&self.docker, &["logs", &self.proxy], READ_TIMEOUT).unwrap_or_default()
     }
 
     /// Runs `argv` in `sandbox`'s image on the internal network, with the
@@ -273,8 +263,12 @@ impl EgressSession {
 
 impl Drop for EgressSession {
     fn drop(&mut self) {
-        let _ = docker(&self.docker, &["rm", "-f", &self.proxy]);
-        let _ = docker(&self.docker, &["network", "rm", &self.network]);
+        let _ = docker(&self.docker, &["rm", "-f", &self.proxy], READ_TIMEOUT);
+        let _ = docker(
+            &self.docker,
+            &["network", "rm", &self.network],
+            READ_TIMEOUT,
+        );
     }
 }
 
@@ -282,6 +276,7 @@ impl Drop for EgressSession {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::process::Command;
     use std::time::Instant;
 
     /// A `docker` whose `logs -f` runs `script`.
@@ -304,6 +299,43 @@ mod tests {
         let started = Instant::now();
         let result = wait_ready(docker.to_str().unwrap(), "p", timeout);
         (result, started.elapsed())
+    }
+
+    /// The proxy's `docker` calls took this process's whole environment,
+    /// provider tokens included (#872). Cargo sets `CARGO_*` for a test:
+    /// none of it, nor anything else outside `CLIENT_ENV`, reaches them.
+    #[test]
+    fn the_docker_calls_get_only_the_client_environment() {
+        let docker = fake_docker("env", "env");
+        let docker = docker.to_str().unwrap();
+        let keys = |printed: &str| -> Vec<String> {
+            printed
+                .lines()
+                .filter_map(|l| l.split('=').next().map(str::to_owned))
+                .collect()
+        };
+        let session = EgressSession {
+            docker: docker.to_owned(),
+            network: "n".into(),
+            proxy: "p".into(),
+            proxy_url: String::new(),
+        };
+        let printed = [docker_env(docker), session.log()];
+        assert!(std::env::vars().any(|(k, _)| k.starts_with("CARGO")));
+        for printed in printed {
+            assert!(printed.contains("PATH="), "{printed}");
+            for key in keys(&printed) {
+                assert!(
+                    crate::sandbox::CLIENT_ENV.contains(&key.as_str())
+                        || ["PWD", "SHLVL", "_", "OLDPWD"].contains(&key.as_str()),
+                    "{key} reached `docker`"
+                );
+            }
+        }
+    }
+
+    fn docker_env(docker: &str) -> String {
+        super::docker(docker, &["network", "create"], READ_TIMEOUT).unwrap()
     }
 
     // `exec sleep`: the follow is one process, as `docker logs -f` is, so

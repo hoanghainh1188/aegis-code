@@ -14,6 +14,7 @@ mod dbt_manifest;
 mod dbt_profile;
 mod dependency_policy;
 mod deps;
+mod docker;
 mod egress;
 mod error;
 #[cfg(test)]

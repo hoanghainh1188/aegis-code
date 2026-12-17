@@ -36,9 +36,9 @@ pub const TELEMETRY_OFF: &[(&str, &str)] = &[
 
 /// After the command exits, how long to wait for its output pipes to close
 /// (a daemon it started may hold them open).
-const PIPE_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const PIPE_GRACE: Duration = Duration::from_secs(2);
 
-const POLL: Duration = Duration::from_millis(50);
+pub(crate) const POLL: Duration = Duration::from_millis(50);
 
 /// Output kept from the start of a command (#868).
 pub(crate) const LOG_HEAD_BYTES: usize = 8 * 1024 * 1024;
@@ -167,17 +167,17 @@ fn copy_capped(mut stream: impl Read, head: usize, tail: usize, mut write: impl 
 }
 
 #[cfg(unix)]
-fn own_group(command: &mut Command) {
+pub(crate) fn own_group(command: &mut Command) {
     use std::os::unix::process::CommandExt;
     command.process_group(0);
 }
 
 #[cfg(not(unix))]
-fn own_group(_: &mut Command) {}
+pub(crate) fn own_group(_: &mut Command) {}
 
 /// Kills what is left of the command's process group (daemons, test
 /// workers). The command itself has its own group, see [`own_group`].
-fn kill_group(child: &Child) {
+pub(crate) fn kill_group(child: &Child) {
     #[cfg(unix)]
     if let Ok(pgid) = libc::pid_t::try_from(child.id()) {
         // SAFETY: killpg only sends a signal; `pgid` is the group the
@@ -190,7 +190,7 @@ fn kill_group(child: &Child) {
     let _ = child;
 }
 
-fn kill(child: &mut Child) {
+pub(crate) fn kill(child: &mut Child) {
     kill_group(child);
     let _ = child.kill();
     let _ = child.wait();
