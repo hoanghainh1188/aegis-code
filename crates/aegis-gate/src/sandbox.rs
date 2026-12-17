@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde::Deserialize;
 
 use crate::GateError;
-use crate::spawn::SpawnRetry;
+use crate::docker::{self, Called};
 
 mod backend;
 pub use backend::{DockerCliBackend, SandboxBackend};
@@ -259,20 +259,25 @@ impl Sandbox {
     pub fn read_mounted(&self, dir: &Path, file: &str) -> Result<String, GateError> {
         let backend = self.backend();
         let name = container_name();
-        let out = backend
-            .command(
-                self,
-                &name,
-                &["cat".into(), format!("{WORKDIR}/{file}")],
-                dir,
-                &[],
-            )
-            .output_retrying();
+        let command = backend.command(
+            self,
+            &name,
+            &["cat".into(), format!("{WORKDIR}/{file}")],
+            dir,
+            &[],
+        );
+        let called = docker::call(command, docker::CHANGE_TIMEOUT, None);
         let _ = backend.remove(&name);
-        let out = out.map_err(|e| GateError::Spawn {
+        let fail = |message: String| GateError::Spawn {
             program: backend.program().to_owned(),
-            message: e.to_string(),
-        })?;
+            message,
+        };
+        let out = match called.map_err(|e| fail(e.to_string()))? {
+            Called::Exited(out) => out,
+            Called::TimedOut | Called::Cancelled => {
+                return Err(fail(docker::no_answer(docker::CHANGE_TIMEOUT)));
+            }
+        };
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         } else {

@@ -123,7 +123,7 @@ impl FakeDocker {
             case \"$1\" in\n\
             inspect) if [ -e \"$d/stopped\" ]; then echo false; else echo true; fi; exit 0;;\n\
             logs) echo 'database system is starting up'; exit 0;;\n\
-            run) case \"$*\" in *--rm*) exit $(cat \"$d/probe\" 2>/dev/null || echo 0);; esac; echo id; exit 0;;\n\
+            run) case \"$*\" in *--rm*) [ -e \"$d/hang\" ] && exec sleep 30; exit $(cat \"$d/probe\" 2>/dev/null || echo 0);; esac; echo id; exit 0;;\n\
             esac\n\
             exit 0\n";
         let path = dir.join("docker");
@@ -341,4 +341,63 @@ fn a_sidecar_that_stops_or_a_probe_that_cannot_start_is_an_error() {
     .unwrap_err()
     .to_string();
     assert!(err.contains("readiness probe did not start"), "{err}");
+}
+
+/// A probe whose service takes the connection and never answers is
+/// stopped when `ready_timeout_s` is up, and its container removed (#872).
+#[cfg(unix)]
+#[test]
+fn a_probe_that_hangs_is_stopped_when_the_time_is_up() {
+    let fake = FakeDocker::new("hang");
+    fake.set("hang", "");
+    let mut spec = postgres();
+    spec.ready_timeout_s = 1;
+    let started = Instant::now();
+    let err = Sidecars {
+        docker: fake.docker(),
+        specs: vec![spec],
+    }
+    .start()
+    .unwrap_err()
+    .to_string();
+    assert!(started.elapsed() < Duration::from_secs(10), "{err}");
+    assert!(err.contains("not ready after 1s"), "{err}");
+    let calls = verbs(&fake.calls());
+    assert!(
+        calls.iter().any(|c| c == "rm postgres-probe-0"),
+        "{calls:?}"
+    );
+}
+
+/// The wait for a service is the run's to cancel (#872).
+#[cfg(unix)]
+#[test]
+fn a_cancelled_run_stops_waiting_for_its_sidecars() {
+    let fake = FakeDocker::new("cancel");
+    fake.set("hang", "");
+    let mut spec = postgres();
+    spec.ready_timeout_s = 60;
+    let cancel = CancelToken::new();
+    let stop = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        stop.cancel();
+    });
+    let started = Instant::now();
+    let err = Sidecars {
+        docker: fake.docker(),
+        specs: vec![spec],
+    }
+    .start_with(&cancel)
+    .unwrap_err()
+    .to_string();
+    assert!(started.elapsed() < Duration::from_secs(10), "{err}");
+    assert!(err.contains("cancelled"), "{err}");
+    // What was started is gone.
+    let calls = verbs(&fake.calls());
+    assert_eq!(
+        calls[calls.len() - 2..],
+        ["rm postgres", "network rm net"],
+        "{calls:?}"
+    );
 }

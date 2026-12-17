@@ -109,8 +109,8 @@ impl TestRunner {
         };
         let failed = |e: aegis_gate::GateError| AciError::Tests(e.to_string());
         match &self.sidecars {
-            Some(running) => running.reset().map_err(failed)?,
-            None => self.sidecars = Some(sidecars.start().map_err(failed)?),
+            Some(running) => running.reset_with(&self.cancel).map_err(failed)?,
+            None => self.sidecars = Some(sidecars.start_with(&self.cancel).map_err(failed)?),
         }
         Ok(self
             .sidecars

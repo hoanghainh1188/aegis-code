@@ -6,11 +6,11 @@
 //! backend today; ADR 0023 weighs Kubernetes Pods as another.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
-use super::{CLIENT_ENV, Sandbox, WORKDIR};
+use super::{Sandbox, WORKDIR};
 use crate::GateError;
-use crate::spawn::SpawnRetry;
+use crate::docker::{self, Called, READ_TIMEOUT};
 
 /// Starts, inspects and removes a sandbox's containers. Each step runs in
 /// a container of its own, named by the caller, and ends when the child
@@ -116,18 +116,22 @@ impl DockerCliBackend {
         out
     }
 
-    /// The `docker` client with only [`CLIENT_ENV`] from this process:
-    /// what it needs to reach the daemon, nothing for the container.
-    fn client(&self) -> Command {
-        let mut c = Command::new(&self.program);
-        c.env_clear()
-            .envs(
-                CLIENT_ENV
-                    .iter()
-                    .filter_map(|k| Some((*k, std::env::var_os(k)?))),
-            )
-            .stdin(Stdio::null());
-        c
+    /// The `docker` client with only [`CLIENT_ENV`](super::CLIENT_ENV)
+    /// from this process: what it needs to reach the daemon, nothing for
+    /// the container.
+    pub(crate) fn client(&self) -> Command {
+        docker::client(&self.program)
+    }
+
+    /// `docker <args>` within `limit` (#872); `None` when it could not
+    /// start or did not end in time.
+    fn ask(&self, args: &[&str], limit: std::time::Duration) -> Option<std::process::Output> {
+        let mut command = self.client();
+        command.args(args);
+        match docker::call(command, limit, None) {
+            Ok(Called::Exited(out)) => Some(out),
+            _ => None,
+        }
     }
 }
 
@@ -137,24 +141,23 @@ impl SandboxBackend for DockerCliBackend {
     }
 
     fn check(&self) -> Result<(), GateError> {
-        let out = self
-            .client()
-            .args(["version", "--format", "{{.Server.Version}}"])
-            .output_retrying()
-            .map_err(|e| GateError::Spawn {
-                program: self.program.clone(),
-                message: e.to_string(),
-            })?;
-        if out.status.success() {
-            return Ok(());
-        }
-        Err(GateError::Spawn {
+        let mut command = self.client();
+        command.args(["version", "--format", "{{.Server.Version}}"]);
+        let fail = |message: String| GateError::Spawn {
             program: self.program.clone(),
-            message: format!(
+            message,
+        };
+        match docker::call(command, READ_TIMEOUT, None).map_err(|e| fail(e.to_string()))? {
+            Called::Exited(out) if out.status.success() => Ok(()),
+            Called::Exited(out) => Err(fail(format!(
                 "the Docker daemon is not reachable: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
-            ),
-        })
+            ))),
+            Called::TimedOut | Called::Cancelled => Err(fail(format!(
+                "the Docker daemon is not reachable: {}",
+                docker::no_answer(READ_TIMEOUT)
+            ))),
+        }
     }
 
     fn command(
@@ -178,12 +181,11 @@ impl SandboxBackend for DockerCliBackend {
         if code != DOCKER_RUN_FAILED {
             return false;
         }
-        match self
-            .client()
-            .args(["inspect", "--format", "{{.State.StartedAt}}", name])
-            .output_retrying()
-        {
-            Ok(o) if o.status.success() => o.stdout.trim_ascii().starts_with(b"0001-01-01"),
+        match self.ask(
+            &["inspect", "--format", "{{.State.StartedAt}}", name],
+            READ_TIMEOUT,
+        ) {
+            Some(o) if o.status.success() => o.stdout.trim_ascii().starts_with(b"0001-01-01"),
             _ => true,
         }
     }
@@ -191,19 +193,23 @@ impl SandboxBackend for DockerCliBackend {
     /// The step's own exit code does not say so when the process killed
     /// is a child (`rustc` under `cargo` exits 101).
     fn oom_killed(&self, name: &str) -> bool {
-        self.client()
-            .args(["inspect", "--format", "{{.State.OOMKilled}}", name])
-            .output_retrying()
-            .is_ok_and(|o| o.status.success() && o.stdout.trim_ascii() == b"true")
+        self.ask(
+            &["inspect", "--format", "{{.State.OOMKilled}}", name],
+            READ_TIMEOUT,
+        )
+        .is_some_and(|o| o.status.success() && o.stdout.trim_ascii() == b"true")
     }
 
     fn remove(&self, name: &str) -> Result<(), String> {
-        let out = self
-            .client()
-            .args(["rm", "--force", "--volumes", name])
-            .stdout(Stdio::null())
-            .output_retrying()
-            .map_err(|e| format!("cannot start `{}`: {e}", self.program))?;
+        let mut command = self.client();
+        command.args(["rm", "--force", "--volumes", name]);
+        let out = match docker::call(command, READ_TIMEOUT, None) {
+            Ok(Called::Exited(out)) => out,
+            Ok(Called::TimedOut | Called::Cancelled) => {
+                return Err(docker::no_answer(READ_TIMEOUT));
+            }
+            Err(e) => return Err(format!("cannot start `{}`: {e}", self.program)),
+        };
         let stderr = String::from_utf8_lossy(&out.stderr);
         if out.status.success() || stderr.contains("No such container") {
             Ok(())

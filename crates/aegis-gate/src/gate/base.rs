@@ -93,10 +93,20 @@ impl<'a> Run<'a> {
         if !self.with_sidecars.get() || sidecars.specs.is_empty() {
             return Ok(None);
         }
+        let cancel = &self.part.runner.cancel;
         let mut session = self.sidecars.borrow_mut();
-        match session.as_ref() {
-            Some(running) => running.reset()?,
-            None => *session = Some(sidecars.start()?),
+        let ready = match session.as_ref() {
+            Some(running) => running.reset_with(cancel),
+            None => sidecars.start_with(cancel).map(|s| *session = Some(s)),
+        };
+        if let Err(e) = ready {
+            // Cancelled while the services came up: the step runs on the
+            // plain runner, which sees the cancel and ends as cancelled,
+            // not as an error of the gate (#872).
+            if cancel.is_cancelled() {
+                return Ok(Some(self.part.runner.clone()));
+            }
+            return Err(e);
         }
         let sandbox = session.as_ref().map(|s| s.sandbox_for(sandbox));
         Ok(Some(Runner {
