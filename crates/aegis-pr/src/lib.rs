@@ -28,6 +28,7 @@ mod git;
 mod github;
 mod gitlab;
 mod hooks;
+mod http;
 mod locale;
 mod review;
 mod untested;

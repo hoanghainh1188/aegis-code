@@ -259,16 +259,13 @@ impl GitHubApp {
             return Ok(*id);
         }
         let url = format!("{}/repos/{owner}/{repo}/installation", self.api);
-        let response = self
+        let request = self
             .client
             .get(&url)
             .bearer_auth(self.jwt()?)
             .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", API_VERSION)
-            .send()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        let found: Installation = read(response, || {
+            .header("X-GitHub-Api-Version", API_VERSION);
+        let found: Installation = read(request, || {
             format!("the app is not installed on `{owner}/{repo}`")
         })
         .await?;
@@ -307,18 +304,14 @@ impl GitHubApp {
             "{}/app/installations/{installation}/access_tokens",
             self.api
         );
-        let response = self
+        let request = self
             .client
             .post(&url)
             .bearer_auth(self.jwt()?)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", API_VERSION)
-            .json(&json!({ "repositories": [repo], "permissions": permissions }))
-            .send()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        let refused = response.status().as_u16();
-        let minted: Minted = match read(response, || {
+            .json(&json!({ "repositories": [repo], "permissions": permissions }));
+        let minted: Minted = match read(request, || {
             format!("the app's installation {installation} gave no token for `{owner}/{repo}`")
         })
         .await
@@ -327,7 +320,13 @@ impl GitHubApp {
             Err(e) => {
                 // Uninstalled, suspended, or the repo taken off it: ask
                 // again next time instead of trusting the cache.
-                if matches!(refused, 401 | 403 | 404 | 422) {
+                if matches!(
+                    e,
+                    PrError::GitHub {
+                        status: 401 | 403 | 404 | 422,
+                        ..
+                    }
+                ) {
                     self.forget(owner, repo);
                 }
                 return Err(e);
@@ -351,26 +350,25 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// The reply as `T`, or an error that says `what` with GitHub's status and
 /// message, never the request's credentials.
 async fn read<T: serde::de::DeserializeOwned>(
-    response: reqwest::Response,
+    request: reqwest::RequestBuilder,
     what: impl FnOnce() -> String,
 ) -> Result<T, PrError> {
-    let status = response.status();
-    let text = response
-        .text()
+    let answer = crate::http::exchange(request, crate::http::Keep::Whole)
         .await
-        .map_err(|e| PrError::Http(e.to_string()))?;
-    if !status.is_success() {
+        .map_err(crate::github::failed)?;
+    let (status, text) = (answer.status, answer.text);
+    if !(200..300).contains(&status) {
         let message = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
             .and_then(|v| v["message"].as_str().map(str::to_owned))
             .unwrap_or_else(|| text.chars().take(200).collect());
         return Err(PrError::GitHub {
-            status: status.as_u16(),
+            status,
             message: format!("{}: {message}", what()),
         });
     }
     serde_json::from_str(&text).map_err(|e| PrError::GitHub {
-        status: status.as_u16(),
+        status,
         message: format!("{}: unexpected reply: {e}", what()),
     })
 }

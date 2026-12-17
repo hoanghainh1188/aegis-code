@@ -188,9 +188,9 @@ impl GitLab {
         let mut failed = Vec::new();
         for job in jobs.into_iter().take(MAX_JOBS) {
             let log = self
-                .text(get.clone(), &format!("jobs/{}/trace", job.id), None)
+                .log(&format!("jobs/{}/trace", job.id))
                 .await
-                .map(|(_, text)| tail(&text, LOG_TAIL_CHARS))
+                .map(|text| tail(&text, LOG_TAIL_CHARS))
                 .unwrap_or_default();
             failed.push(FailedJob {
                 steps: job.stage.into_iter().collect(),

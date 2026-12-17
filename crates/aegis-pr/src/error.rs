@@ -38,3 +38,57 @@ pub enum PrError {
     #[error("Azure DevOps API {status}: {message}")]
     AzureDevOps { status: u16, message: String },
 }
+
+impl PrError {
+    /// Whether the forge was out of reach or turned the request away for
+    /// now (no answer, 429, or a 5xx), on any forge (#870): what a job
+    /// waits out with a backoff instead of failing on.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Http(_) => true,
+            Self::GitHub { status, .. }
+            | Self::GitLab { status, .. }
+            | Self::Bitbucket { status, .. }
+            | Self::AzureDevOps { status, .. } => *status == 0 || *status == 429 || *status >= 500,
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #870: a 429 or a 5xx is for now on every forge alike.
+    #[test]
+    fn every_forge_is_transient_alike() {
+        let forges: [fn(u16) -> PrError; 4] = [
+            |status| PrError::GitHub {
+                status,
+                message: String::new(),
+            },
+            |status| PrError::GitLab {
+                status,
+                message: String::new(),
+            },
+            |status| PrError::Bitbucket {
+                status,
+                message: String::new(),
+            },
+            |status| PrError::AzureDevOps {
+                status,
+                message: String::new(),
+            },
+        ];
+        for forge in forges {
+            for status in [0, 429, 500, 502, 503, 504] {
+                assert!(forge(status).is_transient(), "{}", forge(status));
+            }
+            for status in [400, 401, 403, 404, 409, 422] {
+                assert!(!forge(status).is_transient(), "{}", forge(status));
+            }
+        }
+        assert!(PrError::Http("down".into()).is_transient());
+        assert!(!PrError::App("not installed".into()).is_transient());
+    }
+}

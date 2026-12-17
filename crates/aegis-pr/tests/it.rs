@@ -6,6 +6,7 @@ mod azure;
 mod azure_live;
 mod bitbucket;
 mod bitbucket_dc;
+mod forge_http;
 mod hooks;
 mod publish;
 mod review_pages;
