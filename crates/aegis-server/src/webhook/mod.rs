@@ -58,6 +58,7 @@
 
 mod deliver;
 mod events;
+mod forges;
 mod installation;
 mod notify;
 mod review;
@@ -479,52 +480,22 @@ async fn read(
 }
 
 async fn github(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> Response {
-    let body = match read(&hooks, &headers, body, "x-github-delivery").await {
-        Ok(body) => body,
+    let delivery = match forges::admitted(&hooks, &forges::GITHUB, &headers, body).await {
+        Ok(delivery) => delivery,
         Err(refusal) => return refusal.into_response(),
     };
-    let signature = header(&headers, "x-hub-signature-256");
-    let mut secrets_named = vec![(GITHUB_SECRET_ENV, Via::RepoWebhook)];
-    if let Some(app) = &hooks.config.app {
-        secrets_named.push((app.webhook_secret_env(), Via::App));
-    }
-    let admitted = admit(
-        &hooks,
-        WebhookSource::Github,
-        &secrets_named,
-        |s| verify::github(s.expose().as_bytes(), &body, signature),
-        &headers,
-        "x-github-delivery",
-        "x-github-event",
-    )
-    .await;
-    let (id, event, via) = match admitted {
-        Ok(admitted) => admitted,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let handled = if installation::is_event(event) {
-        installation::handle(&hooks, via, id, event, &body).await
-    } else if event == "ping" {
-        // Sent by GitHub when the webhook is made (#331): the way is open.
-        Handled::new(
-            answer(StatusCode::OK, json!({ "status": "pong" })),
-            WebhookOutcome::Ping,
-            None,
-            None,
-        )
-    } else {
-        let wanted = events::github(event, &body, &hooks.config.label);
-        deliver(
-            &hooks,
-            DeliveryMeta {
-                source: WebhookSource::Github,
-                via: Some(via),
-                delivery: id,
-                event,
-            },
-            wanted,
-        )
-        .await
+    let forges::Admitted {
+        body,
+        id,
+        event,
+        via,
+    } = delivery;
+    let handled = match via {
+        // The App's own events: installed, uninstalled, repos added.
+        Some(via) if installation::is_event(event) => {
+            installation::handle(&hooks, via, id, event, &body).await
+        }
+        _ => forges::answer_event(&hooks, &forges::GITHUB.events, via, id, event, &body).await,
     };
     handled
         .log(&hooks, WebhookSource::Github, id, event, &body)
@@ -532,140 +503,24 @@ async fn github(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> R
 }
 
 async fn gitlab(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> Response {
-    let body = match read(&hooks, &headers, body, "x-gitlab-event-uuid").await {
-        Ok(body) => body,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let token = header(&headers, "x-gitlab-token");
-    let admitted = admit(
-        &hooks,
-        WebhookSource::Gitlab,
-        &[(GITLAB_TOKEN_ENV, ())],
-        |s| verify::gitlab(s.expose().as_bytes(), token),
-        &headers,
-        "x-gitlab-event-uuid",
-        "x-gitlab-event",
-    )
-    .await;
-    let (id, event, ()) = match admitted {
-        Ok(admitted) => admitted,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let wanted = events::gitlab(event, &body, &hooks.config.label);
-    let handled = deliver(
-        &hooks,
-        DeliveryMeta {
-            source: WebhookSource::Gitlab,
-            via: None,
-            delivery: id,
-            event,
-        },
-        wanted,
-    )
-    .await;
-    handled
-        .log(&hooks, WebhookSource::Gitlab, id, event, &body)
-        .await
+    forges::handle(&hooks, &forges::GITLAB, &headers, body).await
 }
 
 async fn bitbucket(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> Response {
-    let body = match read(&hooks, &headers, body, "x-request-uuid").await {
-        Ok(body) => body,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let signature = header(&headers, "x-hub-signature");
-    let admitted = admit(
-        &hooks,
-        WebhookSource::Bitbucket,
-        &[(BITBUCKET_SECRET_ENV, ())],
-        |s| verify::github(s.expose().as_bytes(), &body, signature),
-        &headers,
-        "x-request-uuid",
-        "x-event-key",
-    )
-    .await;
-    let (id, event, ()) = match admitted {
-        Ok(admitted) => admitted,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let handled = if event == "diagnostics:ping" {
-        // Sent by Bitbucket's "Test connection": the way is open.
-        Handled::new(
-            answer(StatusCode::OK, json!({ "status": "pong" })),
-            WebhookOutcome::Ping,
-            None,
-            None,
-        )
-    } else {
-        let wanted = events::bitbucket(event, &body);
-        deliver(
-            &hooks,
-            DeliveryMeta {
-                source: WebhookSource::Bitbucket,
-                via: None,
-                delivery: id,
-                event,
-            },
-            wanted,
-        )
-        .await
-    };
-    handled
-        .log(&hooks, WebhookSource::Bitbucket, id, event, &body)
-        .await
+    forges::handle(&hooks, &forges::BITBUCKET, &headers, body).await
 }
 
 async fn bitbucket_dc(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> Response {
-    let body = match read(&hooks, &headers, body, "x-request-id").await {
-        Ok(body) => body,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let signature = header(&headers, "x-hub-signature");
-    let admitted = admit(
-        &hooks,
-        WebhookSource::BitbucketDc,
-        &[(BITBUCKET_DC_SECRET_ENV, ())],
-        |s| verify::github(s.expose().as_bytes(), &body, signature),
-        &headers,
-        "x-request-id",
-        "x-event-key",
-    )
-    .await;
-    let (id, event, ()) = match admitted {
-        Ok(admitted) => admitted,
-        Err(refusal) => return refusal.into_response(),
-    };
-    let handled = if event == "diagnostics:ping" {
-        // Sent by the webhook's "Test connection": the way is open.
-        Handled::new(
-            answer(StatusCode::OK, json!({ "status": "pong" })),
-            WebhookOutcome::Ping,
-            None,
-            None,
-        )
-    } else {
-        let wanted = events::bitbucket_dc(event, &body);
-        deliver(
-            &hooks,
-            DeliveryMeta {
-                source: WebhookSource::BitbucketDc,
-                via: None,
-                delivery: id,
-                event,
-            },
-            wanted,
-        )
-        .await
-    };
-    handled
-        .log(&hooks, WebhookSource::BitbucketDc, id, event, &body)
-        .await
+    forges::handle(&hooks, &forges::BITBUCKET_DC, &headers, body).await
 }
 
 /// The custom header an Azure DevOps service hook may send the secret in,
 /// instead of Basic auth (#636).
 pub const AZURE_DEVOPS_SECRET_HEADER: &str = "x-aegis-webhook-secret";
 
+/// Azure DevOps names a delivery and its event in the body, not in
+/// headers (#636): read once the sender is verified, the rest as every
+/// forge's ([`forges::answer_event`]).
 async fn azure_devops(State(hooks): State<Hooks>, headers: HeaderMap, body: Body) -> Response {
     let body = match read(&hooks, &headers, body, "x-vss-activityid").await {
         Ok(body) => body,
@@ -676,14 +531,13 @@ async fn azure_devops(State(hooks): State<Hooks>, headers: HeaderMap, body: Body
     let verified = verify_delivery(
         &hooks,
         WebhookSource::AzureDevops,
-        &[(AZURE_DEVOPS_SECRET_ENV, ())],
+        &forges::AZURE_DEVOPS_SECRETS,
         |s| verify::azure_devops(s.expose().as_bytes(), authorization, custom),
     )
     .await;
     if let Err(refusal) = verified {
         return refusal.into_response();
     }
-    // A service hook names its delivery and event in the body.
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Named {
@@ -706,29 +560,8 @@ async fn azure_devops(State(hooks): State<Hooks>, headers: HeaderMap, body: Body
         .into_response();
     }
     let (id, event) = (named.id.as_str(), named.event_type.as_str());
-    let handled = if event == "service.hook.test" {
-        // Sent by the subscription's "Test": the way is open.
-        Handled::new(
-            answer(StatusCode::OK, json!({ "status": "pong" })),
-            WebhookOutcome::Ping,
-            None,
-            None,
-        )
-    } else {
-        let wanted = events::azure_devops(event, &body);
-        deliver(
-            &hooks,
-            DeliveryMeta {
-                source: WebhookSource::AzureDevops,
-                via: None,
-                delivery: id,
-                event,
-            },
-            wanted,
-        )
+    forges::answer_event(&hooks, &forges::AZURE_DEVOPS, None, id, event, &body)
         .await
-    };
-    handled
         .log(&hooks, WebhookSource::AzureDevops, id, event, &body)
         .await
 }
