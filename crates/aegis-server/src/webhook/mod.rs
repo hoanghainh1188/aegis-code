@@ -937,8 +937,16 @@ async fn pushed(
             Some(repo.id),
         );
     }
-    if crate::memory_sync::sources_of(repo).is_none() {
-        return ignored_in(delivery, "the repo names no memory sources", Some(repo.id));
+    match crate::memory_sync::sources_of(repo) {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return ignored_in(delivery, "the repo names no memory sources", Some(repo.id));
+        }
+        Err(why) => {
+            tracing::warn!(repo = %repo.slug, error = %why, "memory not synced");
+            let why = format!("the repo's memory sources do not read: {}", why.error);
+            return ignored_in(delivery, &why, Some(repo.id));
+        }
     }
     let Some(sync) = hooks.config.memory_sync() else {
         return ignored_in(
@@ -1389,7 +1397,7 @@ async fn design_gate(
             }),
         },
         GateCommand::Revise(feedback) => {
-            let cap = crate::feature_gate::max_revisions(&repo.config);
+            let cap = crate::feature_gate::max_revisions(repo);
             hooks
                 .store
                 .revise_job_by(plan.id, feedback, cap, &actor)

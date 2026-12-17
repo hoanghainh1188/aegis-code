@@ -20,13 +20,13 @@ pub struct MemorySync {
     pub app: Option<Arc<AppHandle>>,
 }
 
-/// The repo's `[memory_sources]`; `None` when it names none, or its
-/// settings do not read.
-pub fn sources_of(repo: &Repo) -> Option<aegis_lifecycle::MemorySources> {
-    serde_json::from_value::<RepoSettings>(repo.config.clone())
-        .ok()
-        .map(|s| s.memory_sources)
-        .filter(|s| !s.is_empty())
+/// The repo's `[memory_sources]`: `None` when it names none, an error
+/// when they do not read (#878), not taken for "none" any more.
+pub fn sources_of(
+    repo: &Repo,
+) -> Result<Option<aegis_lifecycle::MemorySources>, crate::repo_settings::Unreadable> {
+    crate::repo_settings::part::<aegis_lifecycle::MemorySources>(repo, &["memory_sources"])
+        .map(|sources| sources.filter(|s| !s.is_empty()))
 }
 
 fn entry(repo: &Repo, m: SyncedMemory) -> NewRepoMemory {
@@ -84,8 +84,13 @@ impl MemorySync {
     /// [`Self::sync`] off the caller, when `repo` names sources; the
     /// outcome goes to the log.
     pub fn sync_in_background(&self, store: &Store, repo: &Repo) {
-        if sources_of(repo).is_none() {
-            return;
+        match sources_of(repo) {
+            Ok(Some(_)) => {}
+            Ok(None) => return,
+            Err(why) => {
+                tracing::warn!(repo = %repo.slug, error = %why, "memory not synced");
+                return;
+            }
         }
         let (this, store, repo) = (self.clone(), store.clone(), repo.clone());
         tokio::spawn(async move {

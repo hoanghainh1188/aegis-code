@@ -396,6 +396,14 @@ async fn only_a_push_to_the_default_branch_of_a_repo_with_sources_syncs() {
     )
     .await;
     registered(s, "lab", "https://gitlab.com/acme/lab", settings(sources())).await;
+    // A misspelt key (#878): said, not taken for "no memory sources".
+    registered(
+        s,
+        "typo",
+        "https://github.com/acme/typo",
+        settings(json!({ "runbook": ["docs/*.md"] })),
+    )
+    .await;
     let app = router(s.clone(), hooks());
 
     let (status, body) = github_push(&app, "d-1", "refs/heads/main", "docs").await;
@@ -406,6 +414,12 @@ async fn only_a_push_to_the_default_branch_of_a_repo_with_sources_syncs() {
         ("d-2", "refs/heads/agent/x", "docs", "another branch"),
         ("d-3", "refs/tags/v1", "docs", "tag"),
         ("d-4", "refs/heads/main", "plain", "no memory sources"),
+        (
+            "d-5",
+            "refs/heads/main",
+            "typo",
+            "memory sources do not read",
+        ),
     ] {
         let (status, body) = github_push(&app, delivery, pushed, repo).await;
         assert_eq!(status, StatusCode::OK, "{body}");

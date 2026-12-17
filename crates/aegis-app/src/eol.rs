@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use aegis_lang::{
@@ -297,18 +297,31 @@ impl EolService {
             {
                 continue;
             }
-            let Ok(run_cfg) = modes.run_config(&repo) else {
-                continue;
+            let run_cfg = match modes.run_config(&repo) {
+                Ok(run_cfg) => run_cfg,
+                Err(e) => {
+                    tracing::warn!(repo = %repo.slug, error = %e, "EOL scan skips the repo: its settings do not read");
+                    continue;
+                }
             };
             let path = run_cfg.repo.path;
             if !path.exists() {
+                tracing::debug!(repo = %repo.slug, path = %path.display(), "EOL scan skips the repo: not cloned yet");
                 continue;
             }
             let lang = run_cfg.repo.language;
             let branch = repo.default_branch.clone();
-            let comps = tokio::task::spawn_blocking(move || scan_repo_path(&path, &branch, lang))
-                .await
-                .unwrap_or_default();
+            let comps = match tokio::task::spawn_blocking(move || {
+                scan_repo_path(&path, &branch, lang)
+            })
+            .await
+            {
+                Ok(comps) => comps,
+                Err(e) => {
+                    tracing::warn!(repo = %repo.slug, error = %e, "EOL scan of the repo failed; it is left out of the report");
+                    continue;
+                }
+            };
             for c in &comps {
                 products_needed.insert(c.product.to_ascii_lowercase());
             }
@@ -356,10 +369,13 @@ impl EolService {
         let source = source.trim();
         if source.starts_with("http://") || source.starts_with("https://") {
             let base = source.trim_end_matches('/');
-            let client = reqwest::Client::builder()
-                .timeout(HTTP_TIMEOUT)
-                .build()
-                .ok();
+            let client = match reqwest::Client::builder().timeout(HTTP_TIMEOUT).build() {
+                Ok(client) => Some(client),
+                Err(e) => {
+                    tracing::warn!(error = %e, "no HTTP client for the EOL source; only cached and built-in data are used");
+                    None
+                }
+            };
             for product in products {
                 if let Some(body) = self.fetch_product(client.as_ref(), base, product).await
                     && let Err(e) = catalog.insert_product_json(product, &body)
@@ -370,21 +386,33 @@ impl EolService {
             return catalog;
         }
         let path = Path::new(source);
-        if path.is_dir() {
+        if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_dir()) {
             for product in products {
                 let file = path.join(format!("{product}.json"));
-                if let Ok(body) = std::fs::read_to_string(&file)
-                    && let Err(e) = catalog.insert_product_json(product, &body)
-                {
-                    tracing::warn!(file = %file.display(), error = %e, "ignoring invalid EOL file");
+                match tokio::fs::read_to_string(&file).await {
+                    Ok(body) => {
+                        if let Err(e) = catalog.insert_product_json(product, &body) {
+                            tracing::warn!(file = %file.display(), error = %e, "ignoring invalid EOL file");
+                        }
+                    }
+                    // A product the source has no file for: the built-in data.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        tracing::warn!(file = %file.display(), error = %e, "EOL file does not read; using the built-in data");
+                    }
                 }
             }
-        } else if let Ok(body) = std::fs::read_to_string(path) {
-            match EolCatalog::from_json(&body) {
+            return catalog;
+        }
+        match tokio::fs::read_to_string(path).await {
+            Ok(body) => match EolCatalog::from_json(&body) {
                 Ok(override_cat) => catalog.merge(override_cat),
                 Err(e) => {
                     tracing::warn!(file = %path.display(), error = %e, "ignoring invalid EOL catalog file");
                 }
+            },
+            Err(e) => {
+                tracing::warn!(file = %path.display(), error = %e, "EOL source does not read; using the built-in catalog");
             }
         }
         catalog
@@ -397,7 +425,7 @@ impl EolService {
         product: &str,
     ) -> Option<String> {
         {
-            let guard = self.cache.lock().unwrap();
+            let guard = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((at, body)) = guard.fetched.get(product)
                 && at.elapsed() < HTTP_CACHE_TTL
             {
@@ -409,16 +437,22 @@ impl EolService {
         let resp = match client.get(&url).send().await {
             Ok(r) if r.status().is_success() => r,
             Ok(r) => {
-                tracing::debug!(url, status = %r.status(), "EOL source returned non-200");
+                tracing::warn!(url, status = %r.status(), "EOL source answered with an error; using the built-in data");
                 return None;
             }
             Err(e) => {
-                tracing::debug!(url, error = %e, "EOL source fetch failed; using fallback");
+                tracing::warn!(url, error = %e, "EOL source fetch failed; using the built-in data");
                 return None;
             }
         };
-        let body = resp.text().await.ok()?;
-        let mut guard = self.cache.lock().unwrap();
+        let body = match resp.text().await {
+            Ok(body) => body,
+            Err(e) => {
+                tracing::warn!(url, error = %e, "EOL source answer does not read; using the built-in data");
+                return None;
+            }
+        };
+        let mut guard = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         guard
             .fetched
             .insert(product.to_owned(), (Instant::now(), body.clone()));
