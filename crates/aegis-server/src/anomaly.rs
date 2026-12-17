@@ -81,14 +81,16 @@ pub enum ReportTo {
     Github,
 }
 
-/// Where `repo`'s spike reports go; the dashboard when its settings say
-/// nothing or cannot be read.
+/// Where `repo`'s spike reports go: the dashboard when its settings say
+/// nothing, and, with a warning, when `apm_anomaly.report_to` does not
+/// read (#878): nothing is posted on the repo that it did not ask for.
 pub fn report_to(repo: &Repo) -> ReportTo {
-    repo.config
-        .get("apm_anomaly")
-        .and_then(|v| v.get("report_to"))
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default()
+    let to = crate::repo_settings::part::<ReportTo>(repo, &["apm_anomaly", "report_to"]);
+    crate::repo_settings::or_warn(
+        to.map(Option::unwrap_or_default),
+        ReportTo::Dashboard,
+        "the spike's report stays on the dashboard",
+    )
 }
 
 fn default_every_s() -> u64 {

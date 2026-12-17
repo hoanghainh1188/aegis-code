@@ -12,7 +12,7 @@ pub mod api;
 // still name them.
 pub use aegis_app::{
     auth, campaign, eol, feature_gate, github_app, memory, memory_learn, memory_sync, metrics,
-    pause_all, repo_cli, repo_issue, runner, upgrade_job, when,
+    pause_all, repo_cli, repo_issue, repo_settings, runner, upgrade_job, when,
 };
 pub use aegis_web::{self as web, pilot_report, t};
 

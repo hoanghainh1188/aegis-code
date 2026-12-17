@@ -625,7 +625,7 @@ async fn revise_job(
         .repo(job.repo_id)
         .await?
         .ok_or_else(|| ApiError::invalid("the job's repo is gone"))?;
-    let cap = crate::feature_gate::max_revisions(&repo.config);
+    let cap = crate::feature_gate::max_revisions(&repo);
     let (job, _) = store
         .revise_job_by(job.id, &body.feedback, cap, &access.actor)
         .await?;

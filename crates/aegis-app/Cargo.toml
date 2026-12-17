@@ -31,3 +31,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 aegis-store = { path = "../aegis-store", features = ["testing"] }
+tracing-subscriber = { workspace = true, features = ["fmt", "std"] }

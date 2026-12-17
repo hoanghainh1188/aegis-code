@@ -18,6 +18,7 @@ pub mod metrics;
 pub mod pause_all;
 pub mod repo_cli;
 pub mod repo_issue;
+pub mod repo_settings;
 pub mod runner;
 pub mod upgrade_job;
 pub mod when;

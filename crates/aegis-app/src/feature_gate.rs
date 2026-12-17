@@ -4,20 +4,19 @@
 //! (#678).
 
 use aegis_lifecycle::{FeatureDeliveryMode, FeatureLane, FeaturePlan};
-use aegis_store::{Actor, DeliveryMode, Job, JobId, PlannedJob, Store, StoreError};
+use aegis_store::{Actor, DeliveryMode, Job, JobId, PlannedJob, Repo, Store, StoreError};
 
-/// How many revisions of a plan the repo allows (`[feature_lane]
-/// max_revisions`), from its settings; the lane's default when unset or
-/// unreadable.
-pub fn max_revisions(config: &serde_json::Value) -> u32 {
-    #[derive(serde::Deserialize)]
-    struct Partial {
-        #[serde(default)]
-        feature_lane: FeatureLane,
-    }
-    serde_json::from_value::<Partial>(config.clone())
-        .map(|p| p.feature_lane.max_revisions)
-        .unwrap_or_else(|_| FeatureLane::default().max_revisions)
+/// How many revisions of a plan `repo` allows (`[feature_lane]
+/// max_revisions`): the lane's default when unset, and, with a warning,
+/// when `[feature_lane]` does not read (#878).
+pub fn max_revisions(repo: &Repo) -> u32 {
+    let default = FeatureLane::default().max_revisions;
+    let lane = crate::repo_settings::part::<FeatureLane>(repo, &["feature_lane"]);
+    crate::repo_settings::or_warn(
+        lane.map(|lane| lane.map_or(default, |lane| lane.max_revisions)),
+        default,
+        &format!("a plan gets the default {default} revisions"),
+    )
 }
 
 /// A delivery mode as a person writes it, `integration_pr` or
@@ -215,7 +214,20 @@ mod tests {
 
     #[test]
     fn the_cap_comes_from_the_repo_s_settings() {
-        let cap = |config: serde_json::Value| max_revisions(&config);
+        let cap = |config: serde_json::Value| {
+            max_revisions(&Repo {
+                id: aegis_store::RepoId(1),
+                slug: "r".into(),
+                url: String::new(),
+                default_branch: "main".into(),
+                language: "rust".into(),
+                mode: aegis_store::ModeName::POC,
+                max_concurrent_jobs: 1,
+                config,
+                created_at: time::OffsetDateTime::UNIX_EPOCH,
+                tenant_id: aegis_store::TenantId::DEFAULT,
+            })
+        };
         assert_eq!(cap(serde_json::json!({})), 3);
         assert_eq!(
             cap(serde_json::json!({ "feature_lane": { "enabled": true, "max_revisions": 1 } })),

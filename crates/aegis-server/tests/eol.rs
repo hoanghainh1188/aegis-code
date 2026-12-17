@@ -451,3 +451,82 @@ async fn an_approved_major_upgrade_on_a_repo_without_recipes_is_refused() {
         .unwrap();
     assert!(jobs.items.is_empty(), "{:?}", jobs.items);
 }
+
+/// What the log got while the returned guard lived, on this thread.
+#[derive(Clone, Default)]
+struct Logged(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logged {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logged {
+    fn start(&self) -> tracing::subscriber::DefaultGuard {
+        let out = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || out.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// #878: a source that does not read and a repo whose settings do not
+/// read still give a report, from the built-in catalog and without that
+/// repo, but neither is passed over without a warning.
+#[tokio::test]
+async fn a_broken_eol_source_or_repo_is_warned_about_not_silently_skipped() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    let tmp = scratch("warned");
+    s.create_repo(&NewRepo {
+        slug: "broken-settings".into(),
+        url: "https://example.com/acme/broken.git".into(),
+        default_branch: "main".into(),
+        language: "typescript".into(),
+        mode: ModeName::POC,
+        max_concurrent_jobs: 1,
+        config: json!({ "not_a_setting": 1 }),
+    })
+    .await
+    .unwrap();
+    let service = aegis_server::eol::EolService::new(EolSection {
+        source: Some(tmp.0.join("missing-catalog.json").display().to_string()),
+        warn_days: 180,
+    });
+
+    let log = Logged::default();
+    let report = {
+        let _guard = log.start();
+        service
+            .report_on(
+                s,
+                &modes(&tmp.0),
+                None,
+                YmdDate::parse("2026-12-17").unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+    assert!(report.contracts.is_empty(), "{report:?}");
+    let log = log.text();
+    assert!(
+        log.contains("broken-settings") && log.contains("EOL scan skips the repo"),
+        "{log}"
+    );
+    assert!(
+        log.contains("missing-catalog.json") && log.contains("EOL source does not read"),
+        "{log}"
+    );
+    db.drop().await;
+}
