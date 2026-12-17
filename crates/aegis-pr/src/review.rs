@@ -161,10 +161,10 @@ impl GitHub {
     /// first, of people of the repo (see the module).
     pub async fn review_notes(&self, number: u64) -> Result<Vec<ReviewNote>, PrError> {
         let mut notes = Vec::new();
-        let reviews: Vec<Note> = parse(
-            self.get(&format!("pulls/{number}/reviews?per_page=100"))
+        let reviews: Vec<Note> = parse(serde_json::Value::Array(
+            self.get_pages(&format!("pulls/{number}/reviews?per_page=100"))
                 .await?,
-        )?;
+        ))?;
         notes.extend(
             reviews
                 .into_iter()
@@ -178,10 +178,10 @@ impl GitHub {
                     created_at: n.created_at.unwrap_or_default(),
                 }),
         );
-        let lines: Vec<Note> = parse(
-            self.get(&format!("pulls/{number}/comments?per_page=100"))
+        let lines: Vec<Note> = parse(serde_json::Value::Array(
+            self.get_pages(&format!("pulls/{number}/comments?per_page=100"))
                 .await?,
-        )?;
+        ))?;
         notes.extend(
             lines
                 .into_iter()
@@ -196,10 +196,10 @@ impl GitHub {
                     created_at: n.created_at.unwrap_or_default(),
                 }),
         );
-        let comments: Vec<Note> = parse(
-            self.get(&format!("issues/{number}/comments?per_page=100"))
+        let comments: Vec<Note> = parse(serde_json::Value::Array(
+            self.get_pages(&format!("issues/{number}/comments?per_page=100"))
                 .await?,
-        )?;
+        ))?;
         notes.extend(
             comments
                 .into_iter()
@@ -316,12 +316,12 @@ impl GitLab {
     /// The notes on MR `iid`, oldest first, of its Developers and above
     /// (see the module): a note on a line of the diff is a line note.
     pub async fn merge_request_notes(&self, iid: u64) -> Result<Vec<ReviewNote>, PrError> {
+        // Newest first, so that a long thread loses its oldest notes, not
+        // the newest (#869); put back in order below.
         let notes: Vec<GitLabNote> = self
-            .call(
-                reqwest::Method::GET,
-                &format!("merge_requests/{iid}/notes?sort=asc&order_by=created_at&per_page=100"),
-                None,
-            )
+            .pages(&format!(
+                "merge_requests/{iid}/notes?sort=desc&order_by=created_at&per_page=100"
+            ))
             .await?;
         let mut access = std::collections::BTreeMap::new();
         let mut kept = Vec::new();
@@ -361,6 +361,7 @@ impl GitLab {
                 created_at: note.created_at,
             });
         }
+        kept.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         let drop = kept.len().saturating_sub(MAX_NOTES);
         Ok(kept.split_off(drop))
     }

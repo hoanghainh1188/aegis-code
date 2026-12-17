@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::PrError;
-use crate::github::{checked_api, plain_name};
+use crate::github::{MAX_PAGES, checked_api, plain_name};
 
 /// A request to GitLab still running after this long fails.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -200,12 +200,49 @@ impl GitLab {
         self.send(method, &url, body).await
     }
 
+    /// The items of the listing at `path`, page after page as
+    /// `X-Next-Page` says, at most [`MAX_PAGES`] (#869).
+    pub(crate) async fn pages<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+    ) -> Result<Vec<T>, PrError> {
+        let url = format!("{}/projects/{}/{path}", self.api, self.project);
+        let mut items = Vec::new();
+        let mut page = 1u32;
+        for _ in 0..MAX_PAGES {
+            let (status, text, next) = self
+                .send_paged(reqwest::Method::GET, &format!("{url}&page={page}"), None)
+                .await?;
+            let batch: Vec<T> = serde_json::from_str(&text).map_err(|e| PrError::GitLab {
+                status,
+                message: format!("unexpected reply: {e}"),
+            })?;
+            items.extend(batch);
+            match next.and_then(|n| n.trim().parse::<u32>().ok()) {
+                Some(n) if n > page => page = n,
+                _ => break,
+            }
+        }
+        Ok(items)
+    }
+
     async fn send(
         &self,
         method: reqwest::Method,
         url: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, String), PrError> {
+        let (status, text, _) = self.send_paged(method, url, body).await?;
+        Ok((status, text))
+    }
+
+    /// [`GitLab::send`], with the reply's `X-Next-Page`.
+    async fn send_paged(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(u16, String, Option<String>), PrError> {
         let unreached = |e: reqwest::Error| PrError::GitLab {
             status: 0,
             message: e.to_string(),
@@ -219,6 +256,11 @@ impl GitLab {
         }
         let response = request.send().await.map_err(unreached)?;
         let status = response.status().as_u16();
+        let next = response
+            .headers()
+            .get("x-next-page")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let text = response.text().await.map_err(unreached)?;
         if !(200..300).contains(&status) {
             let message = serde_json::from_str::<ApiError>(&text)
@@ -229,7 +271,7 @@ impl GitLab {
                 .unwrap_or_else(|_| text.chars().take(200).collect());
             return Err(PrError::GitLab { status, message });
         }
-        Ok((status, text))
+        Ok((status, text, next))
     }
 }
 

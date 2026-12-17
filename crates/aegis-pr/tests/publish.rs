@@ -389,6 +389,16 @@ async fn review_edits_count_the_lines_after_the_agents_commit() {
         })))
         .mount(&server)
         .await;
+    // The head is the PR's own: the listing of commits stops at a page.
+    for (number, head) in [(12, "ccc"), (13, "aaa")] {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/me/typst/pulls/{number}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "head": { "sha": head } })),
+            )
+            .mount(&server)
+            .await;
+    }
     Mock::given(method("GET"))
         .and(path("/repos/me/typst/pulls/13/commits"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"sha": "aaa"}])))
