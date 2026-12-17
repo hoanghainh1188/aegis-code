@@ -166,7 +166,7 @@ async fn kpi_records_match_the_folded_ledger() {
     let s = &db.store;
     seed(s).await;
 
-    let got = s.kpi_records(None).await.unwrap();
+    let got = s.kpi_records(None, None).await.unwrap();
     let ledger = folded(s).await;
     assert_eq!(
         Kpi::from_records(got.iter().map(|r| &r.record)),
@@ -199,7 +199,7 @@ async fn kpi_records_within_repos_leave_the_rest_out() {
     let s = &db.store;
     let (typst, _) = seed(s).await;
 
-    let got = s.kpi_records(Some(&[typst])).await.unwrap();
+    let got = s.kpi_records(Some(&[typst]), None).await.unwrap();
     assert_eq!(
         keyed(&got),
         [
@@ -207,6 +207,86 @@ async fn kpi_records_within_repos_leave_the_rest_out() {
             ("TYPST-2".into(), Some("typst/Rust".into())),
         ]
     );
-    assert!(s.kpi_records(Some(&[])).await.unwrap().is_empty());
+    assert!(s.kpi_records(Some(&[]), None).await.unwrap().is_empty());
+    db.drop().await;
+}
+
+/// #877: a scope reads its jobs alone, and their records are the folded
+/// ones there too: the stale ones, and those of every repo.
+#[tokio::test]
+async fn kpi_records_in_a_scope_are_the_folded_ones() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    let (typst, scrapy) = seed(s).await;
+
+    let all = s.kpi_records(None, None).await.unwrap();
+    let scoped = s.kpi_records(Some(&[typst, scrapy]), None).await.unwrap();
+    let jobs: Vec<&KpiRecord> = all.iter().filter(|r| r.job.is_some()).collect();
+    assert_eq!(scoped.iter().collect::<Vec<_>>(), jobs);
+    db.drop().await;
+}
+
+/// #877: `since` leaves out the jobs created before it, and the runs
+/// outside jobs.
+#[tokio::test]
+async fn kpi_records_since_leave_older_jobs_out() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    seed(s).await;
+    let now = time::OffsetDateTime::now_utc();
+
+    let recent = s
+        .kpi_records(None, Some(now - time::Duration::hours(1)))
+        .await
+        .unwrap();
+    assert_eq!(
+        keyed(&recent),
+        [
+            ("SCRAPY-1".to_owned(), Some("scrapy/python".to_owned())),
+            ("SCRAPY-2".into(), Some("scrapy/python".into())),
+            ("TYPST-1".into(), Some("typst/Rust".into())),
+            ("TYPST-2".into(), Some("typst/Rust".into())),
+        ]
+    );
+    let later = s
+        .kpi_records(None, Some(now + time::Duration::hours(1)))
+        .await
+        .unwrap();
+    assert!(later.is_empty(), "{later:?}");
+    db.drop().await;
+}
+
+/// #877: the ledgers whose record is stale are read together, in pages,
+/// and each is folded from all of its own events.
+#[tokio::test]
+async fn stale_ledgers_are_read_in_one_go_across_pages() {
+    let Some(db) = test_db().await else { return };
+    let s = &db.store;
+    let typst = repo(s, "typst", "Rust").await;
+    job(s, typst, "typst-1").await;
+    job(s, typst, "typst-2").await;
+    // More events than a page holds, then its end; its record never saved.
+    let mut long: Vec<LedgerEvent> = (0..1_001).map(|_| call(0.001)).collect();
+    long.push(finished(Outcome::PrOpened));
+    ledger(s, "typst-1", &long, None).await;
+    ledger(
+        s,
+        "typst-2",
+        &[call(2.0), finished(Outcome::StoppedSteps)],
+        None,
+    )
+    .await;
+
+    for got in [
+        s.kpi_records(None, None).await.unwrap(),
+        s.kpi_records(Some(&[typst]), None).await.unwrap(),
+    ] {
+        let ledger = folded(s).await;
+        assert_eq!(
+            got.iter().map(|r| r.record.clone()).collect::<Vec<_>>(),
+            ledger
+        );
+        assert_eq!(got[0].record.model_calls, 1_001);
+    }
     db.drop().await;
 }

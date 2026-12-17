@@ -155,7 +155,8 @@ pub async fn dashboard_kpis_within(
     store: &Store,
     within: Option<&[RepoId]>,
 ) -> Result<Dashboard, WebError> {
-    let rows = store.kpi_records(within).await?;
+    // The totals are of all time: no `since` (#877).
+    let rows = store.kpi_records(within, None).await?;
     let (records, rounds) = fold_rounds(&rows);
     let jobs: BTreeMap<&str, &KpiJob> = rows
         .iter()

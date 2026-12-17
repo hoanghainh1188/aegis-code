@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ledger_key AS \"ledger_key!\", id, event FROM ledger_events\n                   WHERE ledger_key = ANY($1) AND (ledger_key, id) > ($2, $3)\n                   ORDER BY ledger_key, id LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ledger_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger_events",
+            "name": "ledger_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "event",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ledger_events",
+            "name": "event"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "89a1e4fc260ce0c4c591b6763f414cb75e6745fd97ec2fe8c4459eddc8588767"
+}
