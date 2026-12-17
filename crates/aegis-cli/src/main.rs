@@ -389,6 +389,7 @@ async fn main_inner(mut args: Args) -> Result<bool, String> {
             config_path: path.to_path_buf(),
             no_sandbox: args.no_sandbox,
             skip_baseline_tests: args.skip_tests,
+            cancel: cancel_on_ctrl_c(),
         };
         return check_repo::execute_check_repo(&opts).await;
     }
