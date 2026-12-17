@@ -601,6 +601,9 @@ where
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // What a killed run of an earlier process left on the daemon goes at
+    // this process's first use of it (#873).
+    aegis_gate::sweep_orphans_on_first_use();
     let mut raw_args = std::env::args().skip(1).peekable();
     if raw_args.peek().is_none() {
         banner::print_help();

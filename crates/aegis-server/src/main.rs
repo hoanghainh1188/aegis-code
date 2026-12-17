@@ -407,6 +407,9 @@ async fn main() -> ExitCode {
         eprintln!("aegis-server: logs: {e}");
         return ExitCode::FAILURE;
     }
+    // What a killed run of an earlier process left on the daemon goes at
+    // this process's first use of it (#873).
+    aegis_lifecycle::sweep_orphans_on_first_use();
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let ["--config", config, command, ..] =
         argv.iter().map(String::as_str).collect::<Vec<_>>()[..]

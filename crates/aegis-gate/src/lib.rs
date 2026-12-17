@@ -26,6 +26,7 @@ mod gate;
 mod git;
 mod golden_master;
 mod integrity;
+mod orphans;
 mod parts;
 mod report;
 mod sandbox;
@@ -48,11 +49,13 @@ pub use dbt_profile::DbtProfile;
 pub use dependency_policy::{
     DependencyPolicy, MajorUpgrade, ProposedDependency, Upgrade, same_package,
 };
+pub use docker::{CREATED_LABEL, OWNER_LABEL};
 pub use egress::{Egress, EgressSession};
 pub use error::GateError;
 pub use failures::{DID_NOT_FINISH, failing_tests, failing_tests_with};
 pub use gate::{AuditPolicy, FetchStep, GateRequest, ReferenceGroup, Repro, TestMode, run_gate};
 pub use git::changed_lines;
+pub use orphans::{ORPHAN_AGE, Swept, sweep_orphans, sweep_orphans_on_first_use};
 pub use parts::GatePart;
 pub use report::{
     GateReport, SidecarReport, Skip, StepName, StepReport, StepStatus, UpdatedReferences, tail,

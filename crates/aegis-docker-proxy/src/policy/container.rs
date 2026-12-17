@@ -9,7 +9,7 @@ use std::path::{Component, Path};
 use serde_json::{Map, Value, json};
 
 use super::json::{self, object};
-use super::{Policy, is_fetch_network, is_sidecar};
+use super::{Policy, is_fetch_network, is_sidecar, labels};
 
 /// Runtimes a sandbox may ask for: the default, and gVisor (#322).
 const RUNTIMES: &[&str] = &["", "runc", "runsc"];
@@ -29,6 +29,7 @@ const CONFIG_KEYS: &[&str] = &[
     "Entrypoint",
     "HostConfig",
     "NetworkingConfig",
+    "Labels",
 ];
 
 const HOST_KEYS: &[&str] = &[
@@ -119,6 +120,9 @@ impl Policy {
             json::string(&config, "WorkingDir")?.into(),
         );
         out.insert("HostConfig".into(), Value::Object(out_host));
+        if let Some(labels) = labels(&config)? {
+            out.insert("Labels".into(), labels);
+        }
         if let Some(endpoint) = endpoint {
             out.insert(
                 "NetworkingConfig".into(),

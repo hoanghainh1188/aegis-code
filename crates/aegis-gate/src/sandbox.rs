@@ -338,7 +338,8 @@ mod tests {
         );
         let text = argv.join(" ");
         for expected in [
-            "docker run --name n --network none --cap-drop ALL --security-opt no-new-privileges",
+            "docker run --name n --label aegis.owner=",
+            "--network none --cap-drop ALL --security-opt no-new-privileges",
             "--volume /jobs/7/repo:/work --workdir /work",
             "--volume /state/cache/registry:/usr/local/cargo/registry:ro",
             "--env GATE_X=1 --env SONAR_TOKEN aegis-sandbox-rust cargo test",

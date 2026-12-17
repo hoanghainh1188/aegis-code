@@ -78,11 +78,12 @@ impl Egress {
             proxy: format!("aegis-egress-{}-{n}", std::process::id()),
             proxy_url: String::new(),
         };
-        docker(
-            &self.docker,
-            &["network", "create", "--internal", &session.network],
-            CHANGE_TIMEOUT,
-        )?;
+        crate::orphans::sweep_once(&self.docker);
+        let labels = crate::docker::owner_labels();
+        let mut create = vec!["network", "create", "--internal"];
+        create.extend(labels.iter().map(String::as_str));
+        create.push(&session.network);
+        docker(&self.docker, &create, CHANGE_TIMEOUT)?;
         let allow = format!("AEGIS_ALLOW={}", self.allow.join(","));
         // The proxy reaches the outside on the default network and the
         // fetch container on the internal one. It only relays bytes.
@@ -93,6 +94,7 @@ impl Egress {
         // No `--rm`: a proxy that exits keeps its log for the error. The
         // session removes it.
         let mut args = vec!["run", "-d", "--name", &session.proxy];
+        args.extend(labels.iter().map(String::as_str));
         let confined = hardening.args("bridge");
         args.extend(confined.iter().map(String::as_str));
         args.extend([
@@ -263,12 +265,9 @@ impl EgressSession {
 
 impl Drop for EgressSession {
     fn drop(&mut self) {
-        let _ = docker(&self.docker, &["rm", "-f", &self.proxy], READ_TIMEOUT);
-        let _ = docker(
-            &self.docker,
-            &["network", "rm", &self.network],
-            READ_TIMEOUT,
-        );
+        // A failure is logged; a later process sweeps what is left (#873).
+        crate::sidecar::removed(&self.docker, &["rm", "-f", &self.proxy]);
+        crate::sidecar::removed(&self.docker, &["network", "rm", &self.network]);
     }
 }
 

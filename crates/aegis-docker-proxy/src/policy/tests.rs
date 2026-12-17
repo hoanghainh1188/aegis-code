@@ -704,3 +704,75 @@ fn networks_are_the_fetch_steps_internal_ones() {
     policy.check_network("aegis-fetch-1-0").unwrap();
     assert!(policy.check_network("bridge").is_err());
 }
+
+/// A process finds what a gone one left by its owner label (#873): the
+/// listings are allowed filtered on it alone.
+#[test]
+fn listing_is_allowed_only_on_the_owner_label() {
+    let filters = "filters=%7B%22label%22%3A%7B%22aegis.owner%22%3Atrue%7D%7D";
+    for (path, query) in [
+        ("/v1.56/containers/json", format!("all=1&{filters}")),
+        ("/v1.56/containers/json", filters.to_owned()),
+        ("/v1.56/networks", filters.to_owned()),
+    ] {
+        assert_eq!(route("GET", path, Some(&query)), Ok(Route::List), "{path}");
+    }
+    for (path, query) in [
+        ("/v1.56/containers/json", Some("all=1")),
+        ("/v1.56/networks", None),
+        // Another label, or the owner's with something else.
+        (
+            "/v1.56/containers/json",
+            Some("filters=%7B%22label%22%3A%7B%22com.x%22%3Atrue%7D%7D"),
+        ),
+        (
+            "/v1.56/networks",
+            Some(
+                "filters=%7B%22label%22%3A%7B%22aegis.owner%22%3Atrue%7D%2C%22name%22%3A%7B%22x%22%3Atrue%7D%7D",
+            ),
+        ),
+        (
+            "/v1.56/containers/json",
+            Some("size=1&filters=%7B%22label%22%3A%7B%22aegis.owner%22%3Atrue%7D%7D"),
+        ),
+    ] {
+        assert!(route("GET", path, query).is_err(), "{path} {query:?}");
+    }
+}
+
+/// Containers and networks keep the owner labels and no other (#873).
+#[test]
+fn the_owner_labels_are_kept_and_checked() {
+    let dirs = Dirs::new("labels");
+    let owner = json!({ OWNER_LABEL: "worker-0:12:345", CREATED_LABEL: "1797481194" });
+    let mut body = step(&dirs.tree());
+    body["Labels"] = owner.clone();
+    let out = dirs.policy().create("aegis-gate-1-0", &body).unwrap();
+    assert_eq!(out["Labels"], owner);
+    // No labels, or empty ones, send none.
+    body["Labels"] = json!({});
+    let out = dirs.policy().create("aegis-gate-1-0", &body).unwrap();
+    assert!(out.get("Labels").is_none());
+
+    let policy = Policy::default();
+    let net = json!({ "Name": SIDECAR_NET, "Driver": "bridge", "Internal": true, "Labels": owner });
+    assert_eq!(policy.network_create(&net).unwrap(), net);
+
+    for labels in [
+        json!({ "com.docker.compose.project": "x" }),
+        json!({ OWNER_LABEL: "worker-0" }),
+        json!({ OWNER_LABEL: "worker 0:1:2" }),
+        json!({ OWNER_LABEL: "worker-0:1:2", CREATED_LABEL: "soon" }),
+        json!([OWNER_LABEL]),
+    ] {
+        let mut body = step(&dirs.tree());
+        body["Labels"] = labels.clone();
+        assert!(
+            dirs.policy().create("aegis-gate-1-0", &body).is_err(),
+            "{labels}"
+        );
+        let mut net = net.clone();
+        net["Labels"] = labels.clone();
+        assert!(policy.network_create(&net).is_err(), "{labels}");
+    }
+}

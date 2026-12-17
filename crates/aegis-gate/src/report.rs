@@ -156,6 +156,9 @@ pub struct SidecarReport {
     pub reset_duration: Duration,
     /// Time spent tearing down sidecars and the internal network after the gate finished.
     pub teardown_duration: Duration,
+    /// Containers and networks the teardown could not remove (#873): each
+    /// is also logged, and a later process sweeps them.
+    pub cleanup_failures: u32,
 }
 
 impl SidecarReport {

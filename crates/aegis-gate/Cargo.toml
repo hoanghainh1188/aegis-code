@@ -16,6 +16,7 @@ reqwest = { workspace = true, features = ["json", "rustls", "blocking", "query"]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread"] }
