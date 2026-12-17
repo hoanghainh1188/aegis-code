@@ -104,6 +104,11 @@ const NON_TEXT: &str = "[non-text content omitted]";
 /// Shown when a tool returns no content at all.
 const NO_OUTPUT: &str = "[no output]";
 
+/// Bytes of a tool's output that go into the conversation (#875): as much
+/// as the ACI's own runs keep. A server may be a third party's or remote,
+/// and a huge reply would fill the context window in one turn.
+pub const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+
 /// Variables a server gets from this process; everything else comes from
 /// [`McpServerSpec::env`].
 pub const INHERITED_ENV: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"];
@@ -232,10 +237,24 @@ fn outcome(result: CallToolResult) -> ToolOutcome {
         content: if content.is_empty() {
             NO_OUTPUT.to_owned()
         } else {
-            content
+            capped(content, MAX_OUTPUT_BYTES)
         },
         is_error: result.is_error.unwrap_or(false),
     }
+}
+
+/// `text` cut to at most `max` bytes, on a character boundary, with a
+/// marker that says how many bytes were left out.
+fn capped(text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    let end = (0..=max)
+        .rev()
+        .find(|&i| text.is_char_boundary(i))
+        .unwrap_or(0);
+    let dropped = text.len() - end;
+    format!("{}\n[truncated {dropped} bytes]", &text[..end])
 }
 
 fn failure(content: String) -> ToolOutcome {
@@ -374,5 +393,41 @@ impl ToolExecutor for McpTools {
         };
         let (server, service) = &self.servers[index];
         self.call_on(server, service, name, input).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rmcp::model::ContentBlock;
+
+    use super::*;
+
+    /// #875: a reply past the cap is cut, on a character boundary, and
+    /// says how much was left out.
+    #[test]
+    fn a_huge_reply_is_cut_with_a_marker() {
+        // "é" is two bytes, so the cap falls inside a character.
+        let text = format!("a{}", "é".repeat(MAX_OUTPUT_BYTES));
+        let out = outcome(CallToolResult::success(vec![ContentBlock::text(
+            text.clone(),
+        )]));
+        let (kept, marker) = out.content.rsplit_once('\n').unwrap();
+        assert_eq!(kept.len(), MAX_OUTPUT_BYTES - 1);
+        assert!(text.starts_with(kept));
+        assert_eq!(
+            marker,
+            format!("[truncated {} bytes]", text.len() - kept.len())
+        );
+        assert!(!out.is_error);
+    }
+
+    #[test]
+    fn a_reply_within_the_cap_is_kept_whole() {
+        let text = "x".repeat(MAX_OUTPUT_BYTES);
+        let out = outcome(CallToolResult::error(vec![ContentBlock::text(
+            text.clone(),
+        )]));
+        assert_eq!(out.content, text);
+        assert!(out.is_error);
     }
 }
