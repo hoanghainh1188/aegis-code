@@ -800,9 +800,10 @@ impl AzureDevOps {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(|e| unreached(&e))?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| unreached(&e))?;
+        let answer = crate::http::exchange(request, crate::http::Keep::Whole)
+            .await
+            .map_err(azure_failed)?;
+        let (status, text) = (answer.status, answer.text);
         if !(200..300).contains(&status) {
             let message = serde_json::from_str::<ApiMessage>(&text)
                 .map(|e| e.message)
@@ -922,15 +923,14 @@ async fn issue_entra(
         .timeout(HTTP_TIMEOUT)
         .build()
         .map_err(|e| unreached(&e))?;
-    let response = client
+    let request = client
         .post(format!("{authority}/{tenant}/oauth2/v2.0/token"))
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(form.query().unwrap_or_default().to_owned())
-        .send()
+        .body(form.query().unwrap_or_default().to_owned());
+    let answer = crate::http::exchange(request, crate::http::Keep::Whole)
         .await
-        .map_err(|e| unreached(&e))?;
-    let status = response.status().as_u16();
-    let text = response.text().await.map_err(|e| unreached(&e))?;
+        .map_err(azure_failed)?;
+    let (status, text) = (answer.status, answer.text);
     if !(200..300).contains(&status) {
         let message = serde_json::from_str::<Refused>(&text)
             .map(|r| r.error_description)
@@ -967,6 +967,10 @@ pub fn azure_segment(name: &str) -> String {
 pub fn azure_unescaped(segment: &str) -> Option<String> {
     let name = segment.replace("%20", " ");
     azure_name(&name).then_some(name)
+}
+
+fn azure_failed(e: crate::http::Failed) -> PrError {
+    e.into_forge(|status, message| PrError::AzureDevOps { status, message })
 }
 
 fn unreached(e: &reqwest::Error) -> PrError {

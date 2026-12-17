@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::PrError;
 use crate::github::{MAX_PAGES, checked_api, plain_name};
+use crate::http::{self, Keep};
 
 /// A request to GitLab still running after this long fails.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -243,10 +244,26 @@ impl GitLab {
         url: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, String, Option<String>), PrError> {
-        let unreached = |e: reqwest::Error| PrError::GitLab {
-            status: 0,
-            message: e.to_string(),
-        };
+        self.exchange(method, url, body, Keep::Whole).await
+    }
+
+    /// A job's log at `path` (#253): its end, at most
+    /// [`crate::http::MAX_ANSWER_BYTES`].
+    pub(crate) async fn log(&self, path: &str) -> Result<String, PrError> {
+        let url = format!("{}/projects/{}/{path}", self.api, self.project);
+        let (_, text, _) = self
+            .exchange(reqwest::Method::GET, &url, None, Keep::Tail)
+            .await?;
+        Ok(text)
+    }
+
+    async fn exchange(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<&serde_json::Value>,
+        keep: Keep,
+    ) -> Result<(u16, String, Option<String>), PrError> {
         let mut request = self
             .client
             .request(method, url)
@@ -254,14 +271,16 @@ impl GitLab {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(unreached)?;
-        let status = response.status().as_u16();
-        let next = response
-            .headers()
+        let answer = http::exchange(request, keep)
+            .await
+            .map_err(|e| e.into_forge(|status, message| PrError::GitLab { status, message }))?;
+        let status = answer.status;
+        let next = answer
+            .headers
             .get("x-next-page")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let text = response.text().await.map_err(unreached)?;
+        let text = answer.text;
         if !(200..300).contains(&status) {
             let message = serde_json::from_str::<ApiError>(&text)
                 .map(|e| match e.message {

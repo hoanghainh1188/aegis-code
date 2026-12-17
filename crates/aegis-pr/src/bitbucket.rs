@@ -482,17 +482,14 @@ impl Bitbucket {
         url: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, String), PrError> {
-        let unreached = |e: reqwest::Error| PrError::Bitbucket {
-            status: 0,
-            message: e.without_url().to_string(),
-        };
         let mut request = self.client.request(method, url).bearer_auth(&self.token);
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(unreached)?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(unreached)?;
+        let answer = crate::http::exchange(request, crate::http::Keep::Whole)
+            .await
+            .map_err(|e| e.into_forge(|status, message| PrError::Bitbucket { status, message }))?;
+        let (status, text) = (answer.status, answer.text);
         if !(200..300).contains(&status) {
             let message = serde_json::from_str::<ApiError>(&text)
                 .map(|e| e.error.message)

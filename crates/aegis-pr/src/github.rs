@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::app::{TokenSource, TokenUse};
+use crate::http::{self, Answer, Failed, Keep};
 use crate::{AgentBranch, PrError, Remote};
 
 const API_VERSION: &str = "2022-11-28";
@@ -25,6 +26,29 @@ pub(crate) fn linked(header: &str, rel: &str) -> Option<String> {
             .any(|p| p.trim() == format!("rel=\"{rel}\""));
         let url = url.trim().strip_prefix('<')?.strip_suffix('>')?;
         named.then(|| url.to_owned())
+    })
+}
+
+/// A GitHub request that got no whole answer.
+pub(crate) fn failed(e: Failed) -> PrError {
+    e.into_forge(|status, message| match status {
+        0 => PrError::Http(message),
+        status => PrError::GitHub { status, message },
+    })
+}
+
+/// A JSON answer of GitHub as `T`, or its error.
+fn replied<T: serde::de::DeserializeOwned>(answer: Answer) -> Result<T, PrError> {
+    let Answer { status, text, .. } = answer;
+    if !(200..300).contains(&status) {
+        let message = serde_json::from_str::<ApiError>(&text)
+            .map(ApiError::text)
+            .unwrap_or_else(|_| text.chars().take(200).collect());
+        return Err(PrError::GitHub { status, message });
+    }
+    serde_json::from_str(&text).map_err(|e| PrError::GitHub {
+        status,
+        message: format!("unexpected reply: {e}"),
     })
 }
 
@@ -278,38 +302,19 @@ impl GitHub {
         url: &str,
     ) -> Result<(T, Option<String>), PrError> {
         let token = self.token.token().await?;
-        let response = self
+        let request = self
             .client
             .get(url)
             .bearer_auth(&token)
             .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", API_VERSION)
-            .send()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        let status = response.status();
-        let link = response
-            .headers()
+            .header("X-GitHub-Api-Version", API_VERSION);
+        let answer = http::exchange(request, Keep::Whole).await.map_err(failed)?;
+        let link = answer
+            .headers
             .get(reqwest::header::LINK)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let text = response
-            .text()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        if !status.is_success() {
-            let message = serde_json::from_str::<ApiError>(&text)
-                .map(ApiError::text)
-                .unwrap_or_else(|_| text.chars().take(200).collect());
-            return Err(PrError::GitHub {
-                status: status.as_u16(),
-                message,
-            });
-        }
-        let value = serde_json::from_str(&text).map_err(|e| PrError::GitHub {
-            status: status.as_u16(),
-            message: format!("unexpected reply: {e}"),
-        })?;
+        let value = replied(answer)?;
         Ok((value, link))
     }
 
@@ -318,25 +323,18 @@ impl GitHub {
     pub(crate) async fn get_text(&self, path: &str) -> Result<String, PrError> {
         let url = format!("{}/repos/{}/{}/{path}", self.api, self.owner, self.repo);
         let token = self.token.token().await?;
-        let response = self
+        let request = self
             .client
             .get(&url)
             .bearer_auth(&token)
-            .header("X-GitHub-Api-Version", API_VERSION)
-            .send()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        let status = response.status();
-        let text = response
-            .text()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        if status.is_success() {
-            Ok(text)
+            .header("X-GitHub-Api-Version", API_VERSION);
+        let answer = http::exchange(request, Keep::Tail).await.map_err(failed)?;
+        if (200..300).contains(&answer.status) {
+            Ok(answer.text)
         } else {
             Err(PrError::GitHub {
-                status: status.as_u16(),
-                message: text.chars().take(200).collect(),
+                status: answer.status,
+                message: answer.text.chars().take(200).collect(),
             })
         }
     }
@@ -404,29 +402,8 @@ impl GitHub {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        let status = response.status();
-        let text = response
-            .text()
-            .await
-            .map_err(|e| PrError::Http(e.to_string()))?;
-        if status.is_success() {
-            serde_json::from_str(&text).map_err(|e| PrError::GitHub {
-                status: status.as_u16(),
-                message: format!("unexpected reply: {e}"),
-            })
-        } else {
-            let message = serde_json::from_str::<ApiError>(&text)
-                .map(ApiError::text)
-                .unwrap_or_else(|_| text.chars().take(200).collect());
-            Err(PrError::GitHub {
-                status: status.as_u16(),
-                message,
-            })
-        }
+        let answer = http::exchange(request, Keep::Whole).await.map_err(failed)?;
+        replied(answer)
     }
 
     /// Opens a PR from `head` into `base`.

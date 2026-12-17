@@ -30,7 +30,7 @@ use aegis_lifecycle::{
     CveTarget, ForkPlatform, IssueInput, LifecycleError, ModeConfig, Modes, Platform, RepoRun,
     ReviewRound,
 };
-use aegis_pr::{PrError, TokenSource, TokenUse};
+use aegis_pr::{TokenSource, TokenUse};
 use aegis_provider::{Observed, Provider};
 use aegis_secrets::{Secret, Secrets};
 use aegis_store::{Claim, Job, JobId, JobSource, ModeName, PgLedger, RepoId, RunId, Store};
@@ -566,14 +566,12 @@ fn task_error(e: crate::feature_gate::TaskError) -> Attempt {
 /// reach is the infrastructure's; a refusal (the app not installed, the
 /// repo taken off it) is the job's.
 async fn use_token(source: &TokenSource, use_: TokenUse) -> Result<String, Attempt> {
-    source.for_use(use_).token().await.map_err(|e| match &e {
-        PrError::Http(_) => Attempt::Infra(e.to_string()),
-        PrError::GitHub { status, .. } | PrError::AzureDevOps { status, .. }
-            if *status == 0 || *status == 429 || *status >= 500 =>
-        {
+    source.for_use(use_).token().await.map_err(|e| {
+        if e.is_transient() {
             Attempt::Infra(e.to_string())
+        } else {
+            Attempt::Rejected(e.to_string())
         }
-        _ => Attempt::Rejected(e.to_string()),
     })
 }
 
