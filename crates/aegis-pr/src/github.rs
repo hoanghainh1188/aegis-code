@@ -13,6 +13,30 @@ use crate::{AgentBranch, PrError, Remote};
 
 const API_VERSION: &str = "2022-11-28";
 
+/// Pages read of one listing (#869): 1000 items at 100 a page.
+pub(crate) const MAX_PAGES: usize = 10;
+
+/// The URL a `Link` header gives for `rel`.
+pub(crate) fn linked(header: &str, rel: &str) -> Option<String> {
+    header.split(',').find_map(|part| {
+        let (url, params) = part.split_once(';')?;
+        let named = params
+            .split(';')
+            .any(|p| p.trim() == format!("rel=\"{rel}\""));
+        let url = url.trim().strip_prefix('<')?.strip_suffix('>')?;
+        named.then(|| url.to_owned())
+    })
+}
+
+/// The `page` a listing URL asks for.
+fn page_of(url: &str) -> Option<u32> {
+    let query = url.split_once('?')?.1;
+    query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("page="))
+        .and_then(|n| n.parse().ok())
+}
+
 /// A request to GitHub still running after this long fails.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -220,6 +244,39 @@ impl GitHub {
     }
 
     async fn get_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T, PrError> {
+        Ok(self.get_linked(url).await?.0)
+    }
+
+    /// The items of the listing at `path` (#869): its first page and, when
+    /// there are more, its last ones, walked back from `rel="last"`, at
+    /// most [`MAX_PAGES`] in all. GitHub lists oldest first, so what a
+    /// long listing leaves out is the middle, never the newest. Links off
+    /// this API are not followed.
+    pub(crate) async fn get_pages(&self, path: &str) -> Result<Vec<serde_json::Value>, PrError> {
+        let url = format!("{}/repos/{}/{}/{path}", self.api, self.owner, self.repo);
+        let (first, link): (Vec<serde_json::Value>, _) = self.get_linked(&url).await?;
+        let mut items = first;
+        let mut next = link.as_deref().and_then(|l| linked(l, "last"));
+        for _ in 1..MAX_PAGES {
+            let Some(url) = next.filter(|u| self.is_api(u) && page_of(u) > Some(1)) else {
+                break;
+            };
+            let (page, link): (Vec<serde_json::Value>, _) = self.get_linked(&url).await?;
+            items.extend(page);
+            next = link.as_deref().and_then(|l| linked(l, "prev"));
+        }
+        Ok(items)
+    }
+
+    fn is_api(&self, url: &str) -> bool {
+        url.starts_with(&format!("{}/", self.api))
+    }
+
+    /// `url`'s reply as `T`, and its `Link` header.
+    async fn get_linked<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+    ) -> Result<(T, Option<String>), PrError> {
         let token = self.token.token().await?;
         let response = self
             .client
@@ -231,6 +288,11 @@ impl GitHub {
             .await
             .map_err(|e| PrError::Http(e.to_string()))?;
         let status = response.status();
+        let link = response
+            .headers()
+            .get(reqwest::header::LINK)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let text = response
             .text()
             .await
@@ -244,10 +306,11 @@ impl GitHub {
                 message,
             });
         }
-        serde_json::from_str(&text).map_err(|e| PrError::GitHub {
+        let value = serde_json::from_str(&text).map_err(|e| PrError::GitHub {
             status: status.as_u16(),
             message: format!("unexpected reply: {e}"),
-        })
+        })?;
+        Ok((value, link))
     }
 
     /// `path` as text (a job's log, #250), following GitHub's redirect to
@@ -279,25 +342,32 @@ impl GitHub {
     }
 
     /// Lines the reviewers changed on top of the agent's commit: additions
-    /// plus deletions from the PR's first commit (the agent's) to its last
-    /// (design §8: "accepted" allows at most 10).
+    /// plus deletions from the PR's first commit (the agent's) to its head
+    /// (design §8: "accepted" allows at most 10). The head is the PR's own,
+    /// not the last of a listing that stops at 100 commits (#869).
     pub async fn review_edits(&self, number: u64) -> Result<u32, PrError> {
         let commits = self
-            .get(&format!("pulls/{number}/commits?per_page=100"))
+            .get(&format!("pulls/{number}/commits?per_page=1"))
             .await?;
-        let shas: Vec<&str> = commits
+        let Some(first) = commits
             .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|c| c["sha"].as_str())
-            .collect();
-        let (Some(first), Some(last)) = (shas.first(), shas.last()) else {
+            .and_then(|c| c.first())
+            .and_then(|c| c["sha"].as_str())
+            .map(str::to_owned)
+        else {
             return Ok(0);
         };
-        if first == last {
+        let pull = self.get(&format!("pulls/{number}")).await?;
+        let Some(head) = pull["head"]["sha"].as_str() else {
+            return Err(PrError::GitHub {
+                status: 200,
+                message: format!("pull {number} has no head commit"),
+            });
+        };
+        if first == head {
             return Ok(0);
         }
-        let compare = self.get(&format!("compare/{first}...{last}")).await?;
+        let compare = self.get(&format!("compare/{first}...{head}")).await?;
         let lines: u64 = compare["files"]
             .as_array()
             .into_iter()
@@ -434,6 +504,20 @@ impl GitHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #869: GitHub's `Link` header, as `get_pages` reads it.
+    #[test]
+    fn reads_the_links_of_a_listing() {
+        let header = "<https://api.github.com/repositories/1/pulls/2/reviews?per_page=100&page=2>; \
+                      rel=\"next\", <https://api.github.com/repositories/1/pulls/2/reviews?per_page=100&page=7>; \
+                      rel=\"last\"";
+        let last = linked(header, "last").unwrap();
+        assert!(last.ends_with("page=7"), "{last}");
+        assert_eq!(page_of(&last), Some(7));
+        assert!(linked(header, "prev").is_none());
+        assert_eq!(page_of("https://h/x?page=1&per_page=100"), Some(1));
+        assert_eq!(page_of("https://h/x?per_page=100"), None);
+    }
 
     #[test]
     fn an_api_root_is_https_or_this_machine_by_its_host() {
