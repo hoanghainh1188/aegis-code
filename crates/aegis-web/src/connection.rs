@@ -29,6 +29,7 @@ use super::webhooks::{self, WebhookRow};
 use super::{Me, Nonce, WebError, WebResult, render};
 use crate::auth::{Access, Auth};
 use crate::repo_cli::RepoFile;
+use crate::secret_mask::masked;
 use aegis_app::forge::{
     AZURE_DEVOPS_COMMENT_TOKEN_ENV, AZURE_DEVOPS_SECRET_ENV, BITBUCKET_COMMENT_TOKEN_ENV,
     BITBUCKET_DC_COMMENT_TOKEN_ENV, BITBUCKET_DC_SECRET_ENV, BITBUCKET_SECRET_ENV,
@@ -532,17 +533,14 @@ fn hook_refusal(e: &PrError, forge: &Forge, path: &str, token: &str, secret: &st
             "the token may not manage the webhooks of `{path}`: it needs {}",
             forge.hook_right
         ),
-        _ => refusal(e, &format!("the webhooks of `{path}`"), token),
+        _ => refusal(e, &format!("the webhooks of `{path}`")),
     };
-    said.replace(token, "***")
-        .replace(secret, "***")
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+    masked(&said, &[token, secret])
 }
 
-/// What a forge's refusal means, said plainly; `secret` never appears.
-fn refusal(e: &PrError, what: &str, secret: &str) -> String {
+/// What a forge's refusal means, said plainly. The forge's own words may
+/// carry what it was sent: the caller masks the secrets ([`masked`]).
+fn refusal(e: &PrError, what: &str) -> String {
     let (status, message) = match e {
         PrError::GitHub { status, message }
         | PrError::GitLab { status, message }
@@ -550,17 +548,12 @@ fn refusal(e: &PrError, what: &str, secret: &str) -> String {
         | PrError::AzureDevOps { status, message } => (*status, message.as_str()),
         _ => (0, ""),
     };
-    let said = match status {
+    match status {
         401 => format!("the forge refused the token (wrong or expired) for {what}"),
         403 => format!("the token may not read {what}"),
         404 => format!("{what} is not there, or the token cannot see it"),
         0 => format!("the forge could not be reached for {what}: {e}"),
         _ => format!("the forge answered {status} for {what}: {message}"),
-    };
-    if secret.is_empty() {
-        said
-    } else {
-        said.replace(secret, "***")
     }
 }
 
@@ -617,7 +610,9 @@ fn plain_url(url: &str) -> String {
     bare.strip_suffix(".git").unwrap_or(bare).to_owned()
 }
 
-/// The checks against the forge's API, each said plainly.
+/// The checks against the forge's API, each said plainly. Every secret
+/// and token read on the way is masked in what the rows say, here, once
+/// (#880).
 pub(super) async fn run_checks(store: &Store, admin: &RepoAdmin, repo: &Repo) -> Vec<CheckRow> {
     let Ok(file) = RepoFile::of(repo) else {
         return vec![fail("Repo", "its settings do not read as a repo file")];
@@ -626,169 +621,227 @@ pub(super) async fn run_checks(store: &Store, admin: &RepoAdmin, repo: &Repo) ->
         Ok(c) => c,
         Err(e) => return vec![fail("Repo", e)],
     };
-    let fork = &fork;
-    let forge = forge_of(fork.platform);
-    let mut rows = Vec::new();
-
-    const FORK: &str = "Fork token";
-    if app.is_some() {
-        const APP: &str = "GitHub App";
-        let full = fork.path();
-        rows.push(match (&admin.github_app, store.app_on_repo(&fork.owner, &fork.name).await) {
-            (None, _) => fail(APP, "the instance has no `[github_app]` in server.toml"),
-            (Some(_), Err(e)) => {
-                tracing::warn!(repo = %repo.slug, error = %e, "reading the app's installations");
-                skip(APP, "its installations could not be read")
-            }
-            (Some(_), Ok(state)) => match state.as_ref().and_then(|s| s.refusal(&full)) {
-                Some(why) => fail(APP, format!("{why}: no job runs until it is back")),
-                None if state.is_none() => pass(
-                    APP,
-                    format!(
-                        "pushes `agent/*` to `{full}` with the app's tokens, minted per use; \
-                         no installation event recorded yet"
-                    ),
-                ),
-                None => pass(
-                    APP,
-                    format!("installed: pushes `agent/*` to `{full}` with tokens minted per use"),
-                ),
-            },
-        });
+    let mut read = Vec::new();
+    let mut rows = vec![if app.is_some() {
+        check_app(store, admin, repo, &fork).await
     } else {
-        match token(admin, &fork.token_env).await {
-        None => rows.push(fail(
+        check_fork_token(admin, &fork, &mut read).await
+    }];
+    rows.extend(check_comment_and_url(admin, repo, &fork, &mut read).await);
+    let secrets: Vec<&str> = read.iter().map(String::as_str).collect();
+    rows.into_iter()
+        .map(|row| CheckRow {
+            detail: masked(&row.detail, &secrets),
+            ..row
+        })
+        .collect()
+}
+
+const FORK: &str = "Fork token";
+const APP: &str = "GitHub App";
+const COMMENT: &str = "Comment token";
+const URL: &str = "Repo URL";
+
+/// The app path: the instance has an App, installed where the repo's
+/// branches go.
+async fn check_app(
+    store: &Store,
+    admin: &RepoAdmin,
+    repo: &Repo,
+    fork: &aegis_lifecycle::ForkConfig,
+) -> CheckRow {
+    let full = fork.path();
+    if admin.github_app.is_none() {
+        return fail(APP, "the instance has no `[github_app]` in server.toml");
+    }
+    let state = match store.app_on_repo(&fork.owner, &fork.name).await {
+        Ok(state) => state,
+        Err(e) => {
+            tracing::warn!(repo = %repo.slug, error = %e, "reading the app's installations");
+            return skip(APP, "its installations could not be read");
+        }
+    };
+    match state.as_ref().and_then(|s| s.refusal(&full)) {
+        Some(why) => fail(APP, format!("{why}: no job runs until it is back")),
+        None if state.is_none() => pass(
+            APP,
+            format!(
+                "pushes `agent/*` to `{full}` with the app's tokens, minted per use; \
+                 no installation event recorded yet"
+            ),
+        ),
+        None => pass(
+            APP,
+            format!("installed: pushes `agent/*` to `{full}` with tokens minted per use"),
+        ),
+    }
+}
+
+/// The token path: the fork's token may push `agent/*` branches to it.
+async fn check_fork_token(
+    admin: &RepoAdmin,
+    fork: &aegis_lifecycle::ForkConfig,
+    read: &mut Vec<String>,
+) -> CheckRow {
+    let Some(secret) = token(admin, &fork.token_env).await else {
+        return fail(
             FORK,
             format!("the secret store has no `{}`", fork.token_env),
-        )),
-        // A service principal's secret is exchanged for a token (#636).
-        Some(secret) => match aegis_lifecycle::fork_token(fork, &secret).await {
-        Err(e) => rows.push(fail(
+        );
+    };
+    read.push(secret.clone());
+    // A service principal's secret is exchanged for a token (#636).
+    let exchanged = aegis_lifecycle::fork_token(fork, &secret);
+    let t = match principal_token(exchanged, "the fork's service principal", read).await {
+        Ok(t) => t,
+        Err(why) => return fail(FORK, why),
+    };
+    let path = fork.path();
+    match access(fork.platform, &fork.api, &path, &t).await {
+        Err(e) => fail(FORK, refusal(&e, &format!("the fork `{path}`"))),
+        Ok(a) if a.archived => fail(FORK, format!("the fork `{}` is archived", a.path)),
+        Ok(a) if !a.push => fail(
             FORK,
-            format!("no token for the fork's service principal: {e}").replace(&secret, "***"),
-        )),
-        Ok(t) => match access(fork.platform, &fork.api, &fork.path(), &t).await {
-            Err(e) => rows.push(fail(
-                FORK,
-                refusal(&e, &format!("the fork `{}`", fork.path()), &t),
-            )),
-            Ok(a) if a.archived => {
-                rows.push(fail(FORK, format!("the fork `{}` is archived", a.path)))
-            }
-            Ok(a) if !a.push => rows.push(fail(
-                FORK,
-                format!(
-                    "the token reads `{}` but may not push to it: give it write access to contents",
-                    a.path
-                ),
-            )),
-            Ok(a) if !a.path.eq_ignore_ascii_case(&fork.path()) => rows.push(fail(
-                FORK,
-                format!(
-                    "the fork is now `{}` (renamed or moved): change the repo's fork",
-                    a.path
-                ),
-            )),
-            Ok(a) => rows.push(pass(
-                FORK,
-                format!("may push `agent/*` branches to `{}`", a.path),
-            )),
-        },
-        },
+            format!(
+                "the token reads `{}` but may not push to it: \
+                 give it write access to contents",
+                a.path
+            ),
+        ),
+        Ok(a) if !a.path.eq_ignore_ascii_case(&path) => fail(
+            FORK,
+            format!(
+                "the fork is now `{}` (renamed or moved): change the repo's fork",
+                a.path
+            ),
+        ),
+        Ok(a) => pass(FORK, format!("may push `agent/*` branches to `{}`", a.path)),
     }
+}
+
+/// The token a secret gives: what `exchanged` made of it, itself when it
+/// is no service principal's (#636, #643). The token is remembered in
+/// `read`, to be masked.
+async fn principal_token<E: std::fmt::Display>(
+    exchanged: impl std::future::Future<Output = Result<String, E>>,
+    whose: &str,
+    read: &mut Vec<String>,
+) -> Result<String, String> {
+    match exchanged.await {
+        Ok(token) => {
+            read.push(token.clone());
+            Ok(token)
+        }
+        Err(e) => Err(format!("no token for {whose}: {e}")),
     }
-    const COMMENT: &str = "Comment token";
-    const URL: &str = "Repo URL";
-    let api = match fork.platform {
+}
+
+/// The forge's API root for the instance's comment token.
+fn comment_api(admin: &RepoAdmin, platform: ForkPlatform) -> &str {
+    match platform {
         ForkPlatform::GitHub => admin.github_api.as_str(),
         ForkPlatform::GitLab => admin.gitlab_api.as_str(),
         ForkPlatform::Bitbucket => admin.bitbucket_api.as_str(),
         ForkPlatform::BitbucketDataCenter => admin.bitbucket_dc_api.as_str(),
         ForkPlatform::AzureDevOps => admin.azure_devops_url.as_str(),
-    };
+    }
+}
+
+/// The instance's comment token may comment on the repo's issues, and the
+/// repo's URL is still where the forge has it: one read answers both.
+async fn check_comment_and_url(
+    admin: &RepoAdmin,
+    repo: &Repo,
+    fork: &aegis_lifecycle::ForkConfig,
+    read: &mut Vec<String>,
+) -> [CheckRow; 2] {
+    let forge = forge_of(fork.platform);
+    let api = comment_api(admin, fork.platform);
     if api.is_empty() {
         let env = match fork.platform {
             ForkPlatform::AzureDevOps => aegis_app::forge::AZURE_DEVOPS_URL_ENV,
             _ => aegis_app::forge::BITBUCKET_DC_API_ENV,
         };
-        rows.push(skip(COMMENT, format!("set `{env}` to ask the forge")));
-        rows.push(skip(URL, "the instance's API root is not set"));
-        return rows;
+        return [
+            skip(COMMENT, format!("set `{env}` to ask the forge")),
+            skip(URL, "the instance's API root is not set"),
+        ];
     }
     let Some(path) = upstream_path(fork.platform, &repo.url) else {
-        rows.push(skip(COMMENT, "the repo's URL names no repository"));
-        rows.push(fail(
-            URL,
-            format!("`{}` is not a {} repository URL", repo.url, forge.name),
-        ));
-        return rows;
+        return [
+            skip(COMMENT, "the repo's URL names no repository"),
+            fail(
+                URL,
+                format!("`{}` is not a {} repository URL", repo.url, forge.name),
+            ),
+        ];
     };
-    let Some(t) = token(admin, forge.comment_token).await else {
-        rows.push(fail(
-            COMMENT,
-            format!("the secret store has no `{}`", forge.comment_token),
-        ));
-        rows.push(skip(
-            URL,
-            format!("needs `{}` to ask the forge", forge.comment_token),
-        ));
-        return rows;
+    let Some(secret) = token(admin, forge.comment_token).await else {
+        return [
+            fail(
+                COMMENT,
+                format!("the secret store has no `{}`", forge.comment_token),
+            ),
+            skip(
+                URL,
+                format!("needs `{}` to ask the forge", forge.comment_token),
+            ),
+        ];
     };
+    read.push(secret.clone());
     // A service principal's client secret is exchanged for a token (#643).
-    let t = match aegis_app::forge::AzureServicePrincipal::from_env()
-        .filter(|_| fork.platform == ForkPlatform::AzureDevOps)
-    {
-        None => t,
-        Some(principal) => match principal.token(&t).await {
-            Ok(token) => token,
-            Err(e) => {
-                let why = format!("no token for the service principal: {e}").replace(&t, "***");
-                rows.push(fail(COMMENT, why.clone()));
-                rows.push(fail(URL, why));
-                return rows;
+    let principal = aegis_app::forge::AzureServicePrincipal::from_env()
+        .filter(|_| fork.platform == ForkPlatform::AzureDevOps);
+    let t = match principal {
+        None => secret,
+        Some(principal) => {
+            match principal_token(principal.token(&secret), "the service principal", read).await {
+                Ok(t) => t,
+                Err(why) => return [fail(COMMENT, why.clone()), fail(URL, why)],
             }
-        },
+        }
     };
-    match access(fork.platform, api, &path, &t).await {
+    let a = match access(fork.platform, api, &path, &t).await {
+        Ok(a) => a,
         Err(e) => {
-            let why = refusal(&e, &format!("`{path}`"), &t);
-            rows.push(fail(COMMENT, why.clone()));
-            rows.push(fail(URL, why));
+            let why = refusal(&e, &format!("`{path}`"));
+            return [fail(COMMENT, why.clone()), fail(URL, why)];
         }
-        Ok(a) => {
-            // Bitbucket's token comments on PRs, never on issues (#634).
-            let issues = a.issues_enabled
-                || matches!(
-                    fork.platform,
-                    ForkPlatform::Bitbucket
-                        | ForkPlatform::BitbucketDataCenter
-                        | ForkPlatform::AzureDevOps
-                );
-            rows.push(if !issues {
-                fail(COMMENT, format!("`{}` has its issues turned off", a.path))
-            } else if !a.comment {
-                fail(
-                    COMMENT,
-                    format!("the token may not comment on the issues of `{}`", a.path),
-                )
-            } else {
-                pass(
-                    COMMENT,
-                    format!("may comment on the issues of `{}`", a.path),
-                )
-            });
-            rows.push(if a.path.eq_ignore_ascii_case(&path) && plain_url(&a.web_url) == plain_url(&repo.url) {
-                pass(URL, format!("`{}` is the repository on the forge", repo.url))
-            } else {
-                fail(
-                    URL,
-                    format!(
-                        "the forge names it `{}` now (renamed or moved): change the repo's URL to `{}`",
-                        a.path, a.web_url
-                    ),
-                )
-            });
-        }
-    }
-    rows
+    };
+    // Bitbucket's token comments on PRs, never on issues (#634).
+    let issues = a.issues_enabled
+        || matches!(
+            fork.platform,
+            ForkPlatform::Bitbucket | ForkPlatform::BitbucketDataCenter | ForkPlatform::AzureDevOps
+        );
+    let comment = if !issues {
+        fail(COMMENT, format!("`{}` has its issues turned off", a.path))
+    } else if !a.comment {
+        fail(
+            COMMENT,
+            format!("the token may not comment on the issues of `{}`", a.path),
+        )
+    } else {
+        pass(
+            COMMENT,
+            format!("may comment on the issues of `{}`", a.path),
+        )
+    };
+    let same = a.path.eq_ignore_ascii_case(&path) && plain_url(&a.web_url) == plain_url(&repo.url);
+    let url = if same {
+        pass(
+            URL,
+            format!("`{}` is the repository on the forge", repo.url),
+        )
+    } else {
+        fail(
+            URL,
+            format!(
+                "the forge names it `{}` now (renamed or moved): \
+                 change the repo's URL to `{}`",
+                a.path, a.web_url
+            ),
+        )
+    };
+    [comment, url]
 }

@@ -30,6 +30,7 @@ mod preflight;
 mod repo_admin;
 mod repo_form;
 mod review;
+mod secret_mask;
 mod service_tokens;
 mod tokens;
 mod users;
