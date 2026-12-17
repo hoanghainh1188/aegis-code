@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::answer::{FinalAnswer, Status};
 use crate::run::{AbortOnDrop, CancelOnDrop, fetch_step, sandbox};
+use crate::tree_file::{MAX_TREE_FILE_BYTES, TreeReadError, read_in_tree};
 use crate::{LifecycleError, RunConfig};
 
 /// What a CVE job raises: given by a maintainer, never read from an issue.
@@ -147,8 +148,11 @@ fn collect(
     for path in changed_paths(tree)? {
         let in_part = part.relative(&path).is_some();
         if in_part && (matches(&deps.manifests, &path) || matches(&deps.lockfiles, &path)) {
-            let text = std::fs::read_to_string(tree.join(&path))
-                .map_err(|e| LifecycleError::io(&tree.join(&path), &e))?;
+            let text = match read_in_tree(tree, &path, MAX_TREE_FILE_BYTES) {
+                Ok(text) => text,
+                Err(TreeReadError::Io(e)) => return Err(LifecycleError::io(&tree.join(&path), &e)),
+                Err(why) => return Ok(Err(format!("the upgrade left `{path}` unreadable: {why}"))),
+            };
             files.insert(path, text);
         } else {
             other.push(path);

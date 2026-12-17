@@ -10,6 +10,7 @@ use std::path::{Component, Path};
 use std::process::Command;
 
 use crate::answer::FinalAnswer;
+use crate::tree_file::{MAX_TREE_FILE_BYTES, TreeReadError, read_in_tree};
 use crate::{ForkConfig, ForkPlatform};
 
 /// The longest excerpt checked; a longer one is cut to this before it is
@@ -80,9 +81,16 @@ fn squashed(text: &str) -> String {
 }
 
 /// The file at `path` in the patched tree and at `base`, those that
-/// exist: the patched one first.
-fn versions(tree: &Path, base: &str, path: &str) -> Vec<String> {
-    let patched = std::fs::read_to_string(tree.join(path)).ok();
+/// exist: the patched one first. `Err` when the patched tree's `path` is
+/// a link out of the repository (#903): it is not read, nor compared.
+fn versions(tree: &Path, base: &str, path: &str) -> Result<Vec<String>, String> {
+    let patched = match read_in_tree(tree, path, MAX_TREE_FILE_BYTES) {
+        Ok(text) => Some(text),
+        Err(TreeReadError::Outside) => {
+            return Err(format!("`{path}` leads outside the repository"));
+        }
+        Err(_) => None,
+    };
     let before = Command::new("git")
         .arg("-C")
         .arg(tree)
@@ -91,7 +99,7 @@ fn versions(tree: &Path, base: &str, path: &str) -> Vec<String> {
         .ok()
         .filter(|out| out.status.success())
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
-    patched.into_iter().chain(before).collect()
+    Ok(patched.into_iter().chain(before).collect())
 }
 
 /// Why `cited` (with `excerpt`) does not hold in `text`, if it does not.
@@ -126,7 +134,10 @@ pub(crate) fn wrong_with(
         Ok(c) => c,
         Err(why) => return Some(why),
     };
-    let versions = versions(tree, base, &cited.path);
+    let versions = match versions(tree, base, &cited.path) {
+        Ok(versions) => versions,
+        Err(why) => return Some(format!("`{location}`: {why}")),
+    };
     if versions.is_empty() {
         return Some(format!(
             "`{location}`: no file `{}` in the patched tree or the base",
@@ -430,5 +441,21 @@ mod tests {
                 .contains("not there"),
             "the quote must be in the cited lines"
         );
+    }
+
+    #[test]
+    fn a_link_out_of_the_repository_is_not_read() {
+        let t = tree("leak");
+        let p = t.0.as_path();
+        let secret =
+            std::env::temp_dir().join(format!("aegis-evidence-secret-{}.txt", std::process::id()));
+        std::fs::write(&secret, "TOKEN=abc\n").unwrap();
+        std::os::unix::fs::symlink(&secret, p.join("leak")).unwrap();
+        for (location, excerpt) in [("leak:1", Some("TOKEN=abc")), ("leak:5", None)] {
+            let why = wrong_with(p, "HEAD", location, excerpt).unwrap();
+            assert!(why.contains("outside the repository"), "{why}");
+            assert!(!why.contains("lines"), "no line count leaks: {why}");
+        }
+        let _ = std::fs::remove_file(&secret);
     }
 }

@@ -47,6 +47,7 @@ mod review;
 mod run;
 mod shadow_publish;
 mod shown;
+mod tree_file;
 mod untrusted;
 mod upgrade;
 

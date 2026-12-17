@@ -17,6 +17,7 @@ use aegis_provider::ModelProvider;
 use crate::answer::FinalAnswer;
 use crate::error::blocking;
 use crate::review::ReviewRound;
+use crate::tree_file::{MAX_REPORT_BYTES, read_found_in_tree};
 use crate::{ForkConfig, ForkPlatform};
 use crate::{IssueInput, LifecycleError, Platform};
 
@@ -33,6 +34,17 @@ async fn masked<S: LedgerStore + Sync>(
         .secrets_blocked(place, u32::try_from(r.count()).unwrap_or(u32::MAX))
         .await?;
     Ok(r.text)
+}
+
+/// A coverage report the gate's coverage step left in `tree` (#903): the
+/// sandbox wrote it, so it is read only as a file of the tree, of bounded
+/// size. One that is not is no report.
+fn read_report(tree: &Path, report: &Path) -> Option<String> {
+    read_found_in_tree(tree, report, MAX_REPORT_BYTES)
+        .inspect_err(|e| {
+            tracing::warn!(report = %report.display(), error = %e, "coverage report not read");
+        })
+        .ok()
 }
 
 /// Line coverage from the reports the gate's coverage step left in
@@ -52,7 +64,7 @@ fn coverage_percent(profiles: &RepoProfiles, tree: &Path, parts: &[String]) -> O
                 [single] => single,
                 _ => return None,
             };
-            let text = std::fs::read_to_string(report).ok()?;
+            let text = read_report(tree, report)?;
             match coverage.format {
                 CoverageFormat::Lcov => Some((lcov_percent(&text)?, lcov_lines(&text))),
                 CoverageFormat::Cobertura => {
@@ -94,7 +106,7 @@ fn untested_changes(profiles: &RepoProfiles, tree: &Path, gate: &GateReport) -> 
             let [report] = found.as_slice() else {
                 return None;
             };
-            let text = std::fs::read_to_string(report).ok()?;
+            let text = read_report(tree, report)?;
             match coverage.format {
                 CoverageFormat::Lcov => Some(lcov_files(&text)),
                 CoverageFormat::Cobertura => Some(cobertura_files(&text)),
@@ -582,6 +594,26 @@ path = "coverage.xml"
         assert_eq!(coverage_percent(&profiles, &tree, &both), None);
         assert_eq!(coverage_percent(&profiles, &tree, &py), Some(90.0));
         let _ = std::fs::remove_dir_all(&tree);
+    }
+
+    /// A report the sandbox left as a link out of the tree is no report
+    /// (#903): its target is not read.
+    #[test]
+    fn a_coverage_report_that_is_a_link_is_not_read() {
+        let root = std::env::temp_dir().join(format!("aegis-coverage-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let tree = root.join("tree");
+        std::fs::create_dir_all(tree.join("py")).unwrap();
+        std::fs::write(root.join("host.info"), "LF:10\nLH:9\n").unwrap();
+        std::os::unix::fs::symlink(root.join("host.info"), tree.join("lcov.info")).unwrap();
+        let profiles = rust_and_python();
+        assert_eq!(coverage_percent(&profiles, &tree, &[String::new()]), None);
+        assert_eq!(
+            read_report(&tree, &root.join("host.info")),
+            None,
+            "a path outside the tree is not read"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
