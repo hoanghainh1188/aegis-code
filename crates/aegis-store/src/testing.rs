@@ -63,14 +63,6 @@ pub async fn test_db() -> Option<TestDb> {
         .execute(&mut conn)
         .await
         .expect("create the test database");
-    // Fail-closed as every server will be (#849): a query that says
-    // neither its tenants nor that it is the platform's sees nothing.
-    sqlx::raw_sql(AssertSqlSafe(format!(
-        "ALTER DATABASE {name} SET app.rls_strict = 'on'"
-    )))
-    .execute(&mut conn)
-    .await
-    .expect("make the test database fail-closed");
     conn.close().await.unwrap();
     let store = Store::connect_with(admin.clone().database(&name))
         .await

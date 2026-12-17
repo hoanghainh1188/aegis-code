@@ -1,8 +1,7 @@
 //! #849: the platform's own work says so (`Store::system`, `app.scope`),
 //! and every pooled connection runs as `aegis_tenant`, under Row-Level
 //! Security. A query that says neither its tenants nor that it is the
-//! platform's sees nothing once `app.rls_strict` is on, as the test
-//! databases are and every server will be after the contract migration.
+//! platform's sees nothing (#852): there is no switch to let it see more.
 
 use aegis_ledger::IssueId;
 use aegis_store::testing::test_db;
@@ -74,7 +73,7 @@ async fn an_unscoped_store_sees_nothing_and_the_system_sees_everything() {
 }
 
 #[tokio::test]
-async fn the_pool_runs_as_the_tenant_role_and_strictness_is_a_switch() {
+async fn the_pool_runs_as_the_tenant_role_and_an_unscoped_session_sees_nothing() {
     let Some(db) = test_db().await else { return };
     a_repo_with_a_job(&db.store).await;
     let mut conn = db
@@ -85,7 +84,7 @@ async fn the_pool_runs_as_the_tenant_role_and_strictness_is_a_switch() {
         .unwrap();
     let count = |sql: &'static str| sqlx::query_scalar::<_, i64>(sql);
 
-    // Strict (the test database's setting): nothing without a scope.
+    // Nothing without a scope.
     assert_eq!(
         count("SELECT count(*) FROM repos")
             .fetch_one(&mut conn)
@@ -93,7 +92,8 @@ async fn the_pool_runs_as_the_tenant_role_and_strictness_is_a_switch() {
             .unwrap(),
         0
     );
-    // An older server's session, before the contract: every row.
+    // The switch of #849's expand is gone (#852): still nothing, as a
+    // server of a release before #849 would see.
     sqlx::raw_sql("SET app.rls_strict = 'off'")
         .execute(&mut conn)
         .await
@@ -103,10 +103,10 @@ async fn the_pool_runs_as_the_tenant_role_and_strictness_is_a_switch() {
             .fetch_one(&mut conn)
             .await
             .unwrap(),
-        1
+        0
     );
-    // The platform's own work, strict or not: every row.
-    sqlx::raw_sql("SET app.rls_strict = 'on'; SET app.scope = 'system'")
+    // The platform's own work: every row.
+    sqlx::raw_sql("SET app.scope = 'system'")
         .execute(&mut conn)
         .await
         .unwrap();
