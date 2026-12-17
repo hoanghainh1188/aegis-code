@@ -397,7 +397,7 @@ async fn run_tests_reaches_fresh_sidecars_that_go_with_the_session() {
         );
     }
     // Started before the first run, reset before the second, gone at the end.
-    assert!(at("network create --internal aegis-sidecar-") < at("run --name aegis-gate-"));
+    assert!(at("network create --internal --label aegis.owner=") < at("run --name aegis-gate-"));
     assert!(at("run -d --name aegis-sidecar-") < at("run --name aegis-gate-"));
     let second = lines
         .iter()

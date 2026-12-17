@@ -30,6 +30,15 @@ pub const SIDECAR_PREFIX: &str = "aegis-sidecar-";
 /// The fetch step's internal network (`aegis_gate::Egress`).
 pub const FETCH_NETWORK_PREFIX: &str = "aegis-fetch-";
 
+/// The label naming the process that made a container or network,
+/// `<host>:<pid>:<nonce>` (`aegis_gate::OWNER_LABEL`, #873). Listing is
+/// allowed only filtered on it, so a process can find what a gone one
+/// left behind and nothing else.
+pub const OWNER_LABEL: &str = "aegis.owner";
+
+/// When it was made, in seconds (`aegis_gate::CREATED_LABEL`).
+pub const CREATED_LABEL: &str = "aegis.created";
+
 /// The oldest API a call may name. Before 1.24 `start` took a
 /// `HostConfig` of its own, past the checked one; before 1.41 an unset
 /// `CgroupnsMode` was the host's on cgroup v1.
@@ -55,6 +64,9 @@ pub enum Route {
     Network(String),
     /// Inspecting and pulling an image.
     Image,
+    /// `GET /containers/json` and `GET /networks`, filtered on
+    /// [`OWNER_LABEL`]: what aegis processes made (#873).
+    List,
 }
 
 impl Route {
@@ -139,6 +151,16 @@ pub fn route(method: &str, path: &str, query: Option<&str>) -> Result<Route, Str
             params(&[])?;
             Route::ConnectNetwork((*net).to_owned())
         }
+        ("GET", ["containers", "json"]) => {
+            let q = params(&["all", "filters"])?;
+            owner_filter(q.get("filters"))?;
+            Route::List
+        }
+        ("GET", ["networks"]) => {
+            let q = params(&["filters"])?;
+            owner_filter(q.get("filters"))?;
+            Route::List
+        }
         ("GET" | "DELETE", ["networks", net]) => {
             params(&[])?;
             Route::Network((*net).to_owned())
@@ -159,6 +181,72 @@ pub fn route(method: &str, path: &str, query: Option<&str>) -> Result<Route, Str
         _ => return refused(),
     };
     Ok(route)
+}
+
+/// A listing's `filters` must be exactly `--filter label=aegis.owner`,
+/// as the client encodes it: `{"label":{"aegis.owner":true}}`.
+fn owner_filter(filters: Option<&String>) -> Result<(), String> {
+    let refused = || {
+        Err(format!(
+            "a listing must be filtered on the label {OWNER_LABEL} alone"
+        ))
+    };
+    let Some(filters) = filters else {
+        return refused();
+    };
+    let value: Value = serde_json::from_str(filters).map_err(|e| format!("filters: {e}"))?;
+    if value == json!({ "label": { OWNER_LABEL: true } }) {
+        Ok(())
+    } else {
+        refused()
+    }
+}
+
+/// The `Labels` of a container or network to create: none, or
+/// [`OWNER_LABEL`] and [`CREATED_LABEL`] with the values aegis gives them.
+/// `None` when there are none to send.
+fn labels(obj: &serde_json::Map<String, Value>) -> Result<Option<Value>, String> {
+    let Some(labels) = obj.get("Labels").filter(|v| !json::is_zero(v)) else {
+        return Ok(None);
+    };
+    let labels = json::kept(
+        json::object(labels, "Labels")?,
+        &[OWNER_LABEL, CREATED_LABEL],
+        "Labels",
+    )?;
+    let owner = json::string(&labels, OWNER_LABEL)?;
+    let created = json::string(&labels, CREATED_LABEL)?;
+    if !is_owner(owner) {
+        return Err(format!("label {OWNER_LABEL}={owner:?}"));
+    }
+    if !(created.is_empty() || (created.len() <= 20 && created.chars().all(|c| c.is_ascii_digit())))
+    {
+        return Err(format!("label {CREATED_LABEL}={created:?}"));
+    }
+    let mut out = serde_json::Map::new();
+    for (key, value) in [(OWNER_LABEL, owner), (CREATED_LABEL, created)] {
+        if !value.is_empty() {
+            out.insert(key.into(), value.into());
+        }
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
+}
+
+/// `<host>:<pid>:<nonce>`: a host name, then two numbers.
+fn is_owner(owner: &str) -> bool {
+    let mut parts = owner.rsplitn(3, ':');
+    let digits = |s: Option<&str>| {
+        s.is_some_and(|s| !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_digit()))
+    };
+    digits(parts.next())
+        && digits(parts.next())
+        && parts.next().is_some_and(|host| {
+            !host.is_empty()
+                && host.len() <= 253
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })
 }
 
 /// `/v1.56/containers/create` → `/containers/create`; no version is the
@@ -249,7 +337,8 @@ impl Policy {
                 return Err("IPAM.Driver is not the default".into());
             }
         }
-        let kept = json::kept(&rest, &["Name", "Driver", "Internal"], "network")?;
+        let labels = labels(&rest)?;
+        let kept = json::kept(&rest, &["Name", "Driver", "Internal", "Labels"], "network")?;
         let name = json::string(&kept, "Name")?;
         if !is_internal_network(name) {
             return Err(format!(
@@ -263,7 +352,11 @@ impl Policy {
         if !matches!(driver, "" | "bridge") {
             return Err(format!("network driver {driver:?}"));
         }
-        Ok(json!({ "Name": name, "Driver": "bridge", "Internal": true }))
+        let mut out = json!({ "Name": name, "Driver": "bridge", "Internal": true });
+        if let Some(labels) = labels {
+            out["Labels"] = labels;
+        }
+        Ok(out)
     }
 
     /// The body to send for `POST /networks/<network>/connect`: one of

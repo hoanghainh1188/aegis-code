@@ -202,6 +202,19 @@ fn docker(program: &str, args: &[&str], limit: Duration) -> Result<String, GateE
     docker::run(program, args, limit)
 }
 
+/// Runs a removal; one that fails is logged with why, and `false`. One
+/// already gone is no failure.
+pub(crate) fn removed(program: &str, args: &[&str]) -> bool {
+    match docker::run(program, args, READ_TIMEOUT) {
+        Ok(_) => true,
+        Err(e) if e.to_string().contains("No such") || e.to_string().contains("not found") => true,
+        Err(e) => {
+            tracing::warn!(docker = program, call = %args.join(" "), error = %e, "could not remove");
+            false
+        }
+    }
+}
+
 fn cancelled(spec: &SidecarSpec) -> GateError {
     error(
         &spec.name,
@@ -262,6 +275,7 @@ impl Sidecars {
             "--name".to_owned(),
             container.to_owned(),
         ];
+        args.extend(docker::owner_labels());
         args.extend(confined(spec, network));
         args.extend(["--network-alias".to_owned(), spec.name.clone()]);
         for (key, value) in &spec.env {
@@ -294,11 +308,12 @@ impl Sidecars {
             reset_ns: AtomicU64::new(0),
             torn_down: false,
         };
-        docker(
-            &self.docker,
-            &["network", "create", "--internal", &id],
-            CHANGE_TIMEOUT,
-        )?;
+        crate::orphans::sweep_once(&self.docker);
+        let mut create = vec!["network", "create", "--internal"];
+        let labels = docker::owner_labels();
+        create.extend(labels.iter().map(String::as_str));
+        create.push(&id);
+        docker(&self.docker, &create, CHANGE_TIMEOUT)?;
         for spec in &self.specs {
             let container = format!("{id}-{}", spec.name);
             let args = Self::run_args(spec, &container, &id);
@@ -366,7 +381,7 @@ impl SidecarSession {
     /// Removes all sidecar containers and their internal network, returning lifecycle metrics.
     pub fn teardown(mut self) -> SidecarReport {
         let started = Instant::now();
-        self.cleanup();
+        let cleanup_failures = self.cleanup();
         self.torn_down = true;
         SidecarReport {
             services: self.containers.len(),
@@ -374,22 +389,20 @@ impl SidecarSession {
             resets: self.resets.load(Ordering::Relaxed),
             reset_duration: Duration::from_nanos(self.reset_ns.load(Ordering::Relaxed)),
             teardown_duration: started.elapsed(),
+            cleanup_failures,
         }
     }
 
-    fn cleanup(&self) {
+    /// Removes the containers, then the network; how many of them could
+    /// not be, each logged (#873).
+    fn cleanup(&self) -> u32 {
+        let mut failures = 0;
         for (container, _) in &self.containers {
-            let _ = docker(
-                &self.docker,
-                &["rm", "--force", "--volumes", container],
-                READ_TIMEOUT,
-            );
+            let args = ["rm", "--force", "--volumes", container.as_str()];
+            failures += u32::from(!removed(&self.docker, &args));
         }
-        let _ = docker(
-            &self.docker,
-            &["network", "rm", &self.network],
-            READ_TIMEOUT,
-        );
+        failures += u32::from(!removed(&self.docker, &["network", "rm", &self.network]));
+        failures
     }
 
     fn wait_ready(&self, cancel: &CancelToken) -> Result<(), GateError> {
@@ -470,6 +483,7 @@ impl SidecarSession {
             "--name".to_owned(),
             probe.clone(),
         ];
+        args.extend(docker::owner_labels());
         args.extend(confined(spec, &format!("container:{container}")));
         args.extend(["--entrypoint".to_owned(), spec.ready[0].clone()]);
         args.push(spec.image.clone());
@@ -530,7 +544,7 @@ impl SidecarSession {
 impl Drop for SidecarSession {
     fn drop(&mut self) {
         if !self.torn_down {
-            self.cleanup();
+            let _ = self.cleanup();
         }
     }
 }

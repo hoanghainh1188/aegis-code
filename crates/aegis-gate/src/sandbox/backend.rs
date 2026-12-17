@@ -87,6 +87,7 @@ impl DockerCliBackend {
             "--name".into(),
             name.into(),
         ];
+        out.extend(docker::owner_labels());
         out.extend(sandbox.hardening.args(network));
         out.extend([
             "--volume".into(),
@@ -141,6 +142,9 @@ impl SandboxBackend for DockerCliBackend {
     }
 
     fn check(&self) -> Result<(), GateError> {
+        // The first use of this daemon in the process: what gone ones left
+        // there goes (#873).
+        crate::orphans::sweep_once(&self.program);
         let mut command = self.client();
         command.args(["version", "--format", "{{.Server.Version}}"]);
         let fail = |message: String| GateError::Spawn {

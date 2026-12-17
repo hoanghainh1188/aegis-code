@@ -44,6 +44,93 @@ pub(crate) fn client(program: &str) -> Command {
     c
 }
 
+/// The label naming the process that made a container or network:
+/// `<host name>:<pid>:<nonce>` (#873), the host name with the pid
+/// namespace on Linux. The pid alone is not enough: the gate runs in a
+/// container with pids of its own, on a daemon others use too. The nonce tells this process from an earlier one that had its
+/// host name and pid, as a restarted Pod of a StatefulSet does.
+pub const OWNER_LABEL: &str = "aegis.owner";
+
+/// The label with when it was made, in seconds since the Unix epoch.
+pub const CREATED_LABEL: &str = "aegis.created";
+
+/// This process, as [`OWNER_LABEL`] names it.
+pub(crate) fn owner() -> &'static str {
+    static OWNER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    OWNER.get_or_init(|| {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        format!("{}:{}:{nonce}", host_and_pid_space(), std::process::id())
+    })
+}
+
+/// The host name, and on Linux the pid namespace: two processes with the
+/// same host name but their own pids (a container with the host's network
+/// beside a process run on the host) must not take each other's pids for
+/// their own (#873).
+fn host_and_pid_space() -> String {
+    let host = host_name();
+    match pid_space() {
+        Some(ns) => format!("{host}_ns{ns}"),
+        None => host,
+    }
+}
+
+/// The inode of this process's pid namespace, as `/proc/self/ns/pid`
+/// names it (`pid:[4026531836]`).
+fn pid_space() -> Option<u64> {
+    let link = std::fs::read_link("/proc/self/ns/pid").ok()?;
+    let link = link.to_str()?;
+    link.strip_prefix("pid:[")?.strip_suffix(']')?.parse().ok()
+}
+
+/// The machine's (or the container's) host name, with anything a label
+/// value of the proxy refuses replaced. `localhost` when it cannot be read.
+pub(crate) fn host_name() -> String {
+    let mut buf = [0u8; 256];
+    #[cfg(unix)]
+    // SAFETY: `buf` is valid for its whole length; gethostname writes at
+    // most that many bytes, NUL included when it fits.
+    let read = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
+    #[cfg(not(unix))]
+    let read = false;
+    let len = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    let name: String = String::from_utf8_lossy(&buf[..len])
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    if read && !name.is_empty() {
+        name
+    } else {
+        "localhost".to_owned()
+    }
+}
+
+/// Now, in seconds since the Unix epoch.
+pub(crate) fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// `--label` flags for a container or network this process makes, so a
+/// later process can tell it was left behind (#873).
+pub(crate) fn owner_labels() -> Vec<String> {
+    vec![
+        "--label".to_owned(),
+        format!("{OWNER_LABEL}={}", owner()),
+        "--label".to_owned(),
+        format!("{CREATED_LABEL}={}", now_s()),
+    ]
+}
+
 /// How a call ended.
 #[derive(Debug)]
 pub(crate) enum Called {

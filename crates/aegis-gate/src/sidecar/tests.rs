@@ -123,6 +123,7 @@ impl FakeDocker {
             case \"$1\" in\n\
             inspect) if [ -e \"$d/stopped\" ]; then echo false; else echo true; fi; exit 0;;\n\
             logs) echo 'database system is starting up'; exit 0;;\n\
+            rm|network) if [ -e \"$d/stuck\" ] && [ \"$1 $2\" != 'network create' ]; then echo 'device or resource busy' >&2; exit 1; fi;;\n\
             run) case \"$*\" in *--rm*) [ -e \"$d/hang\" ] && exec sleep 30; exit $(cat \"$d/probe\" 2>/dev/null || echo 0);; esac; echo id; exit 0;;\n\
             esac\n\
             exit 0\n";
@@ -400,4 +401,28 @@ fn a_cancelled_run_stops_waiting_for_its_sidecars() {
         ["rm postgres", "network rm net"],
         "{calls:?}"
     );
+}
+
+/// A teardown that cannot remove what it started says so: logged, and
+/// counted in the report (#873).
+#[cfg(unix)]
+#[test]
+fn a_teardown_that_fails_is_counted() {
+    let fake = FakeDocker::new("stuck");
+    let session = Sidecars {
+        docker: fake.docker(),
+        specs: vec![postgres(), redis()],
+    }
+    .start()
+    .unwrap();
+    assert_eq!(session.teardown().cleanup_failures, 0);
+    let session = Sidecars {
+        docker: fake.docker(),
+        specs: vec![postgres(), redis()],
+    }
+    .start()
+    .unwrap();
+    fake.set("stuck", "");
+    // Two containers and the network.
+    assert_eq!(session.teardown().cleanup_failures, 3);
 }

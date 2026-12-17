@@ -138,7 +138,7 @@ fn only_the_test_steps_reach_fresh_sidecars() {
     assert!(coverage.contains("--network aegis-sidecar-"), "{coverage}");
 
     // Started only when the test step needed them, reset before coverage.
-    let created = at("network create --internal aegis-sidecar-");
+    let created = at("network create --internal --label aegis.owner=");
     assert!(at("cargo clippy") < created && created < at("cargo test"));
     let stop = at("stop --time 5 aegis-sidecar-");
     assert!(

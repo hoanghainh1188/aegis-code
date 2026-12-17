@@ -306,6 +306,9 @@ fn test_sandbox(container: &FormatContainer) -> Sandbox {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // What a killed run of an earlier process left on the daemon goes at
+    // this process's first use of it (#873).
+    aegis_gate::sweep_orphans_on_first_use();
     let built = parse_args(std::env::args().skip(1))
         .and_then(|args| Ok((args.remote.clone(), build(args)?)));
     let (remote, aci) = match built {

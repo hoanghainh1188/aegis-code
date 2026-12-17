@@ -50,6 +50,8 @@ mod shown;
 mod untrusted;
 mod upgrade;
 
+/// For the server, which reaches the gate only through this crate (#873).
+pub use aegis_gate::sweep_orphans_on_first_use;
 pub use answer::{FinalAnswer, ReviewReply, Status, SuspiciousInput, parse_answer};
 pub use checks::{Halt, JobCheck, fold_tools, test_reminder};
 pub use config::{
