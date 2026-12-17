@@ -452,6 +452,44 @@ mod tests {
         }
     }
 
+    /// #902: a step cannot rewrite the tree's `.git`, file or directory,
+    /// and so cannot choose what git runs on the host after it.
+    #[test]
+    fn the_tree_s_dot_git_is_mounted_read_only() {
+        let scratch = |name: &str| {
+            let dir =
+                std::env::temp_dir().join(format!("aegis-dot-git-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        };
+        for as_dir in [false, true] {
+            let tree = scratch(if as_dir { "dir" } else { "file" });
+            let dot_git = tree.join(".git");
+            if as_dir {
+                std::fs::create_dir(&dot_git).unwrap();
+            } else {
+                std::fs::write(&dot_git, "gitdir: /clone/worktrees/job\n").unwrap();
+            }
+            let text = fake_sandbox("docker")
+                .wrap("n", &["true".into()], &tree, &[])
+                .join(" ");
+            let expected = format!("--volume {}:/work/.git:ro ", dot_git.display());
+            assert!(text.contains(&expected), "{text}");
+            let tree_mount = format!("--volume {}:/work ", tree.display());
+            let (tree_at, git_at) = (text.find(&tree_mount), text.find(&expected));
+            assert!(tree_at < git_at, "mounted over the tree: {text}");
+            std::fs::remove_dir_all(&tree).unwrap();
+        }
+        // A part's directory without its own `.git`: nothing more.
+        let part = scratch("part");
+        let text = fake_sandbox("docker")
+            .wrap("n", &["true".into()], &part, &[])
+            .join(" ");
+        assert!(!text.contains("/work/.git"), "{text}");
+        std::fs::remove_dir_all(&part).unwrap();
+    }
+
     #[test]
     fn limits_processes_and_runs_as_the_host_user() {
         let sandbox = fake_sandbox("docker");
