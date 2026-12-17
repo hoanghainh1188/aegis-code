@@ -8,6 +8,12 @@
 //! `assume-unchanged`) cannot hide a file. The base copy is written from
 //! the object store with `cat-file`, so no checkout, filter or attribute
 //! of the repo runs.
+//!
+//! Every call names the git directory and the working tree, so git never
+//! searches for a repository: a step's code cannot point it at one it
+//! wrote. The `.git` file of a linked worktree is read, and one naming a
+//! directory inside the tree is refused (#902): the steps can write
+//! there, and the config of such a directory would run its filters here.
 
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -32,7 +38,8 @@ const GITLINK: &str = "160000";
 const SYMLINK: &str = "120000";
 const EXECUTABLE: &str = "100755";
 
-fn command(repo: &Path, args: &[&str], index: Option<&Path>) -> Command {
+fn command(repo: &Path, args: &[&str], index: Option<&Path>) -> Result<Command, GateError> {
+    let git_dir = git_dir(repo)?;
     let mut c = Command::new("git");
     c.env_clear()
         .envs(std::env::var_os("PATH").map(|p| ("PATH", p)))
@@ -40,6 +47,8 @@ fn command(repo: &Path, args: &[&str], index: Option<&Path>) -> Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_ATTR_NOSYSTEM", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_DIR", git_dir)
+        .env("GIT_WORK_TREE", repo)
         .args(SAFE)
         .arg("-C")
         .arg(repo)
@@ -47,7 +56,53 @@ fn command(repo: &Path, args: &[&str], index: Option<&Path>) -> Command {
     if let Some(index) = index {
         c.env("GIT_INDEX_FILE", index);
     }
-    c
+    Ok(c)
+}
+
+/// The git directory of the working tree `repo`: its `.git` directory, or
+/// the directory the `.git` file of a linked worktree names. Refused when
+/// there is neither, or when that file names a directory inside `repo`.
+pub fn git_dir(repo: &Path) -> Result<PathBuf, GateError> {
+    let dot_git = repo.join(".git");
+    let refused = |message: String| failed(&["(git directory)"], message);
+    let meta = std::fs::symlink_metadata(&dot_git)
+        .map_err(|e| refused(format!("{}: {e}", dot_git.display())))?;
+    if meta.is_dir() {
+        return Ok(dot_git);
+    }
+    if !meta.is_file() {
+        return Err(refused(format!(
+            "{} is neither a directory nor a file",
+            dot_git.display()
+        )));
+    }
+    let text = std::fs::read_to_string(&dot_git)
+        .map_err(|e| refused(format!("{}: {e}", dot_git.display())))?;
+    let named = text
+        .trim_end()
+        .strip_prefix("gitdir: ")
+        .filter(|p| !p.is_empty() && !p.contains('\n'))
+        .ok_or_else(|| {
+            refused(format!(
+                "{} does not name a git directory",
+                dot_git.display()
+            ))
+        })?;
+    let named = repo.join(named);
+    let real = named
+        .canonicalize()
+        .map_err(|e| refused(format!("{}: {e}", named.display())))?;
+    let tree = repo
+        .canonicalize()
+        .map_err(|e| refused(format!("{}: {e}", repo.display())))?;
+    if real.starts_with(&tree) {
+        return Err(refused(format!(
+            "{} names {}, inside the working tree: refused (#902)",
+            dot_git.display(),
+            real.display()
+        )));
+    }
+    Ok(real)
 }
 
 fn failed(args: &[&str], message: impl Into<String>) -> GateError {
@@ -58,7 +113,7 @@ fn failed(args: &[&str], message: impl Into<String>) -> GateError {
 }
 
 fn git_ok(repo: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>, GateError> {
-    let out = command(repo, args, index)
+    let out = command(repo, args, index)?
         .output()
         .map_err(|e| failed(args, e.to_string()))?;
     if out.status.success() {
@@ -236,7 +291,7 @@ pub fn ignored(repo: &Path, index: &Path, collapse: &[String]) -> Result<Vec<Str
 /// `path` as it is on `base`, or `None` when it does not exist there.
 pub fn show(repo: &Path, base: &str, path: &str) -> Result<Option<String>, GateError> {
     let object = format!("{base}:{path}");
-    let exists = command(repo, &["cat-file", "-e", &object], None)
+    let exists = command(repo, &["cat-file", "-e", &object], None)?
         .stderr(Stdio::null())
         .status()
         .map_err(|e| failed(&["cat-file"], e.to_string()))?;
@@ -269,7 +324,7 @@ pub fn extract(repo: &Path, base: &str, dest: &Path) -> Result<(), GateError> {
         })
         .collect();
     let args = ["cat-file", "--batch"];
-    let mut child = command(repo, &args, None)
+    let mut child = command(repo, &args, None)?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -356,7 +411,7 @@ impl BaseTree {
         for file in files {
             let target = self.path.join(file);
             let object = format!("{base}:{file}");
-            let exists = command(repo, &["cat-file", "-e", &object], None)
+            let exists = command(repo, &["cat-file", "-e", &object], None)?
                 .stderr(Stdio::null())
                 .status()
                 .is_ok_and(|s| s.success());
@@ -414,5 +469,107 @@ new file mode 100644
         assert_eq!(lines["New.java"], vec![1, 2, 3]);
         assert!(!lines.contains_key("old.txt"));
         assert_eq!(lines.len(), 2);
+    }
+
+    fn run(dir: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    /// A clone with one commit and a linked worktree of it, as a job has.
+    fn clone_and_worktree(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("aegis-gitdir-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let clone = root.join("clone");
+        std::fs::create_dir_all(&clone).unwrap();
+        run(&clone, &["init", "-q", "-b", "main"]);
+        std::fs::write(clone.join("a.txt"), "a\n").unwrap();
+        run(&clone, &["add", "a.txt"]);
+        run(
+            &clone,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "base",
+            ],
+        );
+        let tree = root.join("job").join("repo");
+        run(
+            &clone,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                tree.to_str().unwrap(),
+                "main",
+            ],
+        );
+        (root, tree)
+    }
+
+    #[test]
+    fn a_linked_worktree_is_read_through_the_git_directory_it_names() {
+        let (root, tree) = clone_and_worktree("linked");
+        std::fs::write(tree.join("b.txt"), "b\n").unwrap();
+        let named = super::git_dir(&tree).unwrap();
+        assert!(named.starts_with(root.canonicalize().unwrap().join("clone")));
+        let base = super::resolve(&tree, "HEAD").unwrap();
+        let changes = super::changes(&tree, &base, &root.join("index")).unwrap();
+        let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["b.txt"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// #902: a step rewrites the tree's `.git` to a directory of its own
+    /// whose config sets a clean filter. Git run as before would run that
+    /// filter on the host; the gate refuses the tree instead.
+    #[test]
+    fn a_dot_git_file_naming_a_directory_inside_the_tree_is_refused() {
+        let (root, tree) = clone_and_worktree("inside");
+        let marker = root.join("ran-on-the-host");
+        let evil = tree.join("x");
+        run(&root, &["init", "-q", "--bare", evil.to_str().unwrap()]);
+        let config = std::fs::read_to_string(evil.join("config")).unwrap();
+        std::fs::write(
+            evil.join("config"),
+            format!(
+                "{config}[core]\n\tbare = false\n[filter \"f\"]\n\tclean = \"touch '{}'; cat\"\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::create_dir_all(evil.join("info")).unwrap();
+        std::fs::write(evil.join("info/attributes"), "* filter=f\n").unwrap();
+        let real = std::fs::read_to_string(tree.join(".git")).unwrap();
+        std::fs::write(tree.join(".git"), "gitdir: ./x\n").unwrap();
+        std::fs::write(tree.join("b.txt"), "b\n").unwrap();
+
+        // What a plain `git -C <tree> add` would have done.
+        run(&tree, &["add", "b.txt"]);
+        assert!(marker.exists(), "the attack does not reproduce");
+        std::fs::remove_file(&marker).unwrap();
+
+        let refused = super::changes(&tree, "HEAD", &root.join("index")).unwrap_err();
+        assert!(refused.to_string().contains("#902"), "{refused}");
+        assert!(!marker.exists(), "the filter ran on the host");
+
+        // A missing `.git` is not looked for higher up either.
+        std::fs::remove_file(tree.join(".git")).unwrap();
+        assert!(super::git_dir(&tree).is_err());
+        std::fs::write(tree.join(".git"), real).unwrap();
+        assert!(super::git_dir(&tree).is_ok());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

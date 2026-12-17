@@ -95,6 +95,15 @@ impl DockerCliBackend {
             "--workdir".into(),
             WORKDIR.into(),
         ]);
+        // The tree's `.git` (a worktree's file naming its git directory,
+        // or the directory itself) is read-only inside: a step that could
+        // rewrite it would choose the config, and the filters, that git
+        // runs on the host afterwards (#902).
+        let dot_git = dir.join(".git");
+        if std::fs::symlink_metadata(&dot_git).is_ok_and(|m| m.is_file() || m.is_dir()) {
+            out.push("--volume".into());
+            out.push(format!("{}:{WORKDIR}/.git:ro", dot_git.display()));
+        }
         let mode = if sandbox.read_only_mounts { ":ro" } else { "" };
         for (host, inside) in &sandbox.mounts {
             out.push("--volume".into());
