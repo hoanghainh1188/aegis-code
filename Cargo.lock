@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aegis-aci"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-gate",
  "aegis-lang",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-app"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-lang",
  "aegis-ledger",
@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-cli"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-gate",
  "aegis-lang",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-client"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-docker-proxy"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-mtls",
  "bytes",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-gate"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-lang",
  "libc",
@@ -119,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-lang"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "regex",
  "roxmltree",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-ledger"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-provider",
  "serde",
@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-lifecycle"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-aci",
  "aegis-docker-proxy",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-mtls"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "rcgen",
  "rustls",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-orchestrator"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-mtls",
  "aegis-provider",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-pr"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-gate",
  "aegis-lang",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-provider"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-secrets",
  "aws-config",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-router"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-ledger",
  "aegis-orchestrator",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-secrets"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aws-config",
  "aws-sdk-secretsmanager",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-server"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-app",
  "aegis-client",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-sonar-batch"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-gate",
  "aegis-lang",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-store"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-ledger",
  "aegis-store",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-tracker"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aws-config",
  "aws-sdk-cloudwatchlogs",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-web"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aegis-app",
  "aegis-lang",

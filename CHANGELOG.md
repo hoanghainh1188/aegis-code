@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.20.1](https://github.com/hoanghainh1188/aegis-code/compare/v0.20.0...v0.20.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deploy,security:** bound mTLS handshakes and keep listeners up on accept errors ([#867](https://github.com/hoanghainh1188/aegis-code/issues/867)) ([#886](https://github.com/hoanghainh1188/aegis-code/issues/886)) ([11441bf](https://github.com/hoanghainh1188/aegis-code/commit/11441bf4932ec2ce33b8420d4884d744bcf50094))
+* **gate,security:** pin the git directory and keep .git read-only in the sandbox ([#902](https://github.com/hoanghainh1188/aegis-code/issues/902)) ([#922](https://github.com/hoanghainh1188/aegis-code/issues/922)) ([6355db5](https://github.com/hoanghainh1188/aegis-code/commit/6355db5ae1e045ea3a4f685c636d4df5ff81dedf))
+* **gate:** give docker control calls a deadline and share one client helper ([#872](https://github.com/hoanghainh1188/aegis-code/issues/872)) ([#891](https://github.com/hoanghainh1188/aegis-code/issues/891)) ([b5fbd3c](https://github.com/hoanghainh1188/aegis-code/commit/b5fbd3c72b912f4ee4c8ac9ebe171bc80b6b275d))
+* **gate:** keep the end of long test logs and fail when output was dropped ([#868](https://github.com/hoanghainh1188/aegis-code/issues/868)) ([#883](https://github.com/hoanghainh1188/aegis-code/issues/883)) ([de1c2c7](https://github.com/hoanghainh1188/aegis-code/commit/de1c2c7c9471e9fbe323741a217922efffd7c626))
+* **gate:** label what the gate starts and sweep what gone processes left ([#873](https://github.com/hoanghainh1188/aegis-code/issues/873)) ([#892](https://github.com/hoanghainh1188/aegis-code/issues/892)) ([6d1a1a6](https://github.com/hoanghainh1188/aegis-code/commit/6d1a1a69e3519c614016dec92b85c14e097d8856))
+* **lifecycle,security:** read tree files only inside the tree ([#903](https://github.com/hoanghainh1188/aegis-code/issues/903)) ([#923](https://github.com/hoanghainh1188/aegis-code/issues/923)) ([0991441](https://github.com/hoanghainh1188/aegis-code/commit/0991441d2b050e327bc8a4293e5dab8c86effd2c))
+* **lifecycle:** accept apm and apm_anomaly in repo settings ([#899](https://github.com/hoanghainh1188/aegis-code/issues/899)) ([#900](https://github.com/hoanghainh1188/aegis-code/issues/900)) ([8a64a3f](https://github.com/hoanghainh1188/aegis-code/commit/8a64a3f6e45babe2c0552624d134913ea6f15b52))
+* **lifecycle:** build the pre-flight sandbox as a job does and split the baseline gate ([#874](https://github.com/hoanghainh1188/aegis-code/issues/874)) ([#893](https://github.com/hoanghainh1188/aegis-code/issues/893)) ([2be875a](https://github.com/hoanghainh1188/aegis-code/commit/2be875a889c68cd2e04dc7c584f78fc11cd0616b))
+* **lifecycle:** run blocking git off the async runtime and stop swallowing its errors ([#876](https://github.com/hoanghainh1188/aegis-code/issues/876)) ([#894](https://github.com/hoanghainh1188/aegis-code/issues/894)) ([4aec6bc](https://github.com/hoanghainh1188/aegis-code/commit/4aec6bc28a1ce7b638d4a83af0c1a86c48a745b9))
+* **orchestrator:** cap MCP tool output that goes into the conversation ([#875](https://github.com/hoanghainh1188/aegis-code/issues/875)) ([#889](https://github.com/hoanghainh1188/aegis-code/issues/889)) ([0a7970d](https://github.com/hoanghainh1188/aegis-code/commit/0a7970d63fba1a822ee322db1a7b6c1ec644dfda))
+* **pr:** bound forge answers, retry once when told to wait, and treat 429/5xx as transient on every forge ([#870](https://github.com/hoanghainh1188/aegis-code/issues/870)) ([#890](https://github.com/hoanghainh1188/aegis-code/issues/890)) ([d89f6a4](https://github.com/hoanghainh1188/aegis-code/commit/d89f6a41cace75dd574971e8f325df9061bb83a7))
+* **pr:** read every page of GitHub and GitLab review notes, newest kept ([#869](https://github.com/hoanghainh1188/aegis-code/issues/869)) ([#888](https://github.com/hoanghainh1188/aegis-code/issues/888)) ([efb8fc3](https://github.com/hoanghainh1188/aegis-code/commit/efb8fc3a754bbe1e6bd098be72a0354a533b14cc))
+* **security:** keep tokens out of forge, tracker and provider Debug output ([#871](https://github.com/hoanghainh1188/aegis-code/issues/871)) ([#887](https://github.com/hoanghainh1188/aegis-code/issues/887)) ([3ca0872](https://github.com/hoanghainh1188/aegis-code/commit/3ca08720c16501188b488e047e970fd1e56534ba))
+* **server,security:** fail closed when issue_trust does not read ([#866](https://github.com/hoanghainh1188/aegis-code/issues/866)) ([#881](https://github.com/hoanghainh1188/aegis-code/issues/881)) ([87b63ca](https://github.com/hoanghainh1188/aegis-code/commit/87b63cacc23512ff452a304deb74f0aeddc57157))
+* **server:** read repo settings one way and warn instead of silently defaulting; stop the EOL scan swallowing errors ([#878](https://github.com/hoanghainh1188/aegis-code/issues/878)) ([#896](https://github.com/hoanghainh1188/aegis-code/issues/896)) ([2528e15](https://github.com/hoanghainh1188/aegis-code/commit/2528e15aa26c6c22d0cf331f0fecef850ddce5d9))
+* **store,security:** fail closed for unscoped RLS sessions and drop app.rls_strict ([#852](https://github.com/hoanghainh1188/aegis-code/issues/852)) ([#901](https://github.com/hoanghainh1188/aegis-code/issues/901)) ([644dbea](https://github.com/hoanghainh1188/aegis-code/commit/644dbea78ed6801a82441636257f69355ac64cc3))
+
+
+### Performance Improvements
+
+* **store:** read only the scope's jobs in kpi_records and fold stale ledgers in one query ([#877](https://github.com/hoanghainh1188/aegis-code/issues/877)) ([#895](https://github.com/hoanghainh1188/aegis-code/issues/895)) ([8794e46](https://github.com/hoanghainh1188/aegis-code/commit/8794e46fc34112b4dfbebdf5fb5f76ce8b8ae9c9))
+
+
+### Code Refactoring
+
+* **server:** describe each forge's webhook once and share one delivery path ([#879](https://github.com/hoanghainh1188/aegis-code/issues/879)) ([#897](https://github.com/hoanghainh1188/aegis-code/issues/897)) ([fd22ff6](https://github.com/hoanghainh1188/aegis-code/commit/fd22ff6d17b6965a2b6dd18ab33c7d7fe8b88e7b))
+* **web:** split the connection page's run_checks and mask secrets in one place ([#880](https://github.com/hoanghainh1188/aegis-code/issues/880)) ([#898](https://github.com/hoanghainh1188/aegis-code/issues/898)) ([24a44de](https://github.com/hoanghainh1188/aegis-code/commit/24a44de511f977d338a8f5c69c82be1e4090e0d9))
+
 ## [0.20.0](https://github.com/hoanghainh1188/aegis-code/compare/v0.19.0...v0.20.0) (2026-12-15)
 
 
