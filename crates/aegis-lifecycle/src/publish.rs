@@ -84,7 +84,7 @@ fn coverage_percent(profiles: &RepoProfiles, tree: &Path, parts: &[String]) -> O
     let (hit, found) = lines
         .iter()
         .fold((0, 0), |(h, f), (hit, found)| (h + hit, f + found));
-    (found > 0).then(|| hit as f64 * 100.0 / found as f64)
+    (found > 0).then_some(hit as f64 * 100.0 / found as f64)
 }
 
 /// An upgrade job's changed source files no test reaches (#756): the

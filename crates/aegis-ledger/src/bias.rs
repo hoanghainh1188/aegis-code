@@ -45,7 +45,7 @@ impl BiasRow {
     /// (diagnostic lane misses).
     pub fn triage_miss_rate(&self) -> Option<f64> {
         (self.non_code_reviewed > 0)
-            .then(|| self.non_code_accepted as f64 / self.non_code_reviewed as f64)
+            .then_some(self.non_code_accepted as f64 / self.non_code_reviewed as f64)
     }
 
     pub fn fix_attempts(&self) -> usize {
