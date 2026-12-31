@@ -63,7 +63,7 @@ pub use config::{
 pub use cve::CveTarget;
 pub use diagnose::TriageLane;
 pub use error::LifecycleError;
-pub use eval::{EvalIssue, hidden_command, load_set, next_run_id};
+pub use eval::{EvalIssue, check_set, hidden_command, load_set, next_run_id};
 pub use feature::{
     Criterion, FeatureDeliveryMode, FeatureLane, FeaturePlan, FeatureRevision,
     MAX_PLANNED_SUB_JOBS, PlannedSubJob, ProposedPackage, render as render_feature_plan,

@@ -6,7 +6,7 @@ Security fixes are applied to the latest minor release series of `aegis-code`.
 
 | Version | Supported |
 | :--- | :---: |
-| Latest (`0.17.x`) | ✅ |
+| Latest (`0.20.x`) | ✅ |
 | Older releases | ❌ |
 
 ## Reporting a Vulnerability

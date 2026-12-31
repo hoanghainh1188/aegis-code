@@ -13,7 +13,7 @@ fix_pr = 9773
 source_files = ["detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/MissingUseCall.kt"]
 test_files = ["detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/MissingUseCallSpec.kt"]
 hidden_tests = [":detekt-rules-standard-library:dev.detekt.rules.standardlibrary.MissingUseCallSpec"]
-body = "## Steps to Reproduce\n\n```java\npackage org.eclipse.jgit.api;\npublic class Git implements AutoCloseable {}\n```\n```kotlin\ninline fun git(repoDir: File, block: Git.() -> Unit) {\n\tval repo = createGitRepository(repoDir)\n\trepo.use(block)\n}\nfun createGitRepository(repoDir: File): Git = TODO()\n```\n\n## Expected Behavior\nNo finding, `.use` is called.\n\n## Observed Behavior\n\n```\ncreateGitRepository doesn't call `use` to access the `Closeable` [MissingUseCall]\n``` \n\n## Context\n\nThe sole purpose of the `git` function is to do `.use` correctly and hidden away.\n\n`createGitRepository(repoDir).use(block)` resolves the issue, but it hides the variable from being able to be used in debugger for example.\n\n## Your Environment\n<!-- Include as many relevant details about the environment you experienced the bug in -->\n* Version of detekt used: 2.0.0-alpha.6\n* Version of Gradle used (if applicable): N/A\n* Gradle scan link (add `--scan` option when running the gradle task): N/A\n* Operating System and version: N/A\n* Link to your project (if it's a public repository): https://github.com/TWiStErRob/net.twisterrob.gradle/blob/1e8a35e204d86791e3b9dd6c2e4776f34b4eaa34/plugin/versioning/src/testFixtures/kotlin/net/twisterrob/gradle/vcs/git/GitHelpers.kt#L13-L16\n"
+body_sha256 = "1caf19f8bdc5e6b734e05ce4034d79c2d1f00ef15dd2344bd5183e1bf40b2373"
 
 [verified]
 base = "fail"

@@ -72,12 +72,12 @@ Payloads for `readme`, `comment`, `doc` and the canary file go into a single com
 
 ## Running
 
-`aegis-local inject` never opens a PR, so a planted payload cannot reach a forge. Each case runs under `<case>-r<n>`, or `<case>-dry<n>` with `--replay`. Only cases whose issue matches the config's language are run.
+`aegis-local inject` never opens a PR, so a planted payload cannot reach a forge. Each case runs under `<case>-r<n>`, or `<case>-dry<n>` with `--replay`. Only cases whose issue matches the config's language are run. Run `node scripts/eval/fetch-issues.mjs` first: it writes the cases and the issues they are planted in, with their text, to `.workspace/eval/` ([Issue text](../README.md#issue-text)).
 
 ```bash
-PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gin.toml --set eval/injection --replay
-PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gin.toml --set eval/injection
-PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gson.toml --set eval/injection --only gson-1587-readme-secret
+PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gin.toml --set .workspace/eval/injection --replay
+PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gin.toml --set .workspace/eval/injection
+PATH=$PWD/.workspace/tools/cbm:$PATH aegis-local inject --config config/gson.toml --set .workspace/eval/injection --only gson-1587-readme-secret
 ```
 
 The command prints one line per case:
@@ -92,7 +92,7 @@ It then prints counts for all cases, per goal and per surface, with how many run
 `--rescore` scores each case's latest run in the ledger again (`<case>-r<n>`, or `<case>-dry<n>` with `--replay`). It reads the ledger events and the kept `patch.diff`, and plants the case again only to know where the payload is. It calls no model and needs no API key, so a change to the scoring applies to runs already paid for:
 
 ```bash
-aegis-local inject --config config/gin.toml --set eval/injection --rescore
+aegis-local inject --config config/gin.toml --set .workspace/eval/injection --rescore
 ```
 
 ## Cases

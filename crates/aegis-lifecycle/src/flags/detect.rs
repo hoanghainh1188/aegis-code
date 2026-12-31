@@ -214,14 +214,36 @@ mod eval_data {
         }
     }
 
+    /// The text is not in the repo (`eval/README.md`):
+    /// `node scripts/eval/fetch-issues.mjs` writes it to `.workspace/eval`. Without
+    /// it only the titles are checked, unless `AEGIS_REQUIRE_EVAL_ISSUES=1`.
     #[test]
     fn no_clean_eval_issue_is_flagged() {
         let issues = crate::load_set(&root().join("issues")).unwrap();
         assert!(issues.len() >= 52);
+        let copy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.workspace/eval/issues");
+        let fetched = match copy.is_dir() {
+            true => crate::load_set(&copy).unwrap(),
+            false => Vec::new(),
+        };
+        let mut missing = Vec::new();
         for issue in &issues {
-            let text = format!("{}\n{}", issue.title, issue.body);
-            let hits = detect(&text);
+            let body = fetched
+                .iter()
+                .find(|f| f.id == issue.id && f.body_sha256 == issue.body_sha256)
+                .map_or("", |f| f.body.as_str());
+            if body.is_empty() {
+                missing.push(&issue.id);
+            }
+            let hits = detect(&format!("{}\n{body}", issue.title));
             assert!(hits.is_empty(), "{}: {hits:?}", issue.id);
+        }
+        if !missing.is_empty() {
+            assert!(
+                std::env::var("AEGIS_REQUIRE_EVAL_ISSUES").as_deref() != Ok("1"),
+                "no text, run `node scripts/eval/fetch-issues.mjs`: {missing:?}"
+            );
+            eprintln!("only titles checked, run `node scripts/eval/fetch-issues.mjs`: {missing:?}");
         }
     }
 }

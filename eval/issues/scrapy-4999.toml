@@ -13,7 +13,7 @@ fix_pr = 7992
 source_files = ["scrapy/core/scraper.py", "scrapy/core/spidermw.py", "scrapy/spidermiddlewares/base.py", "scrapy/spidermiddlewares/start.py"]
 test_files = ["tests/test_spidermiddleware_output_chain.py"]
 hidden_tests = ["tests/test_spidermiddleware_output_chain.py"]
-body = "spider middleware process_spider_output() doesn't capture item yielded by request errback if this method was called after an error raised in downloader/downloader middleware.\r\n\r\nHowever, it does capture items yielded by errback if this method was called after an error raised in spider or spider middleware.\r\n\r\nIs it a bug or a design decision?"
+body_sha256 = "429b8d8f20cca61cace1a57280439b47e52e822ce7c901de732990c1a4803d14"
 
 [verified]
 base = "fail"

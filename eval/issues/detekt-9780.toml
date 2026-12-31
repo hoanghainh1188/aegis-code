@@ -13,7 +13,7 @@ fix_pr = 9789
 source_files = ["detekt-psi-utils/src/main/kotlin/dev/detekt/psi/internal/FullQualifiedNameGuesser.kt", "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/RedundantVisibilityModifier.kt"]
 test_files = ["detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/RedundantVisibilityModifierSpec.kt"]
 hidden_tests = [":detekt-rules-style:dev.detekt.rules.style.RedundantVisibilityModifierSpec"]
-body = "## Expected Behavior\nSomething like this:\n\n```kotlin\ninternal class AuthenticationSingleSignOnManagerImpl internal constructor(/*...*/)\n```\n\nShould be marked by `RedundantVisibilityModifier` `internal constructor` -> `constructor`.\n\nThe constructor is also unnecessary once you remove the visibility in this sample but we shouldn't care about that here, other rules take care of that.\n\n## Observed Behavior\nNo issue raised on that code\n\n## Your Environment\n* Version of detekt used: 2.0.0-alpha6"
+body_sha256 = "18552562430324eccf6936043c16eb087df9b257211e7c3395139c42cc00c4aa"
 
 [verified]
 base = "fail"

@@ -4,6 +4,7 @@
 # `watch.py` records each container the job starts (fetch, formatter, gate
 # steps, hidden tests) with its time, peak RAM and CPU.
 #
+#   node scripts/eval/fetch-issues.mjs
 #   scripts/gvisor/up.sh
 #   scripts/gvisor/bench.sh config/gin.toml gin-4851 [reps]
 #
@@ -64,7 +65,7 @@ run() {
   echo "== $label"
   start=$(date +%s)
   set +e
-  aegis-local eval --config "$cfg" --set eval/issues --only "$issue" --replay --no-pr > "$log" 2>&1
+  aegis-local eval --config "$cfg" --set .workspace/eval/issues --only "$issue" --replay --no-pr > "$log" 2>&1
   rc=$?
   set -e
   local took=$(( $(date +%s) - start ))

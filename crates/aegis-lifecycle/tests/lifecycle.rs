@@ -2055,6 +2055,7 @@ fn eval_issue(scratch: &Scratch) -> aegis_lifecycle::EvalIssue {
         hidden_known_failures: vec![],
         changed_tests: vec![],
         body: issue().body,
+        body_sha256: None,
         upgrade: None,
     }
 }

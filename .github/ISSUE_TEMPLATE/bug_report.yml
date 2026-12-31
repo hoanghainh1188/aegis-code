@@ -1,0 +1,35 @@
+name: Bug report
+description: Something in aegis-code does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is in maintenance mode: bug fixes and security patches only. New features go to [ProvEx](https://github.com/hoanghainh1188/provex/issues/new/choose).
+        Never paste secrets, tokens, client code or personal data here. Security problems go through SECURITY.md, not a public issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands and the configuration you changed (without secrets).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release or commit you run, and how it is deployed (Compose, systemd, AWS, Kubernetes).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines only, without secrets.
+      render: text

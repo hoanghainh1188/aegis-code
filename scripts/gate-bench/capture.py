@@ -4,7 +4,7 @@
 Run it next to a replay; it stops when the replay's command ends:
 
     scripts/gate-bench/capture.py OUT -- aegis-local eval --config config/gin.toml \
-        --set eval/issues --only gin-4851 --replay --no-pr
+        --set .workspace/eval/issues --only gin-4851 --replay --no-pr
 
 OUT/containers.jsonl gets `docker inspect` of every `aegis-gate-*` container
 as it starts. OUT/tree is a copy-on-write clone of the job's tree, taken when

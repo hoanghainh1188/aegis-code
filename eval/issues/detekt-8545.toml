@@ -13,7 +13,7 @@ fix_pr = 9870
 source_files = ["detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/CouldBeSequence.kt"]
 test_files = ["detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/CouldBeSequenceSpec.kt"]
 hidden_tests = [":detekt-rules-standard-library:dev.detekt.rules.standardlibrary.CouldBeSequenceSpec"]
-body = "## Expected Behavior\n```kotlin\n            val bar = listOf<String?>(\"bar\")\n                .asSequence()\n                .filterIsInstance<String>()\n                .filterNot { true }\n                .filterNotNull()\n                .take(1)\n                .drop(1)\n                .takeWhile { true }\n                .toList()\n                .takeLast(2)\n                .mapNotNull { it }\n```\n\nShould throw an issue because there is not a good reason to don't move the `toList()` at the end of the chain.\n\n## Observed Behavior\nThis snipped doesn't throw any issue\n\n## Context\nFor more context you can read https://github.com/detekt/detekt/pull/8200#discussion_r2301622748\n\n## Your Environment\n* Version of detekt used: main"
+body_sha256 = "52a55011f533616767394cee2c7f07f919f916d29b3f437d1e812301312a4889"
 
 [verified]
 base = "fail"

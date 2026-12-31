@@ -13,7 +13,7 @@ fix_pr = 9796
 source_files = ["detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/CanBeNonNullable.kt"]
 test_files = ["detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/CanBeNonNullableSpec.kt"]
 hidden_tests = [":detekt-rules-style:dev.detekt.rules.style.CanBeNonNullableSpec"]
-body = "## Expected Behavior\r\nThe `Locale` in this code shouldn't be flagged as `CanBeNonNullable`:\r\n\r\n```kotlin\r\nprivate fun setMessageTimestamp(\r\n    messageType: MessageType,\r\n    message: Message,\r\n    locale: Locale?,\r\n  ) {\r\n    if(messageType == MessageType.ChecklistItem) {\r\n      messageTimestamp?.text = \"Marked completed\"\r\n    }\r\n    else {\r\n      val zonedDateTime = message.sentAt\r\n      if(zonedDateTime != null && locale != null) {\r\n        val dateFormatter = DataFormatter.instance.dateTimeFormatter(locale)\r\n        val localDateTime = ZonedDateTime.ofInstant(zonedDateTime.toInstant(), ZoneId.systemDefault())\r\n        messageTimestamp?.text = localDateTime.format(dateFormatter)\r\n      }\r\n    }\r\n  }\r\n```\r\n\r\n## Observed Behavior\r\nIt is flagged\r\n\r\n## Your Environment\r\n* Version of detekt used: 1.23.6\r\n"
+body_sha256 = "97677a0b9a650a0c290bdf42cddc4f6ae1de641e85cdc8e18df8abbaf8a0d1d4"
 
 [verified]
 base = "fail"
