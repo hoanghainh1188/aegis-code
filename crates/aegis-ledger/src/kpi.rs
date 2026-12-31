@@ -114,7 +114,7 @@ impl Kpi {
                     .iter()
                     .filter_map(|r| r.review.map(|v| v.review_minutes)),
             ),
-            cache_read_ratio: (total > 0).then(|| read as f64 / total as f64),
+            cache_read_ratio: (total > 0).then_some(read as f64 / total as f64),
             expert_runs: finished
                 .iter()
                 .filter(|r| r.tiers_used.contains(&Tier::Expert))
@@ -155,14 +155,14 @@ impl Kpi {
     /// are left out.
     pub fn accept_rate(&self) -> Option<f64> {
         let fixes = self.runs - self.diagnosed;
-        (fixes > 0).then(|| self.accepted as f64 / fixes as f64)
+        (fixes > 0).then_some(self.accepted as f64 / fixes as f64)
     }
 
     /// Shadow jobs graded as accepted over those graded (#699): what a
     /// pilot's reviewers would have merged. `None` before any grade.
     pub fn shadow_accept_rate(&self) -> Option<f64> {
         (self.shadow_reviewed > 0)
-            .then(|| self.shadow_accepted as f64 / self.shadow_reviewed as f64)
+            .then_some(self.shadow_accepted as f64 / self.shadow_reviewed as f64)
     }
 
     /// Fix attempts that stopped without opening a PR (#511).

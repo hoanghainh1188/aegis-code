@@ -35,17 +35,17 @@ pub struct AmsRow {
 impl AmsRow {
     /// Done jobs with a deadline that ended by it, from 0 to 1.
     pub fn on_time_ratio(&self) -> Option<f64> {
-        (self.with_deadline > 0).then(|| self.on_time as f64 / self.with_deadline as f64)
+        (self.with_deadline > 0).then_some(self.on_time as f64 / self.with_deadline as f64)
     }
 
     /// Done jobs resolved at triage, from 0 to 1.
     pub fn triage_ratio(&self) -> Option<f64> {
-        (self.done > 0).then(|| self.diagnosed as f64 / self.done as f64)
+        (self.done > 0).then_some(self.diagnosed as f64 / self.done as f64)
     }
 
     /// Done jobs resolved by a PR, from 0 to 1.
     pub fn pr_ratio(&self) -> Option<f64> {
-        (self.done > 0).then(|| self.prs as f64 / self.done as f64)
+        (self.done > 0).then_some(self.prs as f64 / self.done as f64)
     }
 }
 
@@ -69,7 +69,7 @@ impl AmsReport {
             tenant: tenant.to_owned(),
             priority: "all".into(),
             done,
-            mttr_s: (done > 0).then(|| weighted / done as f64),
+            mttr_s: (done > 0).then_some(weighted / done as f64),
             with_deadline: rows.iter().map(|r| r.with_deadline).sum(),
             on_time: rows.iter().map(|r| r.on_time).sum(),
             overdue_open: rows.iter().map(|r| r.overdue_open).sum(),
