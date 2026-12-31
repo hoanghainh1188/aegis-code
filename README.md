@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> **Development continues in [ProvEx](https://github.com/hoanghainh1188/provex) (`hoanghainh1188/provex`).**
+> This repository is in maintenance mode: it takes bug fixes and security patches only. Propose new features [in ProvEx](https://github.com/hoanghainh1188/provex/issues/new/choose).
+
 <p align="center">
   <img src="assets/banner.svg" alt="Aegis Platform Banner" width="100%" />
 </p>
