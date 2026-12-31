@@ -5,7 +5,8 @@
 #
 #   scripts/gate-bench/trial.sh config/gson.toml gson-992 [reps]
 #
-# Needs the sandbox images and a release build of `aegis` and `aegis-aci`.
+# Needs the sandbox images, a release build of `aegis` and `aegis-aci`, and the
+# issue texts (`node scripts/eval/fetch-issues.mjs`).
 # Results: .workspace/gate-parallel/<issue>/{containers,parallel}.jsonl.
 set -euo pipefail
 config=${1:?run config, e.g. config/gson.toml}
@@ -18,7 +19,7 @@ out="$root/.workspace/gate-parallel/$issue"
 bench="$root/scripts/gate-bench"
 mkdir -p "$out"
 if [ ! -d "$out/tree" ]; then
-  "$bench/capture.py" "$out" -- aegis-local eval --config "$config" --set eval/issues \
+  "$bench/capture.py" "$out" -- aegis-local eval --config "$config" --set .workspace/eval/issues \
     --only "$issue" --replay --no-pr > "$out/replay.log" 2>&1
   tail -1 "$out/replay.log"
 fi
