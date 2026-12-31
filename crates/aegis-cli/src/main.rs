@@ -4,14 +4,17 @@
 //! aegis-local run   --config config/poc.toml --issue scrapy/scrapy#6123
 //! aegis-local run   --config config/poc.toml --issue-file issue.md --id local-1
 //! aegis-local batch --config config/poc.toml --issues issues.txt
-//! aegis-local eval  --config config/poc.toml --set eval/issues [--only scrapy-7604 …] [--no-pr]
-//! aegis-local eval  --config config/poc.toml --set eval/issues --replay --no-pr
-//! aegis-local inject --config config/gin.toml --set eval/injection [--only <case> …] [--replay] [--rescore]
+//! aegis-local eval  --config config/poc.toml --set .workspace/eval/issues [--only scrapy-7604 …] [--no-pr]
+//! aegis-local eval  --config config/poc.toml --set .workspace/eval/issues --replay --no-pr
+//! aegis-local inject --config config/gin.toml --set .workspace/eval/injection [--only <case> …] [--replay] [--rescore]
 //! aegis-local review --config config/poc.toml --id scrapy-7604-r1 --verdict accepted --lines 0 --minutes 6
 //! aegis-local report --config config/poc.toml [--set eval/issues]
 //! aegis-local ledger import --config config/poc.toml [--from .workspace/state/ledger]
 //! aegis-local ledger export --config config/poc.toml --to exported-ledger
 //! ```
+//!
+//! `node scripts/eval/fetch-issues.mjs` writes `.workspace/eval`: the sets of `eval`
+//! with the text of the upstream issues, which the repo does not ship.
 //!
 //! `issues.txt` has one `owner/repo#number` per line (`#` comments allowed).
 //! The fork token is read from the variable named by `repo.fork.token_env`.
@@ -569,6 +572,7 @@ where
     if picked.is_empty() {
         return Err(format!("no {language} issue in {} matches", dir.display()));
     }
+    aegis_lifecycle::check_set(&picked, &run.config)?;
     let (mut prs, mut hidden_ok) = (0, 0);
     for issue in &picked {
         if cancel.is_cancelled() {

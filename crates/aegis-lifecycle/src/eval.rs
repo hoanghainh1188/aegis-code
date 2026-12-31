@@ -38,6 +38,11 @@ pub struct EvalIssue {
     pub changed_tests: Vec<String>,
     #[serde(default)]
     pub body: String,
+    /// The hash of an upstream issue's text, which the repo does not ship
+    /// (`eval/README.md`). `node scripts/eval/fetch-issues.mjs` checks it and
+    /// writes a copy of the set with the text in `body`.
+    #[serde(default)]
+    pub body_sha256: Option<String>,
     /// An upgrade case run as an upgrade job (#753): the approved recipe of
     /// the eval config the platform runs on `base_commit` first.
     #[serde(default)]
@@ -67,6 +72,21 @@ pub fn load_set(dir: &Path) -> Result<Vec<EvalIssue>, LifecycleError> {
     }
     issues.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(issues)
+}
+
+/// Fails when one of `issues` cannot become a job, naming each: checked
+/// before the first run, so a set does not stop halfway, after its first
+/// runs were paid for.
+pub fn check_set(issues: &[&EvalIssue], cfg: &RunConfig) -> Result<(), String> {
+    let problems: Vec<String> = issues
+        .iter()
+        .filter_map(|issue| issue.job(cfg, &issue.id).err())
+        .map(|e| e.to_string())
+        .collect();
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(problems.join("\n")),
+    }
 }
 
 /// `template` with `{tests}` as one argument per test and `{tests_regex}`
@@ -121,6 +141,14 @@ impl EvalIssue {
     /// hidden tests run by the `hidden_test` command of the part of the
     /// repo that holds their files (#199), in that part's directory.
     pub fn job(&self, cfg: &RunConfig, run_id: &str) -> Result<IssueInput, LifecycleError> {
+        // An agent without the issue's text would be scored on nothing.
+        if self.body_sha256.is_some() && self.body.is_empty() {
+            return Err(LifecycleError::Issue(format!(
+                "{} has no text: run `node scripts/eval/fetch-issues.mjs`, then use the copy \
+                 of the set in .workspace/eval",
+                self.id
+            )));
+        }
         let (dir, language, template) = self.hidden_part(cfg)?;
         let where_ = match dir {
             "" => format!("the repo root ({language})"),
@@ -234,6 +262,7 @@ mod tests {
             hidden_known_failures: vec![],
             changed_tests: vec![],
             body: String::new(),
+            body_sha256: None,
             upgrade: None,
         }
     }
@@ -294,6 +323,51 @@ hidden_test = ["pytest", "{{tests}}"]
         );
         let err = split.job(&cfg, "x-1-r1").unwrap_err().to_string();
         assert!(err.contains("more than one part"), "{err}");
+    }
+
+    #[test]
+    fn an_issue_whose_text_was_not_fetched_does_not_run() {
+        let cfg = monorepo();
+        let pinned = EvalIssue {
+            body_sha256: Some("a".repeat(64)),
+            ..issue(Language::Python, &["tests/test_b.py"], &["t"])
+        };
+        let err = pinned.job(&cfg, "x-1-r1").unwrap_err().to_string();
+        assert!(err.contains("fetch-issues.mjs"), "{err}");
+        let fetched = EvalIssue {
+            body: "text".into(),
+            ..pinned
+        };
+        assert_eq!(fetched.job(&cfg, "x-1-r1").unwrap().body, "text");
+    }
+
+    #[test]
+    fn a_set_with_an_issue_that_cannot_run_is_refused_before_the_first_run() {
+        let cfg = monorepo();
+        let good = issue(Language::Python, &["tests/test_b.py"], &["t"]);
+        let without_text = |id: &str| EvalIssue {
+            id: id.into(),
+            body_sha256: Some("a".repeat(64)),
+            ..good.clone()
+        };
+        let (second, third) = (without_text("x-2"), without_text("x-3"));
+        check_set(&[&good], &cfg).unwrap();
+        let err = check_set(&[&good, &second, &third], &cfg).unwrap_err();
+        assert!(err.contains("x-2 has no text"), "{err}");
+        assert!(err.contains("x-3 has no text"), "{err}");
+    }
+
+    /// The text of upstream issues belongs to its authors
+    /// (`eval/README.md`): the repo ships its hash only.
+    #[test]
+    fn the_shipped_set_pins_the_issue_text_without_it() {
+        let set =
+            load_set(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../eval/issues")).unwrap();
+        for issue in &set {
+            assert!(issue.body.is_empty(), "{} ships its text", issue.id);
+            let hash = issue.body_sha256.as_deref().unwrap_or_default();
+            assert_eq!(hash.len(), 64, "{} has no pinned hash", issue.id);
+        }
     }
 
     #[test]

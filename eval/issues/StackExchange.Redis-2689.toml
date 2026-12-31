@@ -13,7 +13,7 @@ fix_pr = 3122
 source_files = ["src/StackExchange.Redis/ExceptionFactory.cs", "src/StackExchange.Redis/RedisDatabase.cs"]
 test_files = ["tests/StackExchange.Redis.Tests/RoundTripUnitTests/AdhocMessageRoundTrip.cs"]
 hidden_tests = ["StackExchange.Redis.Tests.RoundTripUnitTests.AdHocMessageRoundTrip"]
-body = "I am trying to manage ACLs programmatically, but can't seem to figure out how to do it. Is that possible at this point? I'm aware that ACLs aren't supported yet, but I'm not sure why executing raw commands are an issue.\r\n\r\nSomething as simple as this:\r\n\r\n```\r\ndatabase.Execute(\"ACL SETUSER test\");\r\n```\r\nResults in this error:\r\n```\r\nStackExchange.Redis.RedisServerException: 'ERR unknown command 'ACL SETUSER TEST', with args beginning with: '\r\n```\r\n\r\nAll the ACL commands seem to do this.\r\n\r\nLonger commands like\r\n```\r\n$\"ACL SETUSER {username} on >{password} +@subscribe +@psubscribe &mychannels*\"\r\n```\r\nresults in \r\n```\r\nSystem.ArgumentOutOfRangeException: 'Specified argument was out of the range of valid values. (Parameter 'Command 'ACL SETUSER  on > +@subscribe +@psubscribe &mychannels*' exceeds library limit of 31 bytes')'\r\n```\r\n\r\nIf ACLs worked at all, I could get around that latter error by making multiple, shorter commands, though I'd prefer running a single command.\r\n\r\n"
+body_sha256 = "d14c9f59ca8d63de3af39577baecba8457ebc5fa0f6603dbc57a2fd9ac0f426c"
 
 [verified]
 base = "fail"

@@ -13,7 +13,7 @@ fix_pr = 8618
 source_files = ["crates/typst-bundle/src/lib.rs"]
 test_files = ["tests/ref/bundle/issue-8616-document-delayed-pages.txt", "tests/suite/model/document.typ"]
 hidden_tests = ["issue-8616-document-delayed-pages"]
-body = "### Description\n\nI have a document which results in one page if I use `pdf` or `png` as output format or `bunde` with\n```typ\n#document(\"name.pdf\")[\n<contents>\n]\n```\nHowever, if I change that to `\"name.png\"`, the compile fails stating that it resulted in more than one page. If I shorten the contents it works with `bundle+png`.\n\nUnfortunately, I don't have a minimal reproducer. The document where it happens is overly complex, including usage of `elembic`.\n\n### Operating system\n\nLinux\n\n### Typst version\n\n- [x] I am using the latest version of Typst"
+body_sha256 = "f4c284e625d56ed9a3844ad0dc247df19771b99e16312b0e7bd0edc75b7fe96b"
 
 [verified]
 base = "fail"

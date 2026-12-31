@@ -13,7 +13,7 @@ fix_pr = 7614
 source_files = ["scrapy/pipelines/images.py"]
 test_files = ["tests/test_pipeline_images.py"]
 hidden_tests = ["tests/test_pipeline_images.py"]
-body = "Apparently 2ad5f0c12 removed code that sets `s3store.POLICY = settings[\"IMAGES_STORE_S3_ACL\"]` and `gcs_store.POLICY = settings[\"IMAGES_STORE_GCS_ACL\"] or None` as I missed that not everything there was copypasted.\n\nI don't like all of this logic anyway though, it needs refactoring."
+body_sha256 = "2237b44cf9f4ac755039307b0f1b80bba3eae37a70a99e17e79e0ffe49da52c3"
 
 [verified]
 base = "fail"

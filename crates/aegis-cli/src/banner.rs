@@ -86,7 +86,7 @@ pub fn print_help() {
         RESET = style::RESET,
     );
     println!(
-        "  {DIM}# Run an eval set with dry-run replay:{RESET}\n  aegis-local eval --config config/poc.toml --set eval/issues --replay --no-pr\n",
+        "  {DIM}# Run an eval set with dry-run replay (first `node scripts/eval/fetch-issues.mjs`):{RESET}\n  aegis-local eval --config config/poc.toml --set .workspace/eval/issues --replay --no-pr\n",
         DIM = style::DIM,
         RESET = style::RESET,
     );

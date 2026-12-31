@@ -185,6 +185,9 @@ jobs:
         with:
           tool: cargo-deny@0.20.2
       - if: needs.changes.outputs.code == 'true'
+        name: test (eval issue text)
+        run: node --test scripts/eval/fetch-issues.test.mjs
+      - if: needs.changes.outputs.code == 'true'
         name: test (workspace)
         run: cargo test --workspace
       - if: needs.changes.outputs.code == 'true'

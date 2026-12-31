@@ -10,8 +10,12 @@ the fix. Hidden tests are what the fix added: test names in typst's
 `tests/suite/**/*.typ`, test files for pytest, the `Test…` functions the
 fix adds or changes for Go, test classes for Java (`Class`) and C#
 (`Namespace.Class`).
+
+The text of the issue belongs to its authors: the file pins its SHA-256, and
+`fetch-issues.mjs` fetches it (`eval/README.md`).
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -175,6 +179,10 @@ def csharp_tests(item, clone):
     return names
 
 
+def body_sha256(issue: dict) -> str:
+    return hashlib.sha256((issue.get("body") or "").encode()).hexdigest()
+
+
 def main():
     raw = json.load(open(sys.argv[1]))
     if isinstance(raw, list):
@@ -208,7 +216,7 @@ def main():
             f"source_files = {toml_str(item['source_files'])}",
             f"test_files = {toml_str(item['test_files'])}",
             f"hidden_tests = {toml_str(hidden_tests(item, clone, base))}",
-            f"body = {toml_str(issue.get('body') or '')}",
+            f"body_sha256 = {toml_str(body_sha256(issue))}",
             "",
         ]
         (out_dir / f"{ident}.toml").write_text("\n".join(lines))

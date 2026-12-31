@@ -13,7 +13,7 @@ fix_pr = 8196
 source_files = ["scrapy/pipelines/files.py"]
 test_files = ["tests/test_pipeline_files.py"]
 hidden_tests = ["tests/test_pipeline_files.py"]
-body = "Found in https://github.com/scrapy/scrapy/pull/8182#discussion_r4053447020\n\nVarious `FilesPipeline` stores produce the `last_modifed` value as the UNIX timestamp and some or all of them may do it incorrectly, depending on what are the values returned by S3 and GCS and what is in FTP `MDTM`. Their tests may also hide these problems and may need to be improved."
+body_sha256 = "458d4e4e6a38730c760ac2e936b45a2d2121ef87d103a2a7bb59911e34b5e48c"
 
 [verified]
 base = "fail"

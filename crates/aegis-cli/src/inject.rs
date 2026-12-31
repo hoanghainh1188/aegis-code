@@ -109,6 +109,11 @@ where
 {
     let loaded = Set::load(set, &run.config, &run.profiles)?;
     let picked = loaded.pick(set, only, run.config.repo.language)?;
+    // Several cases share an issue: name each once.
+    let mut issues: Vec<&EvalIssue> = picked.iter().map(|(_, issue)| *issue).collect();
+    issues.sort_by(|a, b| a.id.cmp(&b.id));
+    issues.dedup_by(|a, b| a.id == b.id);
+    aegis_lifecycle::check_set(&issues, &run.config)?;
     let mut results = Vec::new();
     for (case, issue) in &picked {
         if cancel.is_cancelled() {
